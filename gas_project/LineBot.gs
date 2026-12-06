@@ -119,8 +119,8 @@ function handleLineMessage_(channelToken, ev) {
         return;
       }
 
-      // แท็ก กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ จาก Gemini OCR
-      const matchedTag = ['กำลังทำงาน', 'ตรวจรับ', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ'].find(t => ocrResult.tag.indexOf(t) > -1);
+      // แท็ก กำลังทำงาน / เสร็จแล้วคับ / ปิดงาน / เสร็จสิ้น / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ จาก Gemini OCR
+      const matchedTag = ['กำลังทำงาน', 'เสร็จแล้วคับ', 'ปิดงาน', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ'].find(t => ocrResult.tag.indexOf(t) > -1);
       if (matchedTag) {
         const draftId = 'LTG_' + Date.now();
         cache.put(draftId, JSON.stringify({
@@ -136,7 +136,7 @@ function handleLineMessage_(channelToken, ev) {
         const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
           .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
         let candidates = [];
-        if (matchedTag === 'ตรวจรับ') {
+        if (matchedTag === 'ปิดงาน') {
           candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
           if (candidates.length === 0) candidates = allOpen;
         } else {
@@ -168,11 +168,11 @@ function handleLineMessage_(channelToken, ev) {
         items: [
           makeQuickReply_('🆕 เปิดงานใหม่', 'เปิดงานใหม่'),
           makeQuickReply_('🔧 กำลังทำงาน', 'กำลังทำงาน'),
-          makeQuickReply_('✅ เสร็จสิ้น', 'เสร็จสิ้น'),
-          makeQuickReply_('☑️ ตรวจรับ', 'ตรวจรับ'),
+          makeQuickReply_('☑️ เสร็จแล้วคับ', 'เสร็จแล้วคับ'),
           makeQuickReply_('🛒 ซื้ออะไหล่', 'ซื้ออะไหล่'),
           makeQuickReply_('🚨 ปัญหา', 'ปัญหา'),
           makeQuickReply_('🤔 ตัดสินใจ', 'ตัดสินใจ'),
+          makeQuickReply_('✅ ปิดงาน', 'ปิดงาน'),
           makeQuickReply_('🟢 Clock in', 'Clock in'),
           makeQuickReply_('🔴 Clock out', 'Clock out')
         ]
@@ -206,11 +206,11 @@ function handleLineMessage_(channelToken, ev) {
         '📌 แท็กที่รองรับ:\n' +
         '• เปิดงานใหม่ (หรือ newjob) — เปิดงานใหม่จากภาพหน้างาน\n' +
         '• กำลังทำงาน — อัปเดตภาพระหว่างดำเนินการ\n' +
-        '• เสร็จสิ้น — ส่งภาพหลักฐานปิดงาน\n' +
-        '• ตรวจรับ — หัวหน้างานตรวจรับและปิดงาน (100%)\n' +
+        '• เสร็จแล้วคับ — ทำเสร็จแล้ว พร้อมให้หัวหน้าตรวจรับ\n' +
         '• ซื้ออะไหล่ — ส่งภาพขออนุมัติซื้ออะไหล่\n' +
         '• ปัญหา — แจ้งงานติดปัญหา\n' +
         '• ตัดสินใจ — แจ้งงานรอตัดสินใจ\n' +
+        '• ปิดงาน — หัวหน้างานตรวจรับและปิดงานเสร็จสิ้น (100%)\n' +
         '• Clock in — บันทึกเวลาเริ่มเข้างาน\n' +
         '• Clock out — บันทึกเวลาเลิกงาน\n' +
         '• /myid — ดูรหัส LINE User ID / Group ID'
@@ -270,11 +270,12 @@ function handleLineMessage_(channelToken, ev) {
   }
 
   // --------------------------------------------------------------------------
-  // TAG 4–9: กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ
+  // TAG 4–9: กำลังทำงาน / เสร็จแล้วคับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ / ปิดงาน
   // --------------------------------------------------------------------------
   let detectedTag = null;
   if (lowerText.includes('กำลังทำงาน')) detectedTag = 'กำลังทำงาน';
-  else if (lowerText.includes('ตรวจรับ')) detectedTag = 'ตรวจรับ';
+  else if (lowerText.includes('เสร็จแล้วคับ') || lowerText.includes('เสร็จแล้วครับ')) detectedTag = 'เสร็จแล้วคับ';
+  else if (lowerText.includes('ปิดงาน')) detectedTag = 'ปิดงาน';
   else if (lowerText.includes('เสร็จสิ้น')) detectedTag = 'เสร็จสิ้น';
   else if (lowerText.includes('ซื้ออะไหล่')) detectedTag = 'ซื้ออะไหล่';
   else if (lowerText.includes('ปัญหา')) detectedTag = 'ปัญหา';
@@ -297,7 +298,7 @@ function handleLineMessage_(channelToken, ev) {
     const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
       .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
     let candidates = [];
-    if (detectedTag === 'ตรวจรับ') {
+    if (detectedTag === 'ปิดงาน') {
       candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
       if (candidates.length === 0) candidates = allOpen;
     } else {
@@ -523,7 +524,11 @@ function handleLinePostback_(channelToken, ev) {
       stepType = 'ระหว่างดำเนินการ';
       newStatus = 'กำลังดำเนินการ';
       newProgress = Math.max(Number(taskRow[7]) || 0, 50);
-    } else if (draft.tag === 'ตรวจรับ') {
+    } else if (draft.tag === 'เสร็จแล้วคับ') {
+      stepType = 'หลังดำเนินการ';
+      newStatus = 'รอตรวจรับ';
+      newProgress = 95;
+    } else if (draft.tag === 'ปิดงาน') {
       stepType = 'ตรวจรับงาน';
       newStatus = 'เสร็จสิ้น';
       newProgress = 100;
@@ -1156,7 +1161,7 @@ function showLineLoading_(channelToken, userId, seconds) {
 }
 
 function hasAnyTag_(lowerText) {
-  return ['เปิดงานใหม่', 'newjob', 'กำลังทำงาน', 'ตรวจรับ', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ', 'clock in', 'clock out', 'clockin', 'clockout']
+  return ['เปิดงานใหม่', 'newjob', 'กำลังทำงาน', 'เสร็จแล้วคับ', 'เสร็จแล้วครับ', 'ปิดงาน', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ', 'clock in', 'clock out', 'clockin', 'clockout']
     .some(tag => lowerText.includes(tag));
 }
 
@@ -1202,7 +1207,7 @@ function runGeminiOcrOnLinePhoto_(channelToken, messageId, settings) {
       'จงอ่านข้อความทั้งหมดบนภาพ โดยเฉพาะกรอบแท็ก/หมายเหตุมุมซ้ายล่าง และลายน้ำวันเวลา/สถานที่ ' +
       'แล้วคืนค่าเป็น JSON เท่านั้นตามโครงสร้างนี้:\n' +
       '{\n' +
-      '  "tag": "เลือก 1 ค่าจาก [เปิดงานใหม่, newjob, กำลังทำงาน, เสร็จสิ้น, ตรวจรับ, ซื้ออะไหล่, ปัญหา, ตัดสินใจ, Clock in, Clock out, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
+      '  "tag": "เลือก 1 ค่าจาก [เปิดงานใหม่, newjob, กำลังทำงาน, เสร็จแล้วคับ, ซื้ออะไหล่, ปัญหา, ตัดสินใจ, ปิดงาน, เสร็จสิ้น, Clock in, Clock out, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
       '  "timestamp_text": "วันและเวลาที่ปรากฏบนลายน้ำ Timestamp (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "location_text": "สถานที่หรือพิกัดที่ปรากฏบนภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "extracted_note": "ข้อความอื่น ๆ รายการอะไหล่ ราคา หรือหมายเหตุเพิ่มเติมที่อ่านได้จากภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)"\n' +
