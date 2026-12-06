@@ -48,6 +48,10 @@ function handleLineMessage_(channelToken, ev) {
   const userId = String(source.userId || '');
   const groupId = String(source.groupId || source.roomId || '');
   const chatId = groupId || userId;
+
+  // แสดงแอนิเมชันกำลังพิมพ์ (•••) ในแชทส่วนตัวทันทีเพื่อให้ผู้ใช้รู้ว่าบอทรับคำสั่งแล้ว
+  if (userId && !groupId) showLineLoading_(channelToken, userId, 15);
+
   const senderStaff = findStaffByLineId_(userId);
   const senderName = senderStaff ? senderStaff.name : getLineDisplayName_(channelToken, userId, groupId);
   const cache = CacheService.getScriptCache();
@@ -95,7 +99,7 @@ function handleLineMessage_(channelToken, ev) {
         recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'Clock out', imgMsgId, ocrSummary);
         return;
       }
-      if (tagLower.includes('newjob')) {
+      if (tagLower.includes('newjob') || tagLower.includes('เปิดงานใหม่')) {
         const draftId = 'LNJ_' + Date.now();
         cache.put(draftId, JSON.stringify({
           chatId: chatId,
@@ -109,14 +113,14 @@ function handleLineMessage_(channelToken, ev) {
           .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
         const flex = buildMainTaskPickerFlex_(draftId, mainTasks, true);
         const msgs = [];
-        if (ocrSummary) msgs.push({ type: 'text', text: '✨ Gemini OCR ตรวจพบแท็ก "newjob"\n' + ocrSummary });
+        if (ocrSummary) msgs.push({ type: 'text', text: '✨ Gemini OCR ตรวจพบแท็ก "เปิดงานใหม่"\n' + ocrSummary });
         msgs.push(flex);
         sendLineReply_(channelToken, replyToken, msgs);
         return;
       }
 
-      // แท็ก เสร็จสิ้น / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ จาก Gemini OCR
-      const matchedTag = ['เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ'].find(t => ocrResult.tag.indexOf(t) > -1);
+      // แท็ก กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ จาก Gemini OCR
+      const matchedTag = ['กำลังทำงาน', 'ตรวจรับ', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ'].find(t => ocrResult.tag.indexOf(t) > -1);
       if (matchedTag) {
         const draftId = 'LTG_' + Date.now();
         cache.put(draftId, JSON.stringify({
@@ -131,9 +135,15 @@ function handleLineMessage_(channelToken, ev) {
 
         const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
           .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
-        let candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
-        if (candidates.length === 0) candidates = allOpen.slice(0, 12);
-        else candidates = candidates.slice(0, 12);
+        let candidates = [];
+        if (matchedTag === 'ตรวจรับ') {
+          candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
+          if (candidates.length === 0) candidates = allOpen;
+        } else {
+          candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
+          if (candidates.length === 0) candidates = allOpen;
+        }
+        candidates = candidates.slice(0, 12);
 
         if (candidates.length > 0) {
           const flex = buildTaskPickerFlex_(draftId, matchedTag, senderName, candidates, true);
@@ -146,7 +156,7 @@ function handleLineMessage_(channelToken, ev) {
       }
     }
 
-    // Fallback: ไม่เปิด OCR หรือไม่พบแท็กบนภาพ -> ส่งปุ่ม Quick Reply 7 แท็ก
+    // Fallback: ไม่เปิด OCR หรือไม่พบแท็กบนภาพ -> ส่งปุ่ม Quick Reply 9 แท็ก
     const ocrHint = (ocrResult && (ocrResult.timestamp_text || ocrResult.location_text))
       ? '\n🕒 อ่านจากภาพ: ' + [ocrResult.timestamp_text, ocrResult.location_text].filter(Boolean).join(' • ')
       : '';
@@ -156,8 +166,10 @@ function handleLineMessage_(channelToken, ev) {
       text: '📷 รับรูปภาพจาก ' + senderName + ' แล้วครับ' + ocrHint + diagHint + '\nกรุณากดเลือกแท็กด้านล่าง (หรือพิมพ์ชื่อแท็ก) เพื่อดำเนินการต่อ:',
       quickReply: {
         items: [
-          makeQuickReply_('🆕 newjob', 'newjob'),
+          makeQuickReply_('🆕 เปิดงานใหม่', 'เปิดงานใหม่'),
+          makeQuickReply_('🔧 กำลังทำงาน', 'กำลังทำงาน'),
           makeQuickReply_('✅ เสร็จสิ้น', 'เสร็จสิ้น'),
+          makeQuickReply_('☑️ ตรวจรับ', 'ตรวจรับ'),
           makeQuickReply_('🛒 ซื้ออะไหล่', 'ซื้ออะไหล่'),
           makeQuickReply_('🚨 ปัญหา', 'ปัญหา'),
           makeQuickReply_('🤔 ตัดสินใจ', 'ตัดสินใจ'),
@@ -192,8 +204,10 @@ function handleLineMessage_(channelToken, ev) {
         '━━━━━━━━━━━━━━━\n' +
         '💡 วิธีใช้ง่ายที่สุด: ส่งรูปถ่ายหน้างานเข้ามา แล้วกดปุ่มแท็กที่เด้งขึ้นด้านล่างได้เลย!\n\n' +
         '📌 แท็กที่รองรับ:\n' +
-        '• newjob — เปิดงานใหม่จากภาพหน้างาน\n' +
+        '• เปิดงานใหม่ (หรือ newjob) — เปิดงานใหม่จากภาพหน้างาน\n' +
+        '• กำลังทำงาน — อัปเดตภาพระหว่างดำเนินการ\n' +
         '• เสร็จสิ้น — ส่งภาพหลักฐานปิดงาน\n' +
+        '• ตรวจรับ — หัวหน้างานตรวจรับและปิดงาน (100%)\n' +
         '• ซื้ออะไหล่ — ส่งภาพขออนุมัติซื้ออะไหล่\n' +
         '• ปัญหา — แจ้งงานติดปัญหา\n' +
         '• ตัดสินใจ — แจ้งงานรอตัดสินใจ\n' +
@@ -232,11 +246,11 @@ function handleLineMessage_(channelToken, ev) {
   }
 
   // --------------------------------------------------------------------------
-  // TAG 3: NEWJOB (เปิดงานใหม่ + เลือกงานหลัก หรือเพิ่มงานหลักใหม่)
+  // TAG 3: เปิดงานใหม่ / NEWJOB (เลือกงานหลัก หรือเพิ่มงานหลักใหม่)
   // --------------------------------------------------------------------------
-  if (lowerText.includes('newjob')) {
+  if (lowerText.includes('เปิดงานใหม่') || lowerText.includes('newjob')) {
     cache.remove(photoCacheKey);
-    const cleanCaption = rawText.replace(/#?newjob/gi, '').trim();
+    const cleanCaption = rawText.replace(/#?(เปิดงานใหม่|newjob)/gi, '').trim();
     const draftId = 'LNJ_' + Date.now();
     cache.put(draftId, JSON.stringify({
       chatId: chatId,
@@ -256,10 +270,12 @@ function handleLineMessage_(channelToken, ev) {
   }
 
   // --------------------------------------------------------------------------
-  // TAG 4–7: เสร็จสิ้น / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ
+  // TAG 4–9: กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ
   // --------------------------------------------------------------------------
   let detectedTag = null;
-  if (lowerText.includes('เสร็จสิ้น')) detectedTag = 'เสร็จสิ้น';
+  if (lowerText.includes('กำลังทำงาน')) detectedTag = 'กำลังทำงาน';
+  else if (lowerText.includes('ตรวจรับ')) detectedTag = 'ตรวจรับ';
+  else if (lowerText.includes('เสร็จสิ้น')) detectedTag = 'เสร็จสิ้น';
   else if (lowerText.includes('ซื้ออะไหล่')) detectedTag = 'ซื้ออะไหล่';
   else if (lowerText.includes('ปัญหา')) detectedTag = 'ปัญหา';
   else if (lowerText.includes('ตัดสินใจ')) detectedTag = 'ตัดสินใจ';
@@ -280,9 +296,15 @@ function handleLineMessage_(channelToken, ev) {
 
     const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
       .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
-    let candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
-    if (candidates.length === 0) candidates = allOpen.slice(0, 12);
-    else candidates = candidates.slice(0, 12);
+    let candidates = [];
+    if (detectedTag === 'ตรวจรับ') {
+      candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
+      if (candidates.length === 0) candidates = allOpen;
+    } else {
+      candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
+      if (candidates.length === 0) candidates = allOpen;
+    }
+    candidates = candidates.slice(0, 12);
 
     if (candidates.length === 0) {
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: 'ℹ️ ไม่พบรายการงานที่เปิดอยู่ในระบบขณะนี้' }]);
@@ -353,10 +375,13 @@ function handleLinePostback_(channelToken, ev) {
   const action = parts[0];
   const cache = CacheService.getScriptCache();
 
-  // 4.1 เลือกงานหลักที่มีอยู่แล้ว (newjob)
+  // แสดงแอนิเมชันกำลังพิมพ์ (•••) ในแชทส่วนตัวทันทีใน 0.2 วินาที
+  if (userId && !groupId) showLineLoading_(channelToken, userId, 15);
+
+  // 4.1 เลือกงานหลักที่มีอยู่แล้ว (เปิดงานใหม่)
   if (action === 'NJ_MT') {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
-    if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก newjob ใหม่อีกครั้ง' }]); return; }
+    if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]); return; }
     const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === parts[2]);
     if (!mt) return;
 
@@ -375,10 +400,10 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.2 เพิ่มงานหลักใหม่ (newjob)
+  // 4.2 เพิ่มงานหลักใหม่ (เปิดงานใหม่)
   if (action === 'NJ_NEWMT') {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
-    if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก newjob ใหม่อีกครั้ง' }]); return; }
+    if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]); return; }
     const stateKey = 'LINE_STATE_' + chatId + '_' + userId;
     cache.put(stateKey, JSON.stringify({ ...draft, step: 'WAIT_NEW_MAIN_TITLE' }), 1800);
 
@@ -389,10 +414,16 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.3 เลือกช่าง -> สร้างงานย่อย + โหลดภาพเข้าโฟลเดอร์ Drive + แจ้งเตือนช่าง
+  // 4.3 เลือกช่าง -> สร้างงานย่อย + โหลดภาพเข้าโฟลเดอร์ Drive + แจ้งเตือนช่าง (พร้อมระบบกันกดซ้ำ!)
   if (action === 'NJ_STF') {
+    const lockKey = 'LOCK_' + parts[1];
+    if (cache.get(lockKey)) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⏳ รับทราบ กำลังบันทึกงานใหม่อยู่ กรุณาห้ามกดซ้ำครับ' }]);
+      return;
+    }
     const state = JSON.parse(cache.get(parts[1]) || 'null');
     if (!state) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาทำรายการใหม่' }]); return; }
+    cache.put(lockKey, '1', 120); // กันกดซ้ำ 2 นาที (ไม่ลบ draft ทันทีจนกว่าจะล็อกไว้)
     cache.remove(parts[1]);
 
     const staff = parts[2] === 'NONE' ? null : getSheetObjects_(SHEETS.STAFF).find(s => s.staff_id === parts[2]);
@@ -455,10 +486,16 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.4 เลือกงานสำหรับแท็ก: เสร็จสิ้น / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ
+  // 4.4 เลือกงานสำหรับแท็ก: กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ (พร้อมระบบกันกดซ้ำ!)
   if (action === 'TAG_TASK') {
+    const lockKey = 'LOCK_' + parts[1];
+    if (cache.get(lockKey)) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⏳ รับทราบ กำลังบันทึกข้อมูลอยู่ กรุณาห้ามกดซ้ำครับ' }]);
+      return;
+    }
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพ/แท็กใหม่อีกครั้ง' }]); return; }
+    cache.put(lockKey, '1', 120);
     cache.remove(parts[1]);
 
     const taskId = parts[2];
@@ -482,7 +519,15 @@ function handleLinePostback_(channelToken, ev) {
     }
 
     let newStatus = taskRow[6], newProgress = Number(taskRow[7]) || 50, stepType = 'ระหว่างดำเนินการ';
-    if (draft.tag === 'เสร็จสิ้น') {
+    if (draft.tag === 'กำลังทำงาน') {
+      stepType = 'ระหว่างดำเนินการ';
+      newStatus = 'กำลังดำเนินการ';
+      newProgress = Math.max(Number(taskRow[7]) || 0, 50);
+    } else if (draft.tag === 'ตรวจรับ') {
+      stepType = 'ตรวจรับงาน';
+      newStatus = 'เสร็จสิ้น';
+      newProgress = 100;
+    } else if (draft.tag === 'เสร็จสิ้น') {
       stepType = 'หลังดำเนินการ';
       newStatus = (draft.senderRole === 'ADMIN') ? 'เสร็จสิ้น' : 'รอตรวจรับ';
       newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
@@ -1098,8 +1143,20 @@ function findStaffByLineId_(lineUserId) {
   return list.find(s => String(s.line_user_id || '').trim() === String(lineUserId).trim()) || null;
 }
 
+function showLineLoading_(channelToken, userId, seconds) {
+  try {
+    UrlFetchApp.fetch('https://api.line.me/v2/bot/chat/loading/start', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + channelToken },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ chatId: String(userId), loadingSeconds: seconds || 15 })
+    });
+  } catch (e) {}
+}
+
 function hasAnyTag_(lowerText) {
-  return ['newjob', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ', 'clock in', 'clock out', 'clockin', 'clockout']
+  return ['เปิดงานใหม่', 'newjob', 'กำลังทำงาน', 'ตรวจรับ', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ', 'clock in', 'clock out', 'clockin', 'clockout']
     .some(tag => lowerText.includes(tag));
 }
 
@@ -1145,7 +1202,7 @@ function runGeminiOcrOnLinePhoto_(channelToken, messageId, settings) {
       'จงอ่านข้อความทั้งหมดบนภาพ โดยเฉพาะกรอบแท็ก/หมายเหตุมุมซ้ายล่าง และลายน้ำวันเวลา/สถานที่ ' +
       'แล้วคืนค่าเป็น JSON เท่านั้นตามโครงสร้างนี้:\n' +
       '{\n' +
-      '  "tag": "เลือก 1 ค่าจาก [newjob, เสร็จสิ้น, ซื้ออะไหล่, ปัญหา, ตัดสินใจ, Clock in, Clock out, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
+      '  "tag": "เลือก 1 ค่าจาก [เปิดงานใหม่, newjob, กำลังทำงาน, เสร็จสิ้น, ตรวจรับ, ซื้ออะไหล่, ปัญหา, ตัดสินใจ, Clock in, Clock out, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
       '  "timestamp_text": "วันและเวลาที่ปรากฏบนลายน้ำ Timestamp (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "location_text": "สถานที่หรือพิกัดที่ปรากฏบนภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "extracted_note": "ข้อความอื่น ๆ รายการอะไหล่ ราคา หรือหมายเหตุเพิ่มเติมที่อ่านได้จากภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)"\n' +
