@@ -1,0 +1,2380 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบบันทึกและติดตามงานอาคารสถานที่</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background-color: #f1f5f9;
+    }
+
+    .loader-spin {
+      border-top-color: #2563eb;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media print {
+      @page {
+        size: A4;
+        margin: 12mm;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      body {
+        background: #fff !important;
+        font-size: 11.5px;
+        color: #0f172a !important;
+      }
+
+      body:not(.printing-report) .print-only {
+        display: block !important;
+      }
+
+      body.printing-report .print-only {
+        display: none !important;
+      }
+
+      body.printing-report #reportView {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+      }
+
+      body.printing-report #reportPrintableArea {
+        box-shadow: none !important;
+        border: none !important;
+        padding: 0 !important;
+      }
+
+      .avoid-break {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      table.print-table,
+      table.report-table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      table.print-table th,
+      table.print-table td,
+      table.report-table th,
+      table.report-table td {
+        border: 1px solid #475569 !important;
+        padding: 5px 7px !important;
+        vertical-align: top;
+      }
+
+      table.print-table th,
+      table.report-table th {
+        background: #e2e8f0 !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+
+    .print-only {
+      display: none;
+    }
+  </style>
+</head>
+
+<body class="text-slate-800 antialiased">
+
+  <!-- GLOBAL LOADING OVERLAY -->
+  <div id="globalLoader"
+    class="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-[999] hidden items-center justify-center">
+    <div class="bg-white rounded-2xl px-6 py-5 shadow-xl flex items-center gap-4">
+      <div class="w-7 h-7 border-4 border-slate-200 rounded-full loader-spin"></div>
+      <span id="loaderText" class="text-slate-700 font-medium">กำลังดำเนินการ...</span>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. LOGIN VIEW (PIN AUTHENTICATION)                                    -->
+  <!-- ===================================================================== -->
+  <div id="loginView"
+    class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+      <div class="bg-blue-900 text-white px-6 py-6 text-center">
+        <div class="w-14 h-14 bg-white/15 rounded-2xl mx-auto flex items-center justify-center text-3xl mb-3">🏗️</div>
+        <h1 id="loginOrgName" class="text-xl font-bold">ระบบบันทึกและติดตามงานอาคารสถานที่</h1>
+        <p class="text-blue-200 text-sm mt-1">เข้าสู่ระบบด้วยรายชื่อและรหัส PIN</p>
+      </div>
+      <form id="loginForm" class="p-6 space-y-4">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">เลือกผู้ใช้งาน</label>
+          <select id="loginStaffSelect" required
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-800 focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none bg-white">
+            <option value="">กำลังโหลดรายชื่อ...</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">รหัส PIN</label>
+          <input id="loginPinInput" type="password" inputmode="numeric" maxlength="10" required
+            placeholder="กรอกรหัส PIN"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center text-xl tracking-[0.4em] font-bold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none">
+        </div>
+        <button type="submit"
+          class="w-full bg-blue-800 hover:bg-blue-900 text-white font-semibold py-3 rounded-xl shadow transition">
+          เข้าสู่ระบบ
+        </button>
+        <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง หัวหน้างาน (Admin) และ
+          ผู้ปฏิบัติงาน (Staff)</p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. MAIN APPLICATION VIEW                                              -->
+  <!-- ===================================================================== -->
+  <div id="appView" class="hidden min-h-screen flex flex-col">
+
+    <!-- TOP NAVBAR -->
+    <header class="no-print bg-blue-900 text-white shadow-md sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-white/15 rounded-xl flex items-center justify-center text-xl">🏗️</div>
+          <div>
+            <h1 id="navOrgName" class="font-bold text-base sm:text-lg leading-tight">งานอาคารสถานที่</h1>
+            <div class="flex items-center gap-2 text-xs text-blue-200">
+              <span id="navUserName">-</span>
+              <span id="navUserRoleBadge"
+                class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="loadDashboard()" title="รีเฟรชข้อมูล"
+            class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm transition">🔄 รีเฟรช</button>
+          <button id="btnAddMainTask" onclick="openMainTaskModal()"
+            class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold shadow transition">+
+            เพิ่มงานหลัก</button>
+          <button onclick="openReportCenter()"
+            class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-semibold shadow transition">📊 ศูนย์รายงาน / PDF</button>
+          <button onclick="openPrintReport()"
+            class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm transition">🖨️ พิมพ์ตารางด่วน</button>
+          <button id="btnOpenSettings" onclick="openSettingsModal()"
+            class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold transition">⚙️
+            ตั้งค่า & ทีมงาน</button>
+          <button onclick="handleLogout()"
+            class="px-3 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-700 text-sm transition">ออกจากระบบ</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main id="dashboardView" class="no-print max-w-7xl w-full mx-auto px-4 py-5 flex-1 space-y-5">
+
+      <!-- KPI SUMMARY CARDS -->
+      <section class="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5">
+        <div onclick="quickFilterStatus('')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-slate-200 hover:border-blue-400 transition">
+          <div class="text-[11px] text-slate-500 font-medium">ทั้งหมด</div>
+          <div id="kpiTotal" class="text-xl font-bold text-slate-800 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('รอดำเนินการ')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-slate-200 hover:border-slate-400 transition">
+          <div class="text-[11px] text-slate-500 font-medium">รอดำเนินการ</div>
+          <div id="kpiPending" class="text-xl font-bold text-slate-600 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('กำลังดำเนินการ')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-blue-200 hover:border-blue-500 transition">
+          <div class="text-[11px] text-blue-600 font-medium">กำลังทำ</div>
+          <div id="kpiInProgress" class="text-xl font-bold text-blue-700 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('รออะไหล่')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-orange-200 hover:border-orange-500 transition">
+          <div class="text-[11px] text-orange-600 font-medium">รออะไหล่</div>
+          <div id="kpiWaitingParts" class="text-xl font-bold text-orange-600 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('รอตัดสินใจ')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-purple-200 hover:border-purple-500 transition">
+          <div class="text-[11px] text-purple-600 font-medium">รอตัดสินใจ</div>
+          <div id="kpiWaitingDecision" class="text-xl font-bold text-purple-700 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('รอตรวจรับ')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-amber-200 hover:border-amber-500 transition">
+          <div class="text-[11px] text-amber-600 font-medium">รอตรวจรับ</div>
+          <div id="kpiReview" class="text-xl font-bold text-amber-600 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('เสร็จสิ้น')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-emerald-200 hover:border-emerald-500 transition">
+          <div class="text-[11px] text-emerald-600 font-medium">เสร็จสิ้น</div>
+          <div id="kpiDone" class="text-xl font-bold text-emerald-600 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('ติดปัญหา')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-rose-200 hover:border-rose-500 transition">
+          <div class="text-[11px] text-rose-600 font-medium">ติดปัญหา</div>
+          <div id="kpiIssue" class="text-xl font-bold text-rose-600 mt-0.5">0</div>
+        </div>
+        <div onclick="quickFilterStatus('ยกเลิก')"
+          class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-zinc-300 hover:border-zinc-500 transition">
+          <div class="text-[11px] text-zinc-500 font-medium">ยกเลิก</div>
+          <div id="kpiCancelled" class="text-xl font-bold text-zinc-500 mt-0.5">0</div>
+        </div>
+      </section>
+
+      <!-- OVERALL PROGRESS BAR + DRIVE ROOT LINK -->
+      <section
+        class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex-1">
+          <div class="flex justify-between text-sm mb-1.5">
+            <span class="font-semibold text-slate-700">ความคืบหน้าภาพรวมทั้งหมด</span>
+            <span id="overallProgressText" class="font-bold text-blue-800">0%</span>
+          </div>
+          <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+            <div id="overallProgressBar" class="bg-blue-700 h-2.5 rounded-full transition-all duration-500"
+              style="width: 0%"></div>
+          </div>
+        </div>
+        <a id="rootDriveLink" href="#" target="_blank"
+          class="hidden shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 text-sm font-semibold border border-blue-200 transition">
+          📁 เปิดโฟลเดอร์ภาพรวม (Drive)
+        </a>
+      </section>
+
+      <!-- SEARCH & FILTER BAR -->
+      <section
+        class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <input id="filterSearch" oninput="renderTaskGroups()" type="text"
+          placeholder="🔍 ค้นหางาน / รายละเอียด / หมายเหตุ..."
+          class="lg:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+        <select id="filterMainTask" onchange="renderTaskGroups()"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+          <option value="">ทุกงานหลัก</option>
+        </select>
+        <select id="filterAssignee" onchange="renderTaskGroups()"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+          <option value="">ผู้รับผิดชอบทั้งหมด</option>
+        </select>
+        <div class="flex gap-2">
+          <select id="filterStatus" onchange="renderTaskGroups()"
+            class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+            <option value="">ทุกสถานะ</option>
+            <option value="รอดำเนินการ">รอดำเนินการ</option>
+            <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+            <option value="รออะไหล่">รออะไหล่</option>
+            <option value="รอตัดสินใจ">รอตัดสินใจ</option>
+            <option value="รอตรวจรับ">รอตรวจรับ</option>
+            <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+            <option value="ติดปัญหา">ติดปัญหา</option>
+            <option value="ยกเลิก">ยกเลิก</option>
+          </select>
+          <button id="btnMyTasks" onclick="toggleMyTasks()" title="กรองเฉพาะงานของฉัน"
+            class="px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition whitespace-nowrap">
+            👤 งานฉัน
+          </button>
+        </div>
+      </section>
+
+      <!-- GROUPED TASK LIST -->
+      <section id="taskGroupsContainer" class="space-y-4">
+        <!-- Rendered dynamically -->
+      </section>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- REPORT CENTER VIEW (DATE FILTER + 4 REPORTS + PHOTO GALLERY + PDF)    -->
+    <!-- ===================================================================== -->
+    <section id="reportView" class="hidden max-w-7xl w-full mx-auto px-4 py-5 flex-1 space-y-4">
+      <!-- Top Control Bar (Hidden when printing) -->
+      <div class="no-print bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div class="flex items-center gap-3">
+            <button onclick="closeReportCenter()"
+              class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">← กลับหน้ากระดานงาน</button>
+            <div>
+              <h2 class="text-lg font-bold text-slate-800">📊 ศูนย์รายงานและสรุปผลการดำเนินงาน</h2>
+              <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที</p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
+              <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()" class="w-4 h-4 accent-blue-700">
+              📷 แสดงภาพตัวอย่าง (Before/After) ในตาราง & PDF
+            </label>
+            <button onclick="printReportCenterPdf()"
+              class="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold shadow transition">
+              🖨️ พิมพ์ / บันทึกเป็น PDF
+            </button>
+          </div>
+        </div>
+
+        <!-- Date Range Presets + Custom Date Picker -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-600 mr-1">📅 ช่วงเวลา:</span>
+          <button type="button" data-preset="all" onclick="setReportDatePreset('all')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
+          <button type="button" data-preset="today" onclick="setReportDatePreset('today')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
+          <button type="button" data-preset="week" onclick="setReportDatePreset('week')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7 วันล่าสุด</button>
+          <button type="button" data-preset="month" onclick="setReportDatePreset('month')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
+          <button type="button" data-preset="last_month" onclick="setReportDatePreset('last_month')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
+
+          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
+            <span class="text-xs text-slate-500">ระบุเอง:</span>
+            <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+            <span class="text-xs text-slate-400">ถึง</span>
+            <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+          </div>
+        </div>
+
+        <!-- Secondary Filters & Report Tabs -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="switchReportTab('summary')" id="rptTabBtn-summary" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white">📂 1. สรุปตามงานหลัก</button>
+            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋 2. รายการงาน & ภาพ Before-After</button>
+            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨 3. งานค้าง / ติดปัญหา / รอตรวจ</button>
+            <button onclick="switchReportTab('staff')" id="rptTabBtn-staff" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">👷 4. ภาระงานรายบุคคล</button>
+          </div>
+          <div class="flex gap-2">
+            <select id="rptFilterMain" onchange="renderActiveReport()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+              <option value="">ทุกงานหลัก</option>
+            </select>
+            <select id="rptFilterStaff" onchange="renderActiveReport()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+              <option value="">ผู้รับผิดชอบทั้งหมด</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Printable Report Container -->
+      <div id="reportPrintableArea" class="bg-white rounded-xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+        <!-- Document Header (Visible on Screen & PDF) -->
+        <div class="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่</div>
+            <h3 id="rptDocTitle" class="text-xl font-bold text-slate-900 mt-0.5">รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
+            <p id="rptDocPeriod" class="text-xs text-slate-600 mt-0.5">ช่วงเวลา: ข้อมูลทั้งหมด</p>
+          </div>
+          <div class="text-xs text-slate-500 sm:text-right">
+            <div id="rptDocPrintedAt">วันที่ออกรายงาน: -</div>
+            <div id="rptDocPrintedBy">ผู้ออกรายงาน: -</div>
+          </div>
+        </div>
+
+        <!-- Report Summary KPI Strip -->
+        <div id="rptKpiStrip" class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center"></div>
+
+        <!-- Active Report Table / Content -->
+        <div id="rptContentBody" class="overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <!-- REPORT PHOTO GALLERY MODAL (คลิกดูภาพจากรายงานทุกหน้าได้ใน 1 คลิก) -->
+    <div id="reportGalleryModal" class="no-print fixed inset-0 bg-slate-900/65 z-[60] hidden items-center justify-center p-3 sm:p-5 overflow-y-auto">
+      <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+        <div class="bg-slate-800 text-white px-5 py-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 id="rgTitle" class="font-bold text-base sm:text-lg">📷 ภาพหลักฐานการดำเนินงาน</h3>
+            <p id="rgSubtitle" class="text-xs text-slate-300 mt-0.5">-</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <a id="rgDriveBtn" href="#" target="_blank" class="hidden px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📁 เปิดโฟลเดอร์ Drive</a>
+            <button onclick="closeModal('reportGalleryModal')" class="text-slate-300 hover:text-white text-2xl leading-none">&times;</button>
+          </div>
+        </div>
+        <!-- Step Filter Pills -->
+        <div id="rgStepFilters" class="px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-1.5"></div>
+        <!-- Gallery Grid -->
+        <div id="rgGrid" class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
+      </div>
+    </div>
+
+    <!-- PRINT REPORT VIEW (VISIBLE ONLY WHEN PRINTING) -->
+    <section class="print-only p-4">
+      <div class="text-center mb-4">
+        <h2 id="printOrgTitle" class="text-xl font-bold">งานอาคารสถานที่</h2>
+        <p id="printDateSubtitle" class="text-xs text-slate-600"></p>
+      </div>
+      <table class="print-table">
+        <thead>
+          <tr>
+            <th style="width: 22%">งานหลัก</th>
+            <th style="width: 38%">รายการ</th>
+            <th style="width: 14%">ผู้รับผิดชอบ</th>
+            <th style="width: 12%">สถานะ</th>
+            <th style="width: 14%">หมายเหตุ</th>
+          </tr>
+        </thead>
+        <tbody id="printTableBody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: TASK DETAIL, PROGRESS UPDATE & PHOTO UPLOAD                  -->
+  <!-- ===================================================================== -->
+  <div id="progressModal"
+    class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <!-- Modal Header -->
+      <div class="bg-slate-800 text-white px-5 py-4 flex items-start justify-between gap-3">
+        <div>
+          <div id="pmMainTaskBadge" class="text-xs text-blue-300 font-semibold">งานหลัก</div>
+          <h3 id="pmTaskTitle" class="text-base sm:text-lg font-bold mt-0.5">รายละเอียดงาน</h3>
+          <div class="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-slate-300">
+            <span>👷 ผู้รับผิดชอบ: <b id="pmAssignee" class="text-white">-</b></span>
+            <span>📊 สถานะปัจจุบัน: <b id="pmCurrentStatus" class="text-amber-300">-</b></span>
+            <a id="pmDriveLink" href="#" target="_blank" class="hidden text-sky-300 hover:underline">📁
+              โฟลเดอร์รูปภาพงานหลัก</a>
+          </div>
+        </div>
+        <button onclick="closeModal('progressModal')"
+          class="text-slate-300 hover:text-white text-2xl leading-none">&times;</button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 overflow-y-auto grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Left: Update Form -->
+        <form id="progressForm" class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200 h-fit">
+          <h4 class="font-bold text-slate-800 border-b border-slate-200 pb-2">📝 บันทึกความคืบหน้าและแนบภาพ</h4>
+          <input type="hidden" id="pmTaskId">
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">ขั้นตอนการทำงาน</label>
+              <select id="pmStepType" onchange="onStepTypeChange()"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                <option value="ก่อนดำเนินการ">1. ก่อนดำเนินการ (Before)</option>
+                <option value="ระหว่างดำเนินการ">2. ระหว่างดำเนินการ (In Progress)</option>
+                <option value="หลังดำเนินการ">3. หลังดำเนินการ (After)</option>
+                <option value="แจ้งปัญหา">⚠️ แจ้งปัญหา / ติดขัด</option>
+                <option value="ตรวจรับงาน" id="optStepVerify">✅ ตรวจรับงาน (หัวหน้างาน)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">อัปเดตสถานะเป็น</label>
+              <select id="pmStatusAfter" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                <option value="รอดำเนินการ">รอดำเนินการ</option>
+                <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+                <option value="รออะไหล่">รออะไหล่</option>
+                <option value="รอตัดสินใจ">รอตัดสินใจ</option>
+                <option value="รอตรวจรับ">รอตรวจรับ</option>
+                <option value="เสร็จสิ้น" id="optStatusDone">เสร็จสิ้น</option>
+                <option value="ติดปัญหา">ติดปัญหา</option>
+                <option value="ยกเลิก">ยกเลิก</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold text-slate-600 mb-1">
+              <span>ความคืบหน้า (%)</span>
+              <span id="pmProgressVal" class="text-blue-700 font-bold">50%</span>
+            </div>
+            <input id="pmProgressRange" type="range" min="0" max="100" step="10" value="50"
+              oninput="document.getElementById('pmProgressVal').textContent = this.value + '%'"
+              class="w-full accent-blue-700">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">รายละเอียดการดำเนินงาน / หมายเหตุ</label>
+            <textarea id="pmNote" rows="3" placeholder="ระบุสิ่งที่ดำเนินการ วัสดุที่ใช้ หรือปัญหาที่พบ..."
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">📷 แนบภาพประกอบขั้นตอนนี้
+              (เลือกได้หลายรูป)</label>
+            <label
+              class="flex flex-col items-center justify-center w-full border-2 border-dashed border-blue-300 hover:border-blue-500 bg-white rounded-xl p-4 cursor-pointer transition">
+              <span class="text-sm font-medium text-blue-700">คลิกเพื่อถ่ายภาพ หรือเลือกรูปภาพ</span>
+              <span class="text-xs text-slate-400 mt-0.5">ระบบจะย่อขนาดอัตโนมัติและเก็บในโฟลเดอร์งานหลักบน Drive</span>
+              <input id="pmPhotoInput" type="file" accept="image/*" multiple class="hidden"
+                onchange="handlePhotoSelect(event)">
+            </label>
+            <div id="pmPhotoPreview" class="grid grid-cols-3 gap-2 mt-2"></div>
+          </div>
+
+          <button type="submit"
+            class="w-full bg-blue-800 hover:bg-blue-900 text-white font-semibold py-2.5 rounded-xl shadow transition">
+            💾 บันทึกความคืบหน้าและอัปโหลดภาพ
+          </button>
+        </form>
+
+        <!-- Right: Timeline History -->
+        <div class="space-y-3">
+          <h4 class="font-bold text-slate-800 border-b border-slate-200 pb-2">🕒 ประวัติการติดตามและภาพแต่ละขั้นตอน</h4>
+          <div id="pmTimelineContainer" class="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+            <div class="text-sm text-slate-400 text-center py-8">กำลังโหลดประวัติ...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: ADD / EDIT MAIN TASK (ADMIN)                                 -->
+  <!-- ===================================================================== -->
+  <div id="mainTaskModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden">
+      <div class="bg-blue-900 text-white px-5 py-3.5 flex justify-between items-center">
+        <h3 id="mtModalTitle" class="font-bold">เพิ่มงานหลักใหม่</h3>
+        <button onclick="closeModal('mainTaskModal')" class="text-2xl leading-none">&times;</button>
+      </div>
+      <form id="mainTaskForm" class="p-5 space-y-4">
+        <input type="hidden" id="mtId">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">ลำดับข้อ (ตัวเลข)</label>
+          <input id="mtSeqNo" type="number" min="1" required
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">ชื่องานหลัก</label>
+          <input id="mtTitle" type="text" required placeholder="เช่น ติดตั้งไฟแสงสว่างโซลาร์เซลล์"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <p class="text-xs text-slate-400 mt-1">ระบบจะสร้างโฟลเดอร์ Google Drive ตามชื่องานหลักนี้ให้อัตโนมัติ</p>
+        </div>
+        <div class="flex justify-between items-center pt-2">
+          <button type="button" id="btnDeleteMainTask" onclick="confirmDeleteMainTask()"
+            class="hidden px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-sm font-semibold">🗑️
+            ลบงานหลัก</button>
+          <div class="flex gap-2 ml-auto">
+            <button type="button" onclick="closeModal('mainTaskModal')"
+              class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm">ยกเลิก</button>
+            <button type="submit"
+              class="px-5 py-2 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold">บันทึกงานหลัก</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: ADD / EDIT SUB TASK (ADMIN)                                  -->
+  <!-- ===================================================================== -->
+  <div id="subTaskModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden">
+      <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center">
+        <h3 id="stModalTitle" class="font-bold">เพิ่มรายการงานย่อย</h3>
+        <button onclick="closeModal('subTaskModal')" class="text-2xl leading-none">&times;</button>
+      </div>
+      <form id="subTaskForm" class="p-5 space-y-3.5">
+        <input type="hidden" id="stTaskId">
+        <div class="grid grid-cols-4 gap-3">
+          <div class="col-span-3">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">งานหลัก</label>
+            <select id="stMainTaskId" required
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ข้อย่อย</label>
+            <input id="stSubNo" type="number" min="1"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">รายละเอียดรายการงาน</label>
+          <textarea id="stDescription" rows="3" required
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ผู้รับผิดชอบ</label>
+            <select id="stAssignee"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ความเร่งด่วน</label>
+            <select id="stPriority" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              <option value="ปกติ">ปกติ</option>
+              <option value="ด่วน">ด่วน</option>
+              <option value="ด่วนมาก">ด่วนมาก</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">สถานะ</label>
+            <select id="stStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              <option value="รอดำเนินการ">รอดำเนินการ</option>
+              <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
+              <option value="รออะไหล่">รออะไหล่</option>
+              <option value="รอตัดสินใจ">รอตัดสินใจ</option>
+              <option value="รอตรวจรับ">รอตรวจรับ</option>
+              <option value="เสร็จสิ้น">เสร็จสิ้น</option>
+              <option value="ติดปัญหา">ติดปัญหา</option>
+              <option value="ยกเลิก">ยกเลิก</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดเสร็จ (ไม่บังคับ)</label>
+            <input id="stDueDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+          <div>
+            <label class="block text-xs font-semibold text-blue-900 mb-1">⏰ วัน-เวลานัดหมายเข้าหน้างาน</label>
+            <input id="stScheduledAt" type="datetime-local" class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-blue-900 mb-1">🔔 แจ้งเตือนช่างล่วงหน้า (LINE OA)</label>
+            <select id="stNotifyLeadType" class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
+              <option value="NONE">แจ้งทันทีตอนมอบหมายเท่านั้น</option>
+              <option value="1_HOUR">แจ้งล่วงหน้าก่อนเวลานัด 1 ชั่วโมง</option>
+              <option value="EVENING_BEFORE">แจ้งช่วงเย็น (17:00-19:00) ก่อนวันงาน 1 วัน</option>
+              <option value="1_DAY">แจ้งล่วงหน้าก่อนวันงาน 1 วัน (24 ชม.)</option>
+            </select>
+          </div>
+        </div>
+        <div id="stInitPhotoWrap">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">📷 แนบภาพถ่ายหน้างานเริ่มต้น (ส่งเข้า LINE ช่างทันที)</label>
+          <input id="stInitPhotoInput" type="file" accept="image/*" onchange="handleInitPhotoSelect(event)"
+            class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+          <div id="stInitPhotoStatus" class="text-[11px] text-emerald-700 mt-1"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุ / อาการเบื้องต้น</label>
+          <input id="stRemarks" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('subTaskModal')"
+            class="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm">ยกเลิก</button>
+          <button type="submit"
+            class="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">บันทึกรายการ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: ADMIN SETTINGS & STAFF MANAGEMENT                            -->
+  <!-- ===================================================================== -->
+  <div id="settingsModal"
+    class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
+      <div class="bg-slate-800 text-white px-5 py-4 flex justify-between items-center">
+        <h3 class="font-bold">⚙️ ตั้งค่าระบบ การแจ้งเตือน และทีมงาน</h3>
+        <button onclick="closeModal('settingsModal')" class="text-2xl leading-none">&times;</button>
+      </div>
+      <!-- Tabs -->
+      <div class="flex border-b border-slate-200 bg-slate-50 px-5 pt-2 gap-2">
+        <button id="tabBtnNotif" onclick="switchSettingsTab('notif')"
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-blue-700 text-blue-800">🔔 แจ้งเตือน (Email /
+          LINE OA)</button>
+        <button id="tabBtnStaff" onclick="switchSettingsTab('staff')"
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">👥 จัดการทีมงาน & รหัส
+          PIN</button>
+      </div>
+      <div class="p-5 overflow-y-auto">
+        <!-- TAB 1: NOTIFICATIONS -->
+        <form id="settingsForm" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อหน่วยงาน / หัวเว็บ</label>
+            <input id="setOrgName" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          </div>
+
+          <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="font-bold text-sm text-slate-800">📧 แจ้งเตือนทาง Email</label>
+              <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                <input id="setEmailEnabled" type="checkbox" class="w-4 h-4 accent-blue-700"> เปิดใช้งาน
+              </label>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">อีเมลผู้รับ (ใส่ได้หลายคน คั่นด้วยเครื่องหมายจุลภาค
+                ,)</label>
+              <input id="setEmailRecipients" type="text" placeholder="admin@sbac.ac.th, supervisor@sbac.ac.th"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+            </div>
+            <button type="button" onclick="testNotif('EMAIL')"
+              class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold">📤
+              ทดสอบส่ง Email</button>
+          </div>
+
+          <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="font-bold text-sm text-emerald-900">💬 แจ้งเตือน & บอททาง LINE OA (Messaging API)</label>
+              <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                <input id="setLineEnabled" type="checkbox" class="w-4 h-4 accent-emerald-600"> เปิดใช้งาน
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">LINE Channel Access Token (Long-lived)</label>
+                <input id="setLineToken" type="text" placeholder="วาง Channel Access Token จาก LINE Developers"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">LINE Group ID กลุ่มทีมงาน (พิมพ์ /myid ในกลุ่ม)</label>
+                <input id="setLineGroupId" type="text" placeholder="Cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-600 mb-1">Web App URL (หลัง Deploy — ใช้รับแท็ก newjob / เสร็จสิ้น / Clock in จาก LINE OA)</label>
+              <input id="setWebAppUrl" type="url" placeholder="https://script.google.com/macros/s/..../exec"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="testNotif('LINE')"
+                class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold">📤 ทดสอบส่ง LINE</button>
+              <button type="button" onclick="connectLineWebhook()"
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">🔗 เชื่อมต่อ LINE Webhook (รับ 7 แท็ก)</button>
+              <button type="button" onclick="enableAutoTriggers()"
+                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">⏰ เปิดแจ้งเตือนอัตโนมัติ (07:30 & ทุก 15 นาที)</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-purple-200 bg-purple-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="font-bold text-sm text-purple-900">✨ Gemini OCR (อ่านแท็ก, เวลา, พิกัดจากภาพ Timestamp อัตโนมัติ)</label>
+              <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
+                <input id="setGeminiEnabled" type="checkbox" class="w-4 h-4 accent-purple-700"> เปิดใช้งาน
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">Gemini API Key (จาก Google AI Studio)</label>
+                <input id="setGeminiApiKey" type="password" placeholder="AIzaSy..."
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">โมเดล Gemini OCR</label>
+                <input id="setGeminiModel" type="text" value="gemini-3.5-flash-lite" placeholder="gemini-3.5-flash-lite"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+              </div>
+            </div>
+            <button type="button" onclick="testNotif('GEMINI')"
+              class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold">🧪 ทดสอบเชื่อมต่อ Gemini OCR</button>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="submit"
+              class="px-5 py-2.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold">💾
+              บันทึกการตั้งค่า</button>
+          </div>
+        </form>
+
+        <!-- TAB 2: STAFF & PIN -->
+        <div id="staffTabPanel" class="hidden space-y-4">
+          <form id="staffForm"
+            class="p-4 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end">
+            <input type="hidden" id="sfStaffId">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-สกุล / ชื่อช่าง</label>
+              <input id="sfName" type="text" required placeholder="เช่น ช่างสมศักดิ์"
+                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">สิทธิ์</label>
+              <select id="sfRole" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white">
+                <option value="STAFF">ผู้ปฏิบัติงาน</option>
+                <option value="ADMIN">หัวหน้างาน</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">รหัส PIN</label>
+              <input id="sfPin" type="text" required minlength="4" maxlength="10" placeholder="4+ หลัก"
+                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">LINE User ID (พิมพ์ /myid ใน LINE OA)</label>
+              <input id="sfLineUserId" type="text" placeholder="เช่น U1234abcd..."
+                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+            </div>
+            <div class="sm:col-span-6 flex items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap cursor-pointer">
+                <input id="sfActive" type="checkbox" checked class="w-4 h-4 accent-emerald-600"> ใช้งาน
+              </label>
+              <button type="submit"
+                class="px-5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-1.5 rounded-lg">+ บันทึกทีมงาน</button>
+              <button type="button" onclick="resetStaffForm()"
+                class="px-3 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm py-1.5 rounded-lg">ล้าง</button>
+            </div>
+          </form>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-100 text-slate-600 text-xs">
+                <tr>
+                  <th class="px-3 py-2">ชื่อผู้ใช้งาน</th>
+                  <th class="px-3 py-2">สิทธิ์</th>
+                  <th class="px-3 py-2">PIN</th>
+                  <th class="px-3 py-2">LINE User ID</th>
+                  <th class="px-3 py-2">สถานะ</th>
+                  <th class="px-3 py-2 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="staffTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX FOR FULL IMAGE PREVIEW -->
+  <div id="lightboxModal" onclick="closeModal('lightboxModal')"
+    class="fixed inset-0 bg-black/85 z-[100] hidden items-center justify-center p-4">
+    <div class="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onclick="event.stopPropagation()">
+      <img id="lightboxImg" src="" class="max-h-[80vh] rounded-lg shadow-2xl object-contain">
+      <div class="mt-3 flex gap-3">
+        <a id="lightboxDriveLink" href="#" target="_blank"
+          class="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium">เปิดไฟล์ต้นฉบับใน Google Drive</a>
+        <button onclick="closeModal('lightboxModal')"
+          class="px-4 py-1.5 rounded-lg bg-white/20 text-white text-sm">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT APPLICATION LOGIC                                          -->
+  <!-- ===================================================================== -->
+  <script>
+    const STATE = {
+      token: sessionStorage.getItem('SBAC_TOKEN') || '',
+      user: null,
+      orgName: 'งานอาคารสถานที่',
+      mainTasks: [],
+      subTasks: [],
+      staffList: [],
+      adminStaffList: [],
+      pendingPhotos: [],
+      onlyMyTasks: false,
+      collapsedGroups: {}
+    };
+
+    const STATUS_STYLES = {
+      'รอดำเนินการ': 'bg-slate-100 text-slate-700 border-slate-300',
+      'กำลังดำเนินการ': 'bg-blue-100 text-blue-800 border-blue-300',
+      'รออะไหล่': 'bg-orange-100 text-orange-800 border-orange-300',
+      'รอตัดสินใจ': 'bg-purple-100 text-purple-800 border-purple-300',
+      'รอตรวจรับ': 'bg-amber-100 text-amber-800 border-amber-300',
+      'เสร็จสิ้น': 'bg-emerald-100 text-emerald-800 border-emerald-300',
+      'ติดปัญหา': 'bg-rose-100 text-rose-800 border-rose-300',
+      'ยกเลิก': 'bg-zinc-200 text-zinc-600 border-zinc-300 line-through'
+    };
+
+    const PRIORITY_STYLES = {
+      'ปกติ': 'text-slate-500',
+      'ด่วน': 'text-amber-600 font-semibold',
+      'ด่วนมาก': 'text-rose-600 font-bold'
+    };
+
+    // -----------------------------------------------------------------------
+    // SERVER CALL WRAPPER
+    // -----------------------------------------------------------------------
+    function callServer(fnName, ...args) {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(err => {
+            const msg = err && err.message ? err.message : String(err);
+            if (msg.includes('SESSION_EXPIRED')) {
+              sessionStorage.removeItem('SBAC_TOKEN');
+              STATE.token = '';
+              showLoginView();
+            }
+            reject(new Error(msg));
+          })[fnName](...args);
+      });
+    }
+
+    function showLoader(text = 'กำลังดำเนินการ...') {
+      document.getElementById('loaderText').textContent = text;
+      const el = document.getElementById('globalLoader');
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function hideLoader() {
+      const el = document.getElementById('globalLoader');
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    // -----------------------------------------------------------------------
+    // BOOTSTRAP & AUTHENTICATION
+    // -----------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        showLoader('กำลังเชื่อมต่อระบบ...');
+        const initInfo = await callServer('getPublicInitInfo');
+        STATE.orgName = initInfo.orgName;
+        document.getElementById('loginOrgName').textContent = 'ระบบบันทึกและติดตาม' + initInfo.orgName;
+
+        const sel = document.getElementById('loginStaffSelect');
+        sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
+          initInfo.staffList.map(s =>
+            `<option value="${escapeAttr(s.staff_id)}">${escapeHtml(s.name)} (${s.role === 'ADMIN' ? 'หัวหน้างาน' : 'ผู้ปฏิบัติงาน'})</option>`
+          ).join('');
+
+        if (STATE.token) {
+          const check = await callServer('verifySession', STATE.token);
+          if (check.valid) {
+            STATE.user = check.user;
+            await enterApp();
+            return;
+          }
+        }
+        showLoginView();
+      } catch (err) {
+        Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    function showLoginView() {
+      document.getElementById('loginView').classList.remove('hidden');
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('loginPinInput').value = '';
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const staffId = document.getElementById('loginStaffSelect').value;
+      const pin = document.getElementById('loginPinInput').value;
+      if (!staffId || !pin) return;
+
+      try {
+        showLoader('กำลังตรวจสอบรหัส PIN...');
+        const res = await callServer('loginWithPin', staffId, pin);
+        if (!res.success) {
+          Swal.fire('เข้าสู่ระบบไม่สำเร็จ', res.message, 'warning');
+          document.getElementById('loginPinInput').value = '';
+          return;
+        }
+        STATE.token = res.token;
+        STATE.user = res.user;
+        sessionStorage.setItem('SBAC_TOKEN', res.token);
+        await enterApp();
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    async function handleLogout() {
+      await callServer('logoutSession', STATE.token).catch(() => { });
+      sessionStorage.removeItem('SBAC_TOKEN');
+      STATE.token = '';
+      STATE.user = null;
+      showLoginView();
+    }
+
+    async function enterApp() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+
+      const isAdmin = STATE.user.role === 'ADMIN';
+      document.getElementById('navUserName').textContent = STATE.user.name;
+      document.getElementById('navUserRoleBadge').textContent = isAdmin ? '👑 หัวหน้างาน (Admin)' : '👷 ผู้ปฏิบัติงาน (Staff)';
+      document.getElementById('btnAddMainTask').classList.toggle('hidden', !isAdmin);
+      document.getElementById('btnOpenSettings').classList.toggle('hidden', !isAdmin);
+
+      // จำกัดตัวเลือกสำหรับ Staff ในหน้าอัปเดตงาน
+      document.getElementById('optStepVerify').disabled = !isAdmin;
+      document.getElementById('optStatusDone').disabled = !isAdmin;
+
+      await loadDashboard();
+    }
+
+    // -----------------------------------------------------------------------
+    // LOAD DASHBOARD DATA & RENDER
+    // -----------------------------------------------------------------------
+    async function loadDashboard() {
+      try {
+        showLoader('กำลังโหลดข้อมูลงาน...');
+        const data = await callServer('getDashboardData', STATE.token);
+        STATE.orgName = data.orgName;
+        STATE.mainTasks = data.mainTasks || [];
+        STATE.subTasks = data.subTasks || [];
+        STATE.staffList = data.staffList || [];
+
+        document.getElementById('navOrgName').textContent = data.orgName;
+        if (data.rootFolderUrl) {
+          const link = document.getElementById('rootDriveLink');
+          link.href = data.rootFolderUrl;
+          link.classList.remove('hidden');
+        }
+
+        populateFilterDropdowns();
+        renderKPIs();
+        renderTaskGroups();
+      } catch (err) {
+        Swal.fire('โหลดข้อมูลไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function populateFilterDropdowns() {
+      const fMain = document.getElementById('filterMainTask');
+      const curMain = fMain.value;
+      fMain.innerHTML = '<option value="">ทุกงานหลัก (' + STATE.mainTasks.length + ')</option>' +
+        STATE.mainTasks.map(m => `<option value="${escapeAttr(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join('');
+      fMain.value = curMain;
+
+      const fStaff = document.getElementById('filterAssignee');
+      const curStaff = fStaff.value;
+      fStaff.innerHTML = '<option value="">ผู้รับผิดชอบทั้งหมด</option>' +
+        '<option value="__UNASSIGNED__">-- ยังไม่มอบหมาย --</option>' +
+        STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+      fStaff.value = curStaff;
+    }
+
+    function renderKPIs() {
+      const subs = STATE.subTasks;
+      const total = subs.length;
+      const countBy = st => subs.filter(t => t.status === st).length;
+
+      const done = countBy('เสร็จสิ้น');
+      const cancelled = countBy('ยกเลิก');
+      const activeTotal = Math.max(0, total - cancelled);
+
+      document.getElementById('kpiTotal').textContent = total;
+      document.getElementById('kpiPending').textContent = countBy('รอดำเนินการ');
+      document.getElementById('kpiInProgress').textContent = countBy('กำลังดำเนินการ');
+      document.getElementById('kpiWaitingParts').textContent = countBy('รออะไหล่');
+      document.getElementById('kpiWaitingDecision').textContent = countBy('รอตัดสินใจ');
+      document.getElementById('kpiReview').textContent = countBy('รอตรวจรับ');
+      document.getElementById('kpiDone').textContent = done;
+      document.getElementById('kpiIssue').textContent = countBy('ติดปัญหา');
+      document.getElementById('kpiCancelled').textContent = cancelled;
+
+      const pct = activeTotal > 0 ? Math.round((done / activeTotal) * 100) : 0;
+      document.getElementById('overallProgressText').textContent = `${pct}% (${done}/${activeTotal} รายการ${cancelled ? `, ยกเลิก ${cancelled}` : ''})`;
+      document.getElementById('overallProgressBar').style.width = pct + '%';
+    }
+
+    function quickFilterStatus(status) {
+      document.getElementById('filterStatus').value = status;
+      renderTaskGroups();
+    }
+
+    function toggleMyTasks() {
+      STATE.onlyMyTasks = !STATE.onlyMyTasks;
+      const btn = document.getElementById('btnMyTasks');
+      if (STATE.onlyMyTasks) {
+        btn.classList.add('bg-blue-700', 'text-white', 'border-blue-700');
+        btn.classList.remove('bg-slate-50');
+      } else {
+        btn.classList.remove('bg-blue-700', 'text-white', 'border-blue-700');
+        btn.classList.add('bg-slate-50');
+      }
+      renderTaskGroups();
+    }
+
+    function getFilteredSubTasks() {
+      const q = document.getElementById('filterSearch').value.trim().toLowerCase();
+      const mtId = document.getElementById('filterMainTask').value;
+      const assignee = document.getElementById('filterAssignee').value;
+      const status = document.getElementById('filterStatus').value;
+
+      return STATE.subTasks.filter(t => {
+        if (mtId && t.main_task_id !== mtId) return false;
+        if (status && t.status !== status) return false;
+        if (STATE.onlyMyTasks && t.assignee !== STATE.user.name) return false;
+        if (assignee === '__UNASSIGNED__' && t.assignee) return false;
+        if (assignee && assignee !== '__UNASSIGNED__' && t.assignee !== assignee) return false;
+        if (q) {
+          const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
+          const hay = `${t.description} ${t.assignee} ${t.remarks} ${mt ? mt.title : ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderTaskGroups() {
+      const container = document.getElementById('taskGroupsContainer');
+      const isAdmin = STATE.user.role === 'ADMIN';
+      const filteredSubs = getFilteredSubTasks();
+      const mtFilter = document.getElementById('filterMainTask').value;
+      const hasAnyFilter = Boolean(
+        document.getElementById('filterSearch').value.trim() ||
+        mtFilter ||
+        document.getElementById('filterAssignee').value ||
+        document.getElementById('filterStatus').value ||
+        STATE.onlyMyTasks
+      );
+
+      let html = '';
+      STATE.mainTasks.forEach(mt => {
+        if (mtFilter && mt.main_task_id !== mtFilter) return;
+        const items = filteredSubs
+          .filter(t => t.main_task_id === mt.main_task_id)
+          .sort((a, b) => Number(a.sub_no) - Number(b.sub_no));
+
+        if (hasAnyFilter && items.length === 0) return;
+
+        const allMtItems = STATE.subTasks.filter(t => t.main_task_id === mt.main_task_id);
+        const doneCount = allMtItems.filter(t => t.status === 'เสร็จสิ้น').length;
+        const isCollapsed = !!STATE.collapsedGroups[mt.main_task_id];
+
+        html += `
+          <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <!-- Main Task Header -->
+            <div class="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div onclick="toggleGroup('${escapeAttr(mt.main_task_id)}')" class="cursor-pointer flex items-center gap-2.5 flex-1 min-w-[200px]">
+                <span class="text-slate-400 text-xs">${isCollapsed ? '▶' : '▼'}</span>
+                <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-900 text-white text-xs font-bold shrink-0">${mt.seq_no}</span>
+                <h2 class="font-bold text-slate-800 text-sm sm:text-base">${escapeHtml(mt.title)}</h2>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">${doneCount}/${allMtItems.length} เสร็จ</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                ${mt.drive_folder_url ? `<a href="${escapeAttr(mt.drive_folder_url)}" target="_blank" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200">📁 โฟลเดอร์ภาพ</a>` : ''}
+                ${isAdmin ? `
+                  <button onclick="openSubTaskModal('${escapeAttr(mt.main_task_id)}')" class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold">+ รายการย่อย</button>
+                  <button onclick="openMainTaskModal('${escapeAttr(mt.main_task_id)}')" class="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs">✏️</button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- SubTasks Table -->
+            <div class="${isCollapsed ? 'hidden' : ''} divide-y divide-slate-100">
+              ${items.length === 0 ? `<div class="p-4 text-center text-sm text-slate-400">ยังไม่มีรายการย่อยในงานหลักนี้</div>` : items.map(t => {
+          const stClass = STATUS_STYLES[t.status] || 'bg-slate-100 text-slate-700';
+          const prClass = PRIORITY_STYLES[t.priority] || '';
+          return `
+                  <div class="px-4 py-3 hover:bg-blue-50/40 transition flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-start gap-2">
+                        <span class="text-xs font-bold text-slate-400 mt-0.5 shrink-0">${t.sub_no}.</span>
+                        <div class="min-w-0">
+                          <p class="text-sm text-slate-800 font-medium leading-snug">${escapeHtml(t.description)}</p>
+                          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-slate-500">
+                            <span>👷 ${t.assignee ? `<b class="text-slate-700">${escapeHtml(t.assignee)}</b>` : '<span class="italic text-slate-400">ยังไม่มอบหมาย</span>'}</span>
+                            <span class="${prClass}">⚡ ${escapeHtml(t.priority || 'ปกติ')}</span>
+                            ${t.scheduled_at ? `<span class="text-indigo-700 font-semibold">⏰ นัด: ${escapeHtml(String(t.scheduled_at).replace('T',' ').slice(0, 16))}</span>` : ''}
+                            ${t.due_date ? `<span>📅 กำหนด: ${escapeHtml(String(t.due_date).slice(0, 10))}</span>` : ''}
+                            ${Number(t.rework_count) > 0 ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">🔁 งานแก้ครั้งที่ ${t.rework_count}</span>` : ''}
+                            ${t.photo_count > 0 ? `<span class="text-blue-700 font-semibold">📷 ${t.photo_count} ภาพ</span>` : ''}
+                            ${t.remarks ? `<span class="text-amber-700">💬 ${escapeHtml(t.remarks)}</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="flex items-center justify-between md:justify-end gap-2.5 shrink-0 pl-5 md:pl-0">
+                      <div class="flex flex-col items-end gap-1">
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stClass}">${escapeHtml(t.status)}</span>
+                        <div class="w-20 bg-slate-200 rounded-full h-1.5 overflow-hidden" title="ความคืบหน้า ${t.progress}%">
+                          <div class="bg-blue-600 h-1.5" style="width:${t.progress}%"></div>
+                        </div>
+                      </div>
+                      <button onclick="openProgressModal('${escapeAttr(t.task_id)}')"
+                        class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-sm transition">
+                        📷 อัปเดต / ภาพ
+                      </button>
+                      ${isAdmin && t.status === 'เสร็จสิ้น' ? `
+                        <button onclick="openReworkPrompt('${escapeAttr(t.task_id)}')" title="เรียกงานกลับมาแก้ไข (Rework)"
+                          class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition">🔄 งานแก้</button>
+                      ` : ''}
+                      ${isAdmin ? `
+                        <button onclick="openSubTaskModal('${escapeAttr(mt.main_task_id)}', '${escapeAttr(t.task_id)}')" title="แก้ไขรายการ"
+                          class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs">✏️</button>
+                        <button onclick="confirmDeleteSubTask('${escapeAttr(t.task_id)}')" title="ลบรายการ"
+                          class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs">🗑️</button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+        }).join('')}
+            </div>
+          </div>
+        `;
+      });
+
+      container.innerHTML = html || `<div class="bg-white rounded-xl p-10 text-center text-slate-400 border border-slate-200">ไม่พบรายการงานตามเงื่อนไขที่ค้นหา</div>`;
+    }
+
+    function toggleGroup(mtId) {
+      STATE.collapsedGroups[mtId] = !STATE.collapsedGroups[mtId];
+      renderTaskGroups();
+    }
+
+    // -----------------------------------------------------------------------
+    // PROGRESS & PHOTO UPLOAD MODAL
+    // -----------------------------------------------------------------------
+    async function openProgressModal(taskId) {
+      const task = STATE.subTasks.find(t => t.task_id === taskId);
+      if (!task) return;
+      const mt = STATE.mainTasks.find(m => m.main_task_id === task.main_task_id);
+
+      document.getElementById('pmTaskId').value = task.task_id;
+      document.getElementById('pmMainTaskBadge').textContent = mt ? `งานหลักที่ ${mt.seq_no}: ${mt.title}` : task.main_task_id;
+      document.getElementById('pmTaskTitle').textContent = `${task.sub_no}. ${task.description}`;
+      document.getElementById('pmAssignee').textContent = task.assignee || 'ยังไม่ระบุ';
+      document.getElementById('pmCurrentStatus').textContent = `${task.status} (${task.progress}%)`;
+
+      const driveLink = document.getElementById('pmDriveLink');
+      if (mt && mt.drive_folder_url) {
+        driveLink.href = mt.drive_folder_url;
+        driveLink.classList.remove('hidden');
+      } else {
+        driveLink.classList.add('hidden');
+      }
+
+      // Reset form
+      STATE.pendingPhotos = [];
+      document.getElementById('pmPhotoPreview').innerHTML = '';
+      document.getElementById('pmPhotoInput').value = '';
+      document.getElementById('pmNote').value = '';
+      document.getElementById('pmStepType').value = 'ระหว่างดำเนินการ';
+      document.getElementById('pmStatusAfter').value = task.status === 'เสร็จสิ้น' && STATE.user.role !== 'ADMIN' ? 'รอตรวจรับ' : (task.status === 'รอดำเนินการ' ? 'กำลังดำเนินการ' : task.status);
+      document.getElementById('pmProgressRange').value = task.progress || 50;
+      document.getElementById('pmProgressVal').textContent = (task.progress || 50) + '%';
+
+      openModal('progressModal');
+      await loadTaskTimeline(taskId);
+    }
+
+    function onStepTypeChange() {
+      const step = document.getElementById('pmStepType').value;
+      const stEl = document.getElementById('pmStatusAfter');
+      const prEl = document.getElementById('pmProgressRange');
+      if (step === 'ก่อนดำเนินการ') { stEl.value = 'กำลังดำเนินการ'; prEl.value = 20; }
+      else if (step === 'ระหว่างดำเนินการ') { stEl.value = 'กำลังดำเนินการ'; prEl.value = 50; }
+      else if (step === 'หลังดำเนินการ') { stEl.value = 'รอตรวจรับ'; prEl.value = 90; }
+      else if (step === 'แจ้งปัญหา') { stEl.value = 'ติดปัญหา'; }
+      else if (step === 'ตรวจรับงาน' && STATE.user.role === 'ADMIN') { stEl.value = 'เสร็จสิ้น'; prEl.value = 100; }
+      document.getElementById('pmProgressVal').textContent = prEl.value + '%';
+    }
+
+    async function handlePhotoSelect(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      showLoader('กำลังย่อขนาดรูปภาพ...');
+      try {
+        for (const file of files) {
+          const compressed = await compressImageFile(file, 1280, 0.75);
+          STATE.pendingPhotos.push(compressed);
+        }
+        renderPhotoPreviews();
+      } catch (err) {
+        Swal.fire('ไม่สามารถอ่านไฟล์ภาพได้', err.message, 'error');
+      } finally {
+        event.target.value = '';
+        hideLoader();
+      }
+    }
+
+    function compressImageFile(file, maxWidth, quality) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width, h = img.height;
+            if (w > maxWidth) {
+              h = Math.round(h * (maxWidth / w));
+              w = maxWidth;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve({ filename: file.name, mimeType: 'image/jpeg', base64: dataUrl });
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderPhotoPreviews() {
+      const el = document.getElementById('pmPhotoPreview');
+      el.innerHTML = STATE.pendingPhotos.map((p, idx) => `
+        <div class="relative rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+          <img src="${p.base64}" class="w-full h-full object-cover">
+          <button type="button" onclick="removePendingPhoto(${idx})"
+            class="absolute top-1 right-1 bg-rose-600 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center shadow">&times;</button>
+        </div>
+      `).join('');
+    }
+
+    function removePendingPhoto(idx) {
+      STATE.pendingPhotos.splice(idx, 1);
+      renderPhotoPreviews();
+    }
+
+    document.getElementById('progressForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        task_id: document.getElementById('pmTaskId').value,
+        step_type: document.getElementById('pmStepType').value,
+        status_after: document.getElementById('pmStatusAfter').value,
+        progress: Number(document.getElementById('pmProgressRange').value),
+        note: document.getElementById('pmNote').value.trim(),
+        images: STATE.pendingPhotos
+      };
+
+      try {
+        showLoader(STATE.pendingPhotos.length ? `กำลังอัปโหลดภาพ ${STATE.pendingPhotos.length} รูป ไปยัง Google Drive...` : 'กำลังบันทึกความคืบหน้า...');
+        const res = await callServer('addTaskProgress', STATE.token, payload);
+        STATE.pendingPhotos = [];
+        document.getElementById('pmPhotoPreview').innerHTML = '';
+        document.getElementById('pmNote').value = '';
+
+        await loadTaskTimeline(payload.task_id);
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'บันทึกสำเร็จ!', text: res.uploadedCount ? `อัปโหลดภาพ ${res.uploadedCount} รูป ลงโฟลเดอร์งานหลักเรียบร้อย` : 'อัปเดตสถานะงานเรียบร้อย', timer: 1800, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('บันทึกไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    async function loadTaskTimeline(taskId) {
+      const el = document.getElementById('pmTimelineContainer');
+      el.innerHTML = '<div class="text-sm text-slate-400 text-center py-6">กำลังโหลดประวัติ...</div>';
+      try {
+        const res = await callServer('getTaskLogs', STATE.token, taskId);
+        if (!res.logs || res.logs.length === 0) {
+          el.innerHTML = '<div class="text-sm text-slate-400 text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">ยังไม่มีประวัติการอัปเดตหรือภาพแนบ</div>';
+          return;
+        }
+        el.innerHTML = res.logs.map(log => `
+          <div class="p-3.5 rounded-xl border border-slate-200 bg-white shadow-sm space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-xs font-bold">${escapeHtml(log.step_type)}</span>
+              <span class="text-[11px] text-slate-400">${escapeHtml(log.timestamp)}</span>
+            </div>
+            <div class="text-xs text-slate-600">
+              สถานะ: <b class="text-slate-800">${escapeHtml(log.status_after)}</b> • โดย <b>${escapeHtml(log.updated_by)}</b>
+            </div>
+            ${log.note ? `<p class="text-sm text-slate-700 bg-slate-50 p-2 rounded-lg">${escapeHtml(log.note)}</p>` : ''}
+            ${log.images && log.images.length ? `
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                ${log.images.map(img => `
+                  <img src="${escapeAttr(img.thumbUrl)}" onclick="openLightbox('${escapeAttr(img.thumbUrl)}', '${escapeAttr(img.viewUrl)}')"
+                    class="w-full h-20 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-90 transition" loading="lazy">
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      } catch (err) {
+        el.innerHTML = `<div class="text-sm text-rose-500 p-4">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function openLightbox(thumbUrl, viewUrl) {
+      document.getElementById('lightboxImg').src = thumbUrl;
+      document.getElementById('lightboxDriveLink').href = viewUrl;
+      openModal('lightboxModal');
+    }
+
+    // -----------------------------------------------------------------------
+    // ADMIN: MAIN TASK & SUB TASK MODALS
+    // -----------------------------------------------------------------------
+    function openMainTaskModal(mainTaskId) {
+      const delBtn = document.getElementById('btnDeleteMainTask');
+      if (mainTaskId) {
+        const mt = STATE.mainTasks.find(m => m.main_task_id === mainTaskId);
+        document.getElementById('mtModalTitle').textContent = 'แก้ไขงานหลัก';
+        document.getElementById('mtId').value = mt.main_task_id;
+        document.getElementById('mtSeqNo').value = mt.seq_no;
+        document.getElementById('mtTitle').value = mt.title;
+        delBtn.classList.remove('hidden');
+      } else {
+        const maxSeq = STATE.mainTasks.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0);
+        document.getElementById('mtModalTitle').textContent = 'เพิ่มงานหลักใหม่';
+        document.getElementById('mtId').value = '';
+        document.getElementById('mtSeqNo').value = maxSeq + 1;
+        document.getElementById('mtTitle').value = '';
+        delBtn.classList.add('hidden');
+      }
+      openModal('mainTaskModal');
+    }
+
+    async function confirmDeleteMainTask() {
+      const id = document.getElementById('mtId').value;
+      if (!id) return;
+      const cf = await Swal.fire({
+        title: 'ยืนยันการซ่อน/ลบงานหลักนี้?',
+        text: 'งานหลักนี้จะถูกซ่อนออกจากหน้าจอ (ข้อมูลและโฟลเดอร์ Drive ยังคงอยู่)',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบงานหลัก',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังลบงานหลัก...');
+        await callServer('deleteMainTask', STATE.token, id);
+        closeModal('mainTaskModal');
+        await loadDashboard();
+      } catch (err) {
+        Swal.fire('ลบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    document.getElementById('mainTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('mtId').value;
+      const payload = {
+        main_task_id: id,
+        seq_no: Number(document.getElementById('mtSeqNo').value),
+        title: document.getElementById('mtTitle').value.trim()
+      };
+      try {
+        showLoader(id ? 'กำลังบันทึกงานหลัก...' : 'กำลังสร้างงานหลักและโฟลเดอร์ Google Drive...');
+        await callServer(id ? 'updateMainTask' : 'createMainTask', STATE.token, payload);
+        closeModal('mainTaskModal');
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'เรียบร้อย', timer: 1400, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    function openSubTaskModal(mainTaskId, taskId) {
+      const mtSel = document.getElementById('stMainTaskId');
+      mtSel.innerHTML = STATE.mainTasks.map(m => `<option value="${escapeAttr(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join('');
+
+      const asSel = document.getElementById('stAssignee');
+      asSel.innerHTML = '<option value="">-- ยังไม่ระบุผู้รับผิดชอบ --</option>' +
+        STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+
+      STATE.pendingInitPhoto = null;
+      document.getElementById('stInitPhotoInput').value = '';
+      document.getElementById('stInitPhotoStatus').textContent = '';
+
+      if (taskId) {
+        const t = STATE.subTasks.find(x => x.task_id === taskId);
+        document.getElementById('stModalTitle').textContent = 'แก้ไขรายการงานย่อย';
+        document.getElementById('stTaskId').value = t.task_id;
+        mtSel.value = t.main_task_id;
+        mtSel.disabled = true;
+        document.getElementById('stSubNo').value = t.sub_no;
+        document.getElementById('stDescription').value = t.description;
+        asSel.value = t.assignee || '';
+        document.getElementById('stPriority').value = t.priority || 'ปกติ';
+        document.getElementById('stStatus').value = t.status || 'รอดำเนินการ';
+        document.getElementById('stDueDate').value = t.due_date ? String(t.due_date).slice(0, 10) : '';
+        document.getElementById('stScheduledAt').value = t.scheduled_at ? String(t.scheduled_at).replace(' ', 'T').slice(0, 16) : '';
+        document.getElementById('stNotifyLeadType').value = t.notify_lead_type || 'NONE';
+        document.getElementById('stRemarks').value = t.remarks || '';
+        document.getElementById('stInitPhotoWrap').classList.add('hidden');
+      } else {
+        const siblings = STATE.subTasks.filter(x => x.main_task_id === mainTaskId);
+        const maxSub = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0);
+        document.getElementById('stModalTitle').textContent = 'เพิ่มรายการงานย่อย';
+        document.getElementById('stTaskId').value = '';
+        mtSel.value = mainTaskId;
+        mtSel.disabled = false;
+        document.getElementById('stSubNo').value = maxSub + 1;
+        document.getElementById('stDescription').value = '';
+        asSel.value = '';
+        document.getElementById('stPriority').value = 'ปกติ';
+        document.getElementById('stStatus').value = 'รอดำเนินการ';
+        document.getElementById('stDueDate').value = '';
+        document.getElementById('stScheduledAt').value = '';
+        document.getElementById('stNotifyLeadType').value = 'NONE';
+        document.getElementById('stRemarks').value = '';
+        document.getElementById('stInitPhotoWrap').classList.remove('hidden');
+      }
+      openModal('subTaskModal');
+    }
+
+    async function handleInitPhotoSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) { STATE.pendingInitPhoto = null; return; }
+      try {
+        showLoader('กำลังย่อขนาดภาพหน้างาน...');
+        STATE.pendingInitPhoto = await compressImageFile(file, 1280, 0.75);
+        document.getElementById('stInitPhotoStatus').textContent = '✅ พร้อมอัปโหลดภาพ: ' + file.name;
+      } catch (err) {
+        Swal.fire('ไม่สามารถอ่านไฟล์ภาพได้', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    document.getElementById('subTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('stTaskId').value;
+      const schedVal = document.getElementById('stScheduledAt').value;
+      const payload = {
+        task_id: id,
+        main_task_id: document.getElementById('stMainTaskId').value,
+        sub_no: Number(document.getElementById('stSubNo').value),
+        description: document.getElementById('stDescription').value.trim(),
+        assignee: document.getElementById('stAssignee').value,
+        priority: document.getElementById('stPriority').value,
+        status: document.getElementById('stStatus').value,
+        due_date: document.getElementById('stDueDate').value,
+        scheduled_at: schedVal ? schedVal.replace('T', ' ') : '',
+        notify_lead_type: document.getElementById('stNotifyLeadType').value,
+        remarks: document.getElementById('stRemarks').value.trim(),
+        initial_photo: !id ? STATE.pendingInitPhoto : null
+      };
+      try {
+        showLoader('กำลังบันทึกรายการงาน...');
+        await callServer(id ? 'updateSubTask' : 'createSubTask', STATE.token, payload);
+        STATE.pendingInitPhoto = null;
+        closeModal('subTaskModal');
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'บันทึกรายการเรียบร้อย', timer: 1400, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    async function openReworkPrompt(taskId) {
+      const task = STATE.subTasks.find(x => x.task_id === taskId);
+      if (!task) return;
+      const staffOpts = '<option value="">ใช้ช่างเดิม (' + escapeHtml(task.assignee || 'ยังไม่ระบุ') + ')</option>' +
+        STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+
+      const { value: formVals } = await Swal.fire({
+        title: '🔁 เรียกงานกลับมาแก้ไข (Rework)',
+        html: `
+          <div class="text-left space-y-3 text-sm">
+            <div class="p-2.5 rounded-lg bg-slate-100 text-slate-700 font-medium">${escapeHtml(task.description)}</div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">อาการที่ต้องแก้ไข / เหตุผลงานเคลม</label>
+              <textarea id="rwReason" rows="3" class="w-full rounded-lg border border-slate-300 p-2 text-sm" placeholder="ระบุจุดที่ต้องกลับไปแก้ไข..."></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">มอบหมายช่างผู้รับผิดชอบ</label>
+              <select id="rwAssignee" class="w-full rounded-lg border border-slate-300 p-2 text-sm bg-white">${staffOpts}</select>
+            </div>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ยืนยันเรียกกลับมาแก้',
+        cancelButtonText: 'ยกเลิก',
+        preConfirm: () => {
+          const reason = document.getElementById('rwReason').value.trim();
+          if (!reason) { Swal.showValidationMessage('กรุณาระบุสาเหตุหรือรายละเอียดงานแก้'); return false; }
+          return { reason, assignee: document.getElementById('rwAssignee').value };
+        }
+      });
+
+      if (!formVals) return;
+      try {
+        showLoader('กำลังเปิดงานแก้และแจ้งเตือนช่าง...');
+        await callServer('reopenTaskForRework', STATE.token, {
+          task_id: taskId,
+          reason: formVals.reason,
+          assignee: formVals.assignee
+        });
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'เรียกงานกลับมาแก้ไขแล้ว', text: 'ส่งแจ้งเตือนงานแก้เข้า LINE OA เรียบร้อย', timer: 1800, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function confirmDeleteSubTask(taskId) {
+      const cf = await Swal.fire({
+        title: 'ยืนยันการลบรายการนี้?',
+        text: 'ข้อมูลรายการงานย่อยจะถูกลบออกจากตาราง',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบรายการ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังลบรายการ...');
+        await callServer('deleteSubTask', STATE.token, taskId);
+        await loadDashboard();
+      } catch (err) {
+        Swal.fire('ลบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // ADMIN: SETTINGS & STAFF MANAGEMENT
+    // -----------------------------------------------------------------------
+    async function openSettingsModal() {
+      try {
+        showLoader('กำลังโหลดการตั้งค่า...');
+        const bundle = await callServer('getAdminSettingsBundle', STATE.token);
+        const s = bundle.settings || {};
+        document.getElementById('setOrgName').value = s.ORG_NAME || '';
+        document.getElementById('setEmailEnabled').checked = String(s.EMAIL_ENABLED).toUpperCase() === 'TRUE';
+        document.getElementById('setEmailRecipients').value = s.EMAIL_RECIPIENTS || '';
+        document.getElementById('setLineEnabled').checked = String(s.LINE_ENABLED).toUpperCase() === 'TRUE';
+        document.getElementById('setLineToken').value = s.LINE_CHANNEL_TOKEN || '';
+        document.getElementById('setLineGroupId').value = s.LINE_GROUP_ID || '';
+        document.getElementById('setWebAppUrl').value = s.WEB_APP_URL || '';
+        document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
+        document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
+        document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
+        renderAdminStaffTable(bundle.staffList || []);
+        switchSettingsTab('notif');
+        openModal('settingsModal');
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function switchSettingsTab(tab) {
+      const isNotif = tab === 'notif';
+      document.getElementById('settingsForm').classList.toggle('hidden', !isNotif);
+      document.getElementById('staffTabPanel').classList.toggle('hidden', isNotif);
+      document.getElementById('tabBtnNotif').className = isNotif
+        ? 'px-4 py-2 text-sm font-semibold border-b-2 border-blue-700 text-blue-800'
+        : 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500';
+      document.getElementById('tabBtnStaff').className = !isNotif
+        ? 'px-4 py-2 text-sm font-semibold border-b-2 border-blue-700 text-blue-800'
+        : 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500';
+    }
+
+    document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        showLoader('กำลังบันทึกการตั้งค่า...');
+        await callServer('saveSystemSettings', STATE.token, {
+          ORG_NAME: document.getElementById('setOrgName').value.trim(),
+          EMAIL_ENABLED: document.getElementById('setEmailEnabled').checked ? 'TRUE' : 'FALSE',
+          EMAIL_RECIPIENTS: document.getElementById('setEmailRecipients').value.trim(),
+          LINE_ENABLED: document.getElementById('setLineEnabled').checked ? 'TRUE' : 'FALSE',
+          LINE_CHANNEL_TOKEN: document.getElementById('setLineToken').value.trim(),
+          LINE_GROUP_ID: document.getElementById('setLineGroupId').value.trim(),
+          WEB_APP_URL: document.getElementById('setWebAppUrl').value.trim(),
+          GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
+          GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
+          GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
+        });
+        Swal.fire({ icon: 'success', title: 'บันทึกการตั้งค่าเรียบร้อย', timer: 1500, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    async function connectLineWebhook() {
+      const url = document.getElementById('setWebAppUrl').value.trim();
+      try {
+        showLoader('กำลังเชื่อมต่อ LINE OA Webhook...');
+        const res = await callServer('setLineWebhook', STATE.token, url);
+        Swal.fire('เชื่อมต่อสำเร็จ', res.message, 'success');
+      } catch (err) {
+        Swal.fire('เชื่อมต่อไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function enableAutoTriggers() {
+      try {
+        showLoader('กำลังตั้งเวลาแจ้งเตือนอัตโนมัติ...');
+        const res = await callServer('setupAutoTriggers', STATE.token);
+        Swal.fire('ตั้งเวลาสำเร็จ', res.message, 'success');
+      } catch (err) {
+        Swal.fire('ตั้งเวลาไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function testNotif(channel) {
+      try {
+        showLoader('กำลังส่งข้อความทดสอบ...');
+        const res = await callServer('testNotificationChannel', STATE.token, channel);
+        Swal.fire('ทดสอบสำเร็จ', res.message, 'success');
+      } catch (err) {
+        Swal.fire('ส่งทดสอบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function renderAdminStaffTable(list) {
+      STATE.adminStaffList = list || [];
+      const tbody = document.getElementById('staffTableBody');
+      tbody.innerHTML = STATE.adminStaffList.map(s => `
+        <tr>
+          <td class="px-3 py-2 font-medium">${escapeHtml(s.name)}</td>
+          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">หัวหน้างาน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">ผู้ปฏิบัติงาน</span>'}</td>
+          <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
+          <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
+          <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
+          <td class="px-3 py-2 text-right">
+            <button onclick="editStaffRow('${escapeAttr(s.staff_id)}')" class="text-xs text-blue-700 hover:underline font-semibold">แก้ไข</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function editStaffRow(staffId) {
+      const s = STATE.adminStaffList.find(x => String(x.staff_id) === String(staffId));
+      if (!s) return;
+      document.getElementById('sfStaffId').value = s.staff_id;
+      document.getElementById('sfName').value = s.name;
+      document.getElementById('sfRole').value = s.role;
+      document.getElementById('sfPin').value = s.pin;
+      document.getElementById('sfLineUserId').value = s.line_user_id || '';
+      document.getElementById('sfActive').checked = (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE');
+    }
+
+    function resetStaffForm() {
+      document.getElementById('sfStaffId').value = '';
+      document.getElementById('sfName').value = '';
+      document.getElementById('sfRole').value = 'STAFF';
+      document.getElementById('sfPin').value = '';
+      document.getElementById('sfLineUserId').value = '';
+      document.getElementById('sfActive').checked = true;
+    }
+
+    document.getElementById('staffForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        showLoader('กำลังบันทึกข้อมูลทีมงาน...');
+        await callServer('saveStaffMember', STATE.token, {
+          staff_id: document.getElementById('sfStaffId').value,
+          name: document.getElementById('sfName').value.trim(),
+          role: document.getElementById('sfRole').value,
+          pin: document.getElementById('sfPin').value.trim(),
+          line_user_id: document.getElementById('sfLineUserId').value.trim(),
+          is_active: document.getElementById('sfActive').checked
+        });
+        resetStaffForm();
+        const bundle = await callServer('getAdminSettingsBundle', STATE.token);
+        renderAdminStaffTable(bundle.staffList || []);
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'บันทึกทีมงานเรียบร้อย', timer: 1200, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    // -----------------------------------------------------------------------
+    // PRINT REPORT (PAPER FORM STYLE)
+    // -----------------------------------------------------------------------
+    function openPrintReport() {
+      document.getElementById('printOrgTitle').textContent = STATE.orgName;
+      document.getElementById('printDateSubtitle').textContent = 'พิมพ์เมื่อ: ' + new Date().toLocaleString('th-TH');
+      const filteredSubs = getFilteredSubTasks();
+      const tbody = document.getElementById('printTableBody');
+
+      let rowsHtml = '';
+      STATE.mainTasks.forEach(mt => {
+        const items = filteredSubs
+          .filter(t => t.main_task_id === mt.main_task_id)
+          .sort((a, b) => Number(a.sub_no) - Number(b.sub_no));
+        if (!items.length) return;
+
+        items.forEach((t, idx) => {
+          rowsHtml += `
+            <tr>
+              ${idx === 0 ? `<td rowspan="${items.length}" style="font-weight:bold;">${mt.seq_no}. ${escapeHtml(mt.title)}</td>` : ''}
+              <td>${t.sub_no}. ${escapeHtml(t.description)}</td>
+              <td>${escapeHtml(t.assignee || '')}</td>
+              <td>${escapeHtml(t.status)} (${t.progress}%)</td>
+              <td>${escapeHtml(t.remarks || '')}</td>
+            </tr>
+          `;
+        });
+      });
+
+      tbody.innerHTML = rowsHtml;
+      document.body.classList.remove('printing-report');
+      window.print();
+    }
+
+    // -----------------------------------------------------------------------
+    // REPORT CENTER (DATE FILTER + 4 REPORTS + PHOTO GALLERY + PDF PRINT)
+    // -----------------------------------------------------------------------
+    const REPORT = {
+      loaded: false,
+      activeTab: 'summary',
+      preset: 'all',
+      startDate: '',
+      endDate: '',
+      logs: [],
+      galleryItems: [],
+      galleryStepFilter: 'ALL'
+    };
+
+    async function openReportCenter() {
+      try {
+        showLoader('กำลังเตรียมข้อมูลรายงานและภาพหลักฐาน...');
+        const data = await callServer('getReportData', STATE.token);
+        STATE.mainTasks = data.mainTasks || STATE.mainTasks;
+        STATE.subTasks = data.subTasks || STATE.subTasks;
+        STATE.staffList = data.staffList || STATE.staffList;
+        REPORT.logs = data.logs || [];
+        REPORT.loaded = true;
+
+        // เติม dropdown ตัวกรองในหน้ารายงาน
+        const rMain = document.getElementById('rptFilterMain');
+        rMain.innerHTML = '<option value="">ทุกงานหลัก</option>' +
+          STATE.mainTasks.map(m => `<option value="${escapeAttr(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join('');
+        const rStaff = document.getElementById('rptFilterStaff');
+        rStaff.innerHTML = '<option value="">ผู้รับผิดชอบทั้งหมด</option>' +
+          STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+
+        document.getElementById('dashboardView').classList.add('hidden');
+        document.getElementById('reportView').classList.remove('hidden');
+        renderActiveReport();
+      } catch (err) {
+        Swal.fire('เปิดศูนย์รายงานไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function closeReportCenter() {
+      document.getElementById('reportView').classList.add('hidden');
+      document.getElementById('dashboardView').classList.remove('hidden');
+    }
+
+    function toIsoDateLocal(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function setReportDatePreset(preset) {
+      REPORT.preset = preset;
+      const now = new Date();
+      let start = '', end = '';
+
+      if (preset === 'today') {
+        start = end = toIsoDateLocal(now);
+      } else if (preset === 'week') {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 6);
+        start = toIsoDateLocal(d);
+        end = toIsoDateLocal(now);
+      } else if (preset === 'month') {
+        start = toIsoDateLocal(new Date(now.getFullYear(), now.getMonth(), 1));
+        end = toIsoDateLocal(now);
+      } else if (preset === 'last_month') {
+        start = toIsoDateLocal(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+        end = toIsoDateLocal(new Date(now.getFullYear(), now.getMonth(), 0));
+      }
+
+      REPORT.startDate = start;
+      REPORT.endDate = end;
+      document.getElementById('rptStartDate').value = start;
+      document.getElementById('rptEndDate').value = end;
+
+      document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
+        const active = btn.dataset.preset === preset;
+        btn.className = active
+          ? 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white'
+          : 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
+      });
+      renderActiveReport();
+    }
+
+    function onCustomReportDateChange() {
+      REPORT.preset = 'custom';
+      REPORT.startDate = document.getElementById('rptStartDate').value;
+      REPORT.endDate = document.getElementById('rptEndDate').value;
+      document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
+        btn.className = 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
+      });
+      renderActiveReport();
+    }
+
+    function switchReportTab(tab) {
+      REPORT.activeTab = tab;
+      ['summary', 'detail', 'issues', 'staff'].forEach(t => {
+        const btn = document.getElementById('rptTabBtn-' + t);
+        btn.className = t === tab
+          ? 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white'
+          : 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+      });
+      renderActiveReport();
+    }
+
+    function isDateInReportRange(dateStr) {
+      if (!REPORT.startDate && !REPORT.endDate) return true;
+      if (!dateStr) return false;
+      const d = String(dateStr).slice(0, 10);
+      if (REPORT.startDate && d < REPORT.startDate) return false;
+      if (REPORT.endDate && d > REPORT.endDate) return false;
+      return true;
+    }
+
+    function getReportFilteredDataset() {
+      const mtFilter = document.getElementById('rptFilterMain').value;
+      const stFilter = document.getElementById('rptFilterStaff').value;
+      const hasDateFilter = Boolean(REPORT.startDate || REPORT.endDate);
+
+      // กรอง Logs ตามช่วงวันที่ที่เลือก
+      const logsInRange = REPORT.logs.filter(l => isDateInReportRange(l.timestamp));
+      const logTaskIdsInRange = new Set(logsInRange.map(l => l.task_id));
+
+      // กรอง SubTasks ตามงานหลัก, ผู้รับผิดชอบ และช่วงวันที่ (รวมงานที่มีการสร้าง/อัปเดต/บันทึก log ในช่วงนั้น)
+      const tasks = STATE.subTasks.filter(t => {
+        if (mtFilter && t.main_task_id !== mtFilter) return false;
+        if (stFilter && t.assignee !== stFilter) return false;
+        if (hasDateFilter) {
+          const matchDate = isDateInReportRange(t.updated_at) || isDateInReportRange(t.created_at) || logTaskIdsInRange.has(t.task_id);
+          if (!matchDate) return false;
+        }
+        return true;
+      });
+
+      // ผูกภาพทั้งหมดของแต่ละ task (จาก logs ในช่วงเวลา)
+      const taskPhotosMap = {};
+      logsInRange.forEach(l => {
+        if (!l.images || !l.images.length) return;
+        if (!taskPhotosMap[l.task_id]) taskPhotosMap[l.task_id] = [];
+        l.images.forEach(img => {
+          taskPhotosMap[l.task_id].push({
+            ...img,
+            task_id: l.task_id,
+            main_task_id: l.main_task_id,
+            step_type: l.step_type,
+            note: l.note,
+            updated_by: l.updated_by,
+            timestamp: l.timestamp
+          });
+        });
+      });
+
+      return { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter };
+    }
+
+    function renderActiveReport() {
+      const { tasks, logsInRange, taskPhotosMap, mtFilter } = getReportFilteredDataset();
+      const showPhotosInline = document.getElementById('rptIncludePhotosPdf').checked;
+
+      // อัปเดตหัวเอกสารรายงาน
+      const titles = {
+        summary: 'รายงานสรุปความคืบหน้าแยกตามงานหลัก',
+        detail: 'รายงานรายการงานและหลักฐานภาพ Before–After',
+        issues: 'รายงานงานค้าง / ติดปัญหา / คิวรอตรวจรับ',
+        staff: 'รายงานภาระงานและผลการปฏิบัติงานรายบุคคล'
+      };
+      const periodLabels = {
+        all: 'ข้อมูลทั้งหมด',
+        today: 'วันนี้ (' + REPORT.startDate + ')',
+        week: '7 วันล่าสุด (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        month: 'เดือนนี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        last_month: 'เดือนที่แล้ว (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        custom: `ช่วงวันที่ ${REPORT.startDate || 'เริ่มต้น'} ถึง ${REPORT.endDate || 'ปัจจุบัน'}`
+      };
+
+      document.getElementById('rptDocOrg').textContent = STATE.orgName;
+      document.getElementById('rptDocTitle').textContent = titles[REPORT.activeTab];
+      document.getElementById('rptDocPeriod').textContent = 'ช่วงเวลา: ' + (periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด');
+      document.getElementById('rptDocPrintedAt').textContent = 'วันที่ออกรายงาน: ' + new Date().toLocaleString('th-TH');
+      document.getElementById('rptDocPrintedBy').textContent = 'ผู้ออกรายงาน: ' + (STATE.user ? STATE.user.name : '-');
+
+      // KPI Strip
+      const total = tasks.length;
+      const done = tasks.filter(t => t.status === 'เสร็จสิ้น').length;
+      const inProg = tasks.filter(t => t.status === 'กำลังดำเนินการ').length;
+      const waiting = tasks.filter(t => t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ').length;
+      const review = tasks.filter(t => t.status === 'รอตรวจรับ').length;
+      const issue = tasks.filter(t => t.status === 'ติดปัญหา').length;
+      const cancelled = tasks.filter(t => t.status === 'ยกเลิก').length;
+      const totalPhotos = tasks.reduce((sum, t) => sum + (taskPhotosMap[t.task_id] ? taskPhotosMap[t.task_id].length : 0), 0);
+
+      document.getElementById('rptKpiStrip').className = 'grid grid-cols-4 sm:grid-cols-8 gap-2 text-center';
+      document.getElementById('rptKpiStrip').innerHTML = `
+        <div class="p-2 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">ทั้งหมด</div><div class="text-base font-bold text-slate-800">${total}</div></div>
+        <div class="p-2 rounded-lg bg-blue-50 border border-blue-200"><div class="text-[11px] text-blue-600">กำลังทำ</div><div class="text-base font-bold text-blue-800">${inProg}</div></div>
+        <div class="p-2 rounded-lg bg-orange-50 border border-orange-200"><div class="text-[11px] text-orange-600">รออะไหล่/ตัดสินใจ</div><div class="text-base font-bold text-orange-700">${waiting}</div></div>
+        <div class="p-2 rounded-lg bg-amber-50 border border-amber-200"><div class="text-[11px] text-amber-600">รอตรวจรับ</div><div class="text-base font-bold text-amber-700">${review}</div></div>
+        <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-600">เสร็จสิ้น</div><div class="text-base font-bold text-emerald-700">${done}</div></div>
+        <div class="p-2 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-600">ติดปัญหา</div><div class="text-base font-bold text-rose-700">${issue}</div></div>
+        <div class="p-2 rounded-lg bg-zinc-100 border border-zinc-300"><div class="text-[11px] text-zinc-500">ยกเลิก</div><div class="text-base font-bold text-zinc-600">${cancelled}</div></div>
+        <div class="p-2 rounded-lg bg-indigo-50 border border-indigo-200"><div class="text-[11px] text-indigo-600">ภาพหลักฐาน</div><div class="text-base font-bold text-indigo-800">${totalPhotos} รูป</div></div>
+      `;
+
+      const bodyEl = document.getElementById('rptContentBody');
+
+      // ---------------------------------------------------------------------
+      // TAB 1: สรุปตามงานหลัก
+      // ---------------------------------------------------------------------
+      if (REPORT.activeTab === 'summary') {
+        const mts = STATE.mainTasks.filter(m => !mtFilter || m.main_task_id === mtFilter);
+        let rows = '';
+        mts.forEach(mt => {
+          const mtSubs = tasks.filter(t => t.main_task_id === mt.main_task_id);
+          if ((REPORT.startDate || REPORT.endDate) && mtSubs.length === 0) return;
+          const cTotal = mtSubs.length;
+          const cDone = mtSubs.filter(t => t.status === 'เสร็จสิ้น').length;
+          const cProg = mtSubs.filter(t => t.status === 'กำลังดำเนินการ').length;
+          const cRev = mtSubs.filter(t => t.status === 'รอตรวจรับ').length;
+          const cIss = mtSubs.filter(t => t.status === 'ติดปัญหา').length;
+          const pct = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
+          const mtPhotos = mtSubs.reduce((arr, t) => arr.concat(taskPhotosMap[t.task_id] || []), []);
+
+          rows += `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 text-center font-bold">${mt.seq_no}</td>
+              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(mt.title)}</td>
+              <td class="px-3 py-2 text-center">${cTotal}</td>
+              <td class="px-3 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
+              <td class="px-3 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
+              <td class="px-3 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
+              <td class="px-3 py-2 text-center text-rose-600 font-semibold">${cIss}</td>
+              <td class="px-3 py-2 text-center font-bold">${pct}%</td>
+              <td class="px-3 py-2 text-center">
+                <div class="flex items-center justify-center gap-1.5 flex-wrap">
+                  ${mtPhotos.length > 0
+                    ? `<button onclick="openReportGallery('main', '${escapeAttr(mt.main_task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${mtPhotos.length})</button><span class="hidden print:inline text-xs">${mtPhotos.length} ภาพ</span>`
+                    : `<span class="text-xs text-slate-400">-</span>`}
+                  ${mt.drive_folder_url ? `<a href="${escapeAttr(mt.drive_folder_url)}" target="_blank" class="text-xs text-blue-700 underline">📁 Drive</a>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        });
+
+        bodyEl.innerHTML = `
+          <table class="report-table w-full text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5 text-center w-12">ข้อ</th>
+                <th class="px-3 py-2.5">งานหลัก</th>
+                <th class="px-3 py-2.5 text-center w-16">ทั้งหมด</th>
+                <th class="px-3 py-2.5 text-center w-16">กำลังทำ</th>
+                <th class="px-3 py-2.5 text-center w-16">รอตรวจ</th>
+                <th class="px-3 py-2.5 text-center w-16">เสร็จสิ้น</th>
+                <th class="px-3 py-2.5 text-center w-16">ติดปัญหา</th>
+                <th class="px-3 py-2.5 text-center w-16">สำเร็จ</th>
+                <th class="px-3 py-2.5 text-center w-36">ภาพหลักฐาน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="9" class="p-6 text-center text-slate-400">ไม่พบข้อมูลในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+          </table>
+        `;
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 2: รายการงาน & ภาพ Before-After
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'detail') {
+        const mts = STATE.mainTasks.filter(m => !mtFilter || m.main_task_id === mtFilter);
+        let rows = '';
+        mts.forEach(mt => {
+          const items = tasks.filter(t => t.main_task_id === mt.main_task_id).sort((a, b) => Number(a.sub_no) - Number(b.sub_no));
+          if (!items.length) return;
+
+          items.forEach((t, idx) => {
+            const photos = taskPhotosMap[t.task_id] || [];
+            const beforePhoto = photos.find(p => p.step_type === 'ก่อนดำเนินการ');
+            const afterPhoto = photos.slice().reverse().find(p => p.step_type === 'หลังดำเนินการ' || p.step_type === 'ตรวจรับงาน');
+            const fallbackPhoto = photos[photos.length - 1];
+
+            let photoCell = '';
+            if (showPhotosInline && photos.length > 0) {
+              photoCell = `
+                <div class="avoid-break flex flex-wrap gap-2 items-start">
+                  ${beforePhoto ? `<div class="text-center"><img src="${escapeAttr(beforePhoto.thumbUrl)}" onclick="openLightbox('${escapeAttr(beforePhoto.thumbUrl)}','${escapeAttr(beforePhoto.viewUrl)}')" class="w-20 h-16 object-cover rounded border cursor-pointer"><div class="text-[10px] text-slate-500">ก่อนทำ</div></div>` : ''}
+                  ${afterPhoto ? `<div class="text-center"><img src="${escapeAttr(afterPhoto.thumbUrl)}" onclick="openLightbox('${escapeAttr(afterPhoto.thumbUrl)}','${escapeAttr(afterPhoto.viewUrl)}')" class="w-20 h-16 object-cover rounded border cursor-pointer"><div class="text-[10px] text-emerald-700 font-semibold">หลังทำ</div></div>` : ''}
+                  ${(!beforePhoto && !afterPhoto && fallbackPhoto) ? `<div class="text-center"><img src="${escapeAttr(fallbackPhoto.thumbUrl)}" onclick="openLightbox('${escapeAttr(fallbackPhoto.thumbUrl)}','${escapeAttr(fallbackPhoto.viewUrl)}')" class="w-20 h-16 object-cover rounded border cursor-pointer"><div class="text-[10px] text-slate-500">${escapeHtml(fallbackPhoto.step_type)}</div></div>` : ''}
+                  <button onclick="openReportGallery('task', '${escapeAttr(t.task_id)}')" class="no-print text-[11px] text-indigo-700 underline w-full text-left">ดูทั้งหมด (${photos.length} รูป)</button>
+                </div>
+              `;
+            } else if (photos.length > 0) {
+              photoCell = `
+                <button onclick="openReportGallery('task', '${escapeAttr(t.task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${photos.length})</button>
+                <span class="hidden print:inline text-xs">${photos.length} ภาพ ${mt.drive_folder_url ? `(<a href="${escapeAttr(mt.drive_folder_url)}">Drive</a>)` : ''}</span>
+              `;
+            } else {
+              photoCell = '<span class="text-xs text-slate-400">-</span>';
+            }
+
+            rows += `
+              <tr class="avoid-break hover:bg-slate-50">
+                ${idx === 0 ? `<td rowspan="${items.length}" class="px-3 py-2 font-bold bg-slate-50/70">${mt.seq_no}. ${escapeHtml(mt.title)}</td>` : ''}
+                <td class="px-3 py-2">${t.sub_no}. ${escapeHtml(t.description)} ${t.remarks ? `<div class="text-xs text-amber-700 mt-0.5">หมายเหตุ: ${escapeHtml(t.remarks)}</div>` : ''}</td>
+                <td class="px-3 py-2 text-xs">${escapeHtml(t.assignee || '-')}</td>
+                <td class="px-3 py-2 text-center text-xs font-semibold">${escapeHtml(t.status)} (${t.progress}%)</td>
+                <td class="px-3 py-2">${photoCell}</td>
+              </tr>
+            `;
+          });
+        });
+
+        bodyEl.innerHTML = `
+          <table class="report-table w-full text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5 w-48">งานหลัก</th>
+                <th class="px-3 py-2.5">รายการงาน / หมายเหตุ</th>
+                <th class="px-3 py-2.5 w-28">ผู้รับผิดชอบ</th>
+                <th class="px-3 py-2.5 text-center w-28">สถานะ</th>
+                <th class="px-3 py-2.5 w-48">ภาพหลักฐาน (Before/After)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="5" class="p-6 text-center text-slate-400">ไม่พบรายการงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+          </table>
+        `;
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 3: งานค้าง / ติดปัญหา / รอตรวจรับ
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'issues') {
+        const todayIso = toIsoDateLocal(new Date());
+        const flagged = tasks.filter(t => {
+          if (t.status === 'ยกเลิก') return false;
+          return t.status === 'ติดปัญหา' ||
+            t.status === 'รออะไหล่' ||
+            t.status === 'รอตัดสินใจ' ||
+            t.status === 'รอตรวจรับ' ||
+            !t.assignee ||
+            (t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น');
+        });
+
+        const rows = flagged.map(t => {
+          const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
+          const photos = taskPhotosMap[t.task_id] || [];
+          const reasons = [];
+          if (t.status === 'ติดปัญหา') reasons.push('🚨 ติดปัญหา');
+          if (t.status === 'รออะไหล่') reasons.push('🔧 รออะไหล่');
+          if (t.status === 'รอตัดสินใจ') reasons.push('🤔 รอตัดสินใจ');
+          if (t.status === 'รอตรวจรับ') reasons.push('🟡 รอหัวหน้าตรวจรับ');
+          if (!t.assignee) reasons.push('👤 ยังไม่มอบหมาย');
+          if (t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น') reasons.push('⏰ เกินกำหนด');
+
+          return `
+            <tr class="hover:bg-rose-50/30">
+              <td class="px-3 py-2 text-xs font-semibold">${mt ? `${mt.seq_no}. ${escapeHtml(mt.title)}` : '-'}</td>
+              <td class="px-3 py-2 text-sm">${t.sub_no}. ${escapeHtml(t.description)}</td>
+              <td class="px-3 py-2 text-xs">${escapeHtml(t.assignee || 'ยังไม่ระบุ')}</td>
+              <td class="px-3 py-2 text-xs font-semibold text-rose-700">${reasons.join('<br>')}</td>
+              <td class="px-3 py-2 text-center">
+                ${photos.length > 0
+                  ? `<button onclick="openReportGallery('task', '${escapeAttr(t.task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${photos.length})</button><span class="hidden print:inline text-xs">${photos.length} ภาพ</span>`
+                  : '<span class="text-xs text-slate-400">-</span>'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        bodyEl.innerHTML = `
+          <table class="report-table w-full text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5 w-44">งานหลัก</th>
+                <th class="px-3 py-2.5">รายการที่ต้องติดตาม</th>
+                <th class="px-3 py-2.5 w-28">ผู้รับผิดชอบ</th>
+                <th class="px-3 py-2.5 w-36">ประเด็นที่พบ</th>
+                <th class="px-3 py-2.5 text-center w-28">ภาพหลักฐาน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="5" class="p-6 text-center text-emerald-600 font-semibold">🎉 ไม่มีงานติดปัญหาหรืองานค้างในช่วงเวลานี้</td></tr>'}</tbody>
+          </table>
+        `;
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 4: ภาระงานรายบุคคล
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'staff') {
+        const staffNames = Array.from(new Set([
+          ...STATE.staffList.map(s => s.name),
+          ...tasks.map(t => t.assignee).filter(Boolean)
+        ]));
+
+        const rows = staffNames.map(name => {
+          const myTasks = tasks.filter(t => t.assignee === name);
+          const cTotal = myTasks.length;
+          const cProg = myTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
+          const cRev = myTasks.filter(t => t.status === 'รอตรวจรับ').length;
+          const cDone = myTasks.filter(t => t.status === 'เสร็จสิ้น').length;
+          const cIss = myTasks.filter(t => t.status === 'ติดปัญหา').length;
+          const pct = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
+          const myLogs = logsInRange.filter(l => l.updated_by === name);
+          const myPhotoCount = myLogs.reduce((sum, l) => sum + (l.images ? l.images.length : 0), 0);
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(name)}</td>
+              <td class="px-3 py-2 text-center">${cTotal}</td>
+              <td class="px-3 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
+              <td class="px-3 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
+              <td class="px-3 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
+              <td class="px-3 py-2 text-center text-rose-600 font-semibold">${cIss}</td>
+              <td class="px-3 py-2 text-center font-bold">${pct}%</td>
+              <td class="px-3 py-2 text-center text-xs">${myLogs.length} ครั้ง</td>
+              <td class="px-3 py-2 text-center">
+                ${myPhotoCount > 0
+                  ? `<button onclick="openReportGallery('staff', '${escapeAttr(name)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${myPhotoCount})</button><span class="hidden print:inline text-xs">${myPhotoCount} ภาพ</span>`
+                  : '<span class="text-xs text-slate-400">-</span>'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        bodyEl.innerHTML = `
+          <table class="report-table w-full text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5">ชื่อผู้รับผิดชอบ</th>
+                <th class="px-3 py-2.5 text-center w-16">รับมอบ</th>
+                <th class="px-3 py-2.5 text-center w-16">กำลังทำ</th>
+                <th class="px-3 py-2.5 text-center w-16">รอตรวจ</th>
+                <th class="px-3 py-2.5 text-center w-16">เสร็จสิ้น</th>
+                <th class="px-3 py-2.5 text-center w-16">ติดปัญหา</th>
+                <th class="px-3 py-2.5 text-center w-16">ปิดงาน</th>
+                <th class="px-3 py-2.5 text-center w-20">อัปเดต</th>
+                <th class="px-3 py-2.5 text-center w-28">ภาพผลงาน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${rows}</tbody>
+          </table>
+        `;
+      }
+    }
+
+    function openReportGallery(scope, id) {
+      const { logsInRange } = getReportFilteredDataset();
+      let filteredLogs = [];
+      let title = '📷 ภาพหลักฐานการดำเนินงาน';
+      let subtitle = '';
+      let driveUrl = '';
+
+      if (scope === 'task') {
+        const t = STATE.subTasks.find(x => x.task_id === id);
+        const mt = t ? STATE.mainTasks.find(m => m.main_task_id === t.main_task_id) : null;
+        title = t ? `📷 ภาพหลักฐาน: ${t.sub_no}. ${t.description}` : title;
+        subtitle = mt ? `งานหลักที่ ${mt.seq_no}: ${mt.title}` : '';
+        driveUrl = mt ? (mt.drive_folder_url || '') : '';
+        filteredLogs = logsInRange.filter(l => l.task_id === id);
+      } else if (scope === 'main') {
+        const mt = STATE.mainTasks.find(m => m.main_task_id === id);
+        title = mt ? `📷 ภาพรวมงานหลักที่ ${mt.seq_no}: ${mt.title}` : title;
+        subtitle = 'รวมภาพจากทุกรายการย่อยในช่วงเวลาที่เลือก';
+        driveUrl = mt ? (mt.drive_folder_url || '') : '';
+        filteredLogs = logsInRange.filter(l => l.main_task_id === id);
+      } else if (scope === 'staff') {
+        title = `📷 ภาพผลงานของ: ${id}`;
+        subtitle = 'รวมภาพที่อัปโหลดในช่วงเวลาที่เลือก';
+        filteredLogs = logsInRange.filter(l => l.updated_by === id);
+      }
+
+      const items = [];
+      filteredLogs.forEach(l => {
+        const t = STATE.subTasks.find(x => x.task_id === l.task_id);
+        (l.images || []).forEach(img => {
+          items.push({
+            ...img,
+            step_type: l.step_type,
+            note: l.note,
+            updated_by: l.updated_by,
+            timestamp: l.timestamp,
+            taskDesc: t ? `${t.sub_no}. ${t.description}` : l.task_id
+          });
+        });
+      });
+
+      REPORT.galleryItems = items.reverse();
+      REPORT.galleryStepFilter = 'ALL';
+      document.getElementById('rgTitle').textContent = title;
+      document.getElementById('rgSubtitle').textContent = `${subtitle} (${items.length} รูป)`;
+
+      const driveBtn = document.getElementById('rgDriveBtn');
+      if (driveUrl) {
+        driveBtn.href = driveUrl;
+        driveBtn.classList.remove('hidden');
+      } else {
+        driveBtn.classList.add('hidden');
+      }
+
+      renderReportGallery();
+      openModal('reportGalleryModal');
+    }
+
+    function renderReportGallery() {
+      const steps = ['ALL', 'ก่อนดำเนินการ', 'ระหว่างดำเนินการ', 'หลังดำเนินการ', 'แจ้งปัญหา', 'ตรวจรับงาน'];
+      document.getElementById('rgStepFilters').innerHTML = steps.map(st => {
+        const count = st === 'ALL' ? REPORT.galleryItems.length : REPORT.galleryItems.filter(i => i.step_type === st).length;
+        if (st !== 'ALL' && count === 0) return '';
+        const active = REPORT.galleryStepFilter === st;
+        return `<button onclick="REPORT.galleryStepFilter='${st}';renderReportGallery();" class="px-3 py-1 rounded-full text-xs font-semibold border ${active ? 'bg-indigo-700 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">${st === 'ALL' ? 'ทั้งหมด' : st} (${count})</button>`;
+      }).join('');
+
+      const list = REPORT.galleryStepFilter === 'ALL'
+        ? REPORT.galleryItems
+        : REPORT.galleryItems.filter(i => i.step_type === REPORT.galleryStepFilter);
+
+      document.getElementById('rgGrid').innerHTML = list.map(img => `
+        <div class="rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col">
+          <img src="${escapeAttr(img.thumbUrl)}" onclick="openLightbox('${escapeAttr(img.thumbUrl)}','${escapeAttr(img.viewUrl)}')"
+            class="w-full h-44 object-cover cursor-pointer hover:opacity-90 transition" loading="lazy">
+          <div class="p-3 space-y-1 text-xs flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">${escapeHtml(img.step_type)}</span>
+              <span class="text-[11px] text-slate-400">${escapeHtml(String(img.timestamp).slice(0, 16))}</span>
+            </div>
+            <div class="font-semibold text-slate-800 line-clamp-2">${escapeHtml(img.taskDesc)}</div>
+            ${img.note ? `<div class="text-slate-600">${escapeHtml(img.note)}</div>` : ''}
+            <div class="text-[11px] text-slate-400 pt-1">โดย: ${escapeHtml(img.updated_by)}</div>
+          </div>
+        </div>
+      `).join('') || '<div class="col-span-full text-center text-slate-400 py-8">ไม่มีภาพในขั้นตอนนี้</div>';
+    }
+
+    function printReportCenterPdf() {
+      document.body.classList.add('printing-report');
+      window.print();
+      setTimeout(() => document.body.classList.remove('printing-report'), 500);
+    }
+
+    // -----------------------------------------------------------------------
+    // MODAL & ESCAPE UTILITIES
+    // -----------------------------------------------------------------------
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+    function escapeHtml(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+
+</html>

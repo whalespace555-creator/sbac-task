@@ -1,0 +1,10 @@
+# Ignore raw photo scans in root folder
+/*.jpg
+/*.jpeg
+/*.png
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.tmp
+~$*.docx

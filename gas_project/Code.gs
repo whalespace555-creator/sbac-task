@@ -1,0 +1,1401 @@
+/**
+ * ============================================================================
+ * ระบบบันทึกและติดตามการมอบหมายงานอาคารสถานที่ (SBAC Task Assignment System)
+ * Backend: Google Apps Script + Google Sheets + Google Drive + Email/Telegram
+ * ============================================================================
+ */
+
+const SHEETS = {
+  MAIN_TASKS: 'MainTasks',
+  SUB_TASKS: 'SubTasks',
+  TASK_LOGS: 'TaskLogs',
+  STAFF: 'Staff',
+  SETTINGS: 'Settings',
+  ATTENDANCE: 'Attendance'
+};
+
+const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
+const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
+
+// ============================================================================
+// 1. WEB APP ENTRY POINT
+// ============================================================================
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('ระบบบันทึกและติดตามงานอาคารสถานที่')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// ============================================================================
+// 2. INITIAL DATABASE SETUP & SEED DATA (รันครั้งแรกครั้งเดียว)
+// ============================================================================
+function setupDatabase() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // 2.1 สร้างชีตทั้งหมดพร้อมหัวตาราง
+  ensureSheet_(ss, SHEETS.MAIN_TASKS, [
+    'main_task_id', 'seq_no', 'title', 'department',
+    'drive_folder_id', 'drive_folder_url', 'is_active', 'created_at'
+  ], '#1e3a8a');
+
+  ensureSheet_(ss, SHEETS.SUB_TASKS, [
+    'task_id', 'main_task_id', 'sub_no', 'description', 'assignee',
+    'priority', 'status', 'progress', 'due_date', 'remarks',
+    'created_at', 'updated_at', 'scheduled_at', 'notify_lead_type',
+    'notified_prejob', 'notified_delay', 'notified_completion',
+    'rework_count', 'initial_photo_url'
+  ], '#0f766e');
+
+  ensureSheet_(ss, SHEETS.TASK_LOGS, [
+    'log_id', 'task_id', 'main_task_id', 'step_type', 'status_after',
+    'note', 'updated_by', 'image_file_ids', 'image_urls', 'timestamp'
+  ], '#4338ca');
+
+  ensureSheet_(ss, SHEETS.STAFF, [
+    'staff_id', 'name', 'role', 'pin', 'department', 'email', 'is_active', 'line_user_id'
+  ], '#334155');
+
+  ensureSheet_(ss, SHEETS.SETTINGS, [
+    'key', 'value', 'description'
+  ], '#475569');
+
+  ensureSheet_(ss, SHEETS.ATTENDANCE, [
+    'att_id', 'staff_name', 'line_user_id', 'action', 'photo_file_id',
+    'photo_url', 'note', 'timestamp'
+  ], '#0369a1');
+
+  // 2.2 สร้างโฟลเดอร์หลักบน Google Drive (หากยังไม่มี)
+  const settingsMap = getSettingsMap_();
+  let rootFolderId = settingsMap['ROOT_FOLDER_ID'];
+  let rootFolder = null;
+
+  if (rootFolderId) {
+    try {
+      rootFolder = DriveApp.getFolderById(rootFolderId);
+    } catch (err) {
+      rootFolder = null;
+    }
+  }
+  if (!rootFolder) {
+    const existing = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
+    rootFolder = existing.hasNext() ? existing.next() : DriveApp.createFolder(ROOT_FOLDER_NAME);
+    rootFolderId = rootFolder.getId();
+  }
+
+  // 2.3 บันทึกค่าตั้งต้นใน Settings (เฉพาะ key ที่ยังไม่มี)
+  const defaultSettings = [
+    ['ORG_NAME', 'งานอาคารสถานที่ SBAC', 'ชื่อหน่วยงานที่แสดงบนหัวเว็บ'],
+    ['ROOT_FOLDER_ID', rootFolderId, 'Google Drive Folder ID หลักสำหรับเก็บรูปภาพ'],
+    ['ROOT_FOLDER_URL', rootFolder.getUrl(), 'ลิงก์โฟลเดอร์หลักบน Google Drive'],
+    ['EMAIL_ENABLED', 'FALSE', 'เปิดแจ้งเตือนทาง Email (TRUE/FALSE)'],
+    ['EMAIL_RECIPIENTS', '', 'อีเมลผู้รับแจ้งเตือน (คั่นด้วยเครื่องหมายจุลภาค ,)'],
+    ['LINE_ENABLED', 'FALSE', 'เปิดแจ้งเตือนทาง LINE OA (TRUE/FALSE)'],
+    ['LINE_CHANNEL_TOKEN', '', 'LINE Channel Access Token (Long-lived)'],
+    ['LINE_GROUP_ID', '', 'LINE Group ID กลุ่มหัวหน้างาน/ทีมช่าง (พิมพ์ /myid ในกลุ่ม)'],
+    ['WEB_APP_URL', '', 'URL ของ Web App หลัง Deploy (ใช้ตั้งค่า LINE Webhook)'],
+    ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
+    ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
+    ['GEMINI_MODEL', 'gemini-3.5-flash-lite', 'ชื่อโมเดล Gemini สำหรับ OCR (ค่าเริ่มต้น gemini-3.5-flash-lite)']
+  ];
+  seedSettingsIfMissing_(defaultSettings);
+
+  // 2.4 เพิ่มผู้ใช้งานตั้งต้น (หากชีต Staff ยังว่าง)
+  const staffSheet = ss.getSheetByName(SHEETS.STAFF);
+  if (staffSheet.getLastRow() <= 1) {
+    const defaultStaff = [
+      ['STF-001', 'หัวหน้างานอาคารสถานที่', 'ADMIN', '1234', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-002', 'ช่างสมชาย', 'STAFF', '1111', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-003', 'ช่างวิชัย', 'STAFF', '2222', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-004', 'ช่างประสิทธิ์', 'STAFF', '3333', 'งานอาคารสถานที่', '', true, '']
+    ];
+    staffSheet.getRange(2, 1, defaultStaff.length, defaultStaff[0].length).setValues(defaultStaff);
+    // ตั้งฟอร์แมตคอลัมน์ PIN และ Telegram Chat ID เป็นข้อความ
+    staffSheet.getRange('D:D').setNumberFormat('@');
+    staffSheet.getRange('H:H').setNumberFormat('@');
+  }
+
+  // 2.5 นำเข้าข้อมูลงานหลักข้อ 1-20 + รายการย่อยจากภาพที่แนบ (หากยังไม่มีข้อมูล)
+  const mainSheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  if (mainSheet.getLastRow() <= 1) {
+    seedInitialTasks_();
+  }
+
+  Logger.log('✅ setupDatabase() เสร็จสมบูรณ์! Root Folder: ' + rootFolder.getUrl());
+  return {
+    success: true,
+    message: 'สร้างฐานข้อมูลและนำเข้าข้อมูลตั้งต้นเรียบร้อยแล้ว',
+    rootFolderUrl: rootFolder.getUrl()
+  };
+}
+
+/**
+ * นำเข้าข้อมูลตั้งต้นจากแบบฟอร์ม "งานอาคารสถานที่" (ภาพที่แนบทั้ง 2 หน้า)
+ */
+function seedInitialTasks_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const mainSheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const now = formatDateTime_(new Date());
+
+  const initialData = [
+    {
+      seq: 1,
+      title: 'ติดตั้งไฟแสงสว่างโซลาร์เซลล์',
+      items: [
+        { desc: 'ติดแผงไฟจานบินที่หลังเสาธง ใช้เสาเหล็กตั้งหน้าแปลน', remarks: '' },
+        { desc: 'ย้ายไฟโซลาร์ หน้าอาคารปิยะ ไปส่องตรงทางเข้าประตูวัด', remarks: '' },
+        { desc: 'เอาไฟโซลาร์เซลล์ที่เหลือไปติดบริเวณที่จอดรถด้านรั้ววัดเพื่อเพิ่มแสงสว่างกลางคืน', remarks: '' }
+      ]
+    },
+    {
+      seq: 2,
+      title: 'งานท่อระบายน้ำฝน',
+      items: [
+        { desc: 'เช็ค แก้ไข ทำความสะอาด ท่อระบายน้ำฝน อาคาร 1 ทุกชั้น', remarks: '' },
+        { desc: 'ซ่อมแซม เชื่อมต่อท่อระบายน้ำฝนอาคาร 2 ให้ลงไปที่บ่อน้ำวัด', remarks: '' },
+        { desc: 'เช็ค แก้ไข ท่อระบายน้ำฝนอาคาร 2 ทุกชั้น', remarks: '' }
+      ]
+    },
+    {
+      seq: 3,
+      title: 'งานดาดฟ้า-เทปูน',
+      items: [
+        { desc: 'เก็บงานดาดฟ้า อาคาร 3', remarks: '' },
+        { desc: 'ฉีดล้างทำความสะอาด ซ่อมแซมและทาสีกันซึม รวมทั้งปรับระดับพื้นที่จำเป็น ดาดฟ้าอาคารปิยะ', remarks: '' },
+        {
+          desc: 'ซ่อมแก้ไขดาดฟ้า อาคาร 2 โซนต้นยางนาตลอดแนว (เหลืออีก 2 จุด ตรงทางเชื่อมอาคารปิยะ กับ อาคาร 2 และที่ล้างจานมุมตึกอาคารปิยะ)',
+          remarks: 'ตรวจท่อที่น้ำซึมรั่ว รั่วทั้ง 2 จุด / โรงอาหาร รั่วตรงท่อระบายน้ำ'
+        },
+        { desc: 'ฉีดล้างดาดฟ้า อาคารปิยะ', remarks: '' },
+        { desc: 'เทปูนอาคารปิยะ', remarks: '' },
+        { desc: 'ทา PU กันซึมอาคารปิยะ', remarks: '' }
+      ]
+    },
+    {
+      seq: 4,
+      title: 'ซีลหน้าต่าง',
+      items: [
+        { desc: 'อาคารปิยะ บางบานที่ยังไม่ได้ทำ', remarks: '' }
+      ]
+    },
+    {
+      seq: 5,
+      title: 'ระบบคูระบายน้ำ',
+      items: [
+        { desc: 'ใส่บอลวาล์ว ขนาด 2 นิ้ว มุมห้องสหกรณ์ และก่ออิฐฉาบปิดช่องว่างให้เรียบร้อย', remarks: '' },
+        { desc: 'ตรวจสอบการวางตะแกรงกรองเศษใบไม้ตามจุดต่าง ๆ', remarks: '' },
+        { desc: 'ทำความสะอาดบ่อพัก แต่ละจุด', remarks: '' },
+        { desc: 'แก้ไขทางออก ทางระบายน้ำหน้าโรงเรียน', remarks: '' },
+        { desc: 'ทดสอบ เตรียมเครื่องสูบน้ำไดรโว่ ให้เรียบร้อย พร้อมใช้งาน', remarks: '' }
+      ]
+    },
+    {
+      seq: 6,
+      title: 'ระบบบ่อบำบัดน้ำเสียอาคารปิยะ',
+      items: [
+        { desc: 'ให้ปิดการใช้งาน 3 วันก่อนแล้ว รื้อแก้ไข ต่อท่อใหม่ แก้ปัญหาท่ออุดตัน', remarks: '' }
+      ]
+    },
+    {
+      seq: 7,
+      title: 'งานเครื่องสูบน้ำ',
+      items: [
+        { desc: 'ให้ยกระดับเครื่องสูบน้ำทุกตัวให้สูงขึ้น เพื่อหนีน้ำ (ยุติธรรม-ปภ)', remarks: '' }
+      ]
+    },
+    {
+      seq: 8,
+      title: 'งานปิดทางเข้าน้ำทางประตู',
+      items: [
+        { desc: 'งานปิดทางเข้าน้ำทางประตูห้องเรียน ห้องทำงาน อาคาร 2 ให้ตรวจและเตรียมวัสดุที่พร้อมติดตั้งได้เลย รวมถึงยิงซิลิโคนกันน้ำเข้า', remarks: '' }
+      ]
+    },
+    {
+      seq: 9,
+      title: 'งานป้องกันฝนสาดเข้าอาคารเรียน',
+      items: [
+        { desc: 'ให้เตรียมป้ายไวนิล และติดตั้งตามจุดที่ฝนมักจะสาด', remarks: '' }
+      ]
+    },
+    {
+      seq: 10,
+      title: 'งานย้ายของ',
+      items: [
+        { desc: 'สำหรับพื้นที่เสี่ยงต่อการขังของน้ำ เช่น วัสดุ อุปกรณ์ เฟอร์นิเจอร์ที่เป็นไม้ เป็นเหล็ก หรือเป็นผ้า กระดาษ', remarks: '' }
+      ]
+    },
+    {
+      seq: 11,
+      title: 'งานจัดเก็บ และขาย',
+      items: [
+        { desc: 'งานจัดเก็บ และขาย จำหน่ายของที่ไม่จำเป็น เช่น กระดาษ กระดาษลัง ขวดน้ำ เพื่อให้พื้นที่สามารถทำความสะอาดได้ง่าย', remarks: '' }
+      ]
+    },
+    {
+      seq: 12,
+      title: 'งานทำป้ายชี้บ่งต่าง ๆ',
+      items: [
+        { desc: 'เช่น สายไฟฟ้า สายแลน ท่อประปา เป็นต้น', remarks: '' }
+      ]
+    },
+    {
+      seq: 13,
+      title: 'ปลวก',
+      items: [
+        { desc: 'ติดตาม ดูแลเรื่องปลวก โรงรถ ใต้อาคารปิยะ', remarks: '' }
+      ]
+    },
+    {
+      seq: 14,
+      title: 'ซ่อมแซม บำรุงรักษา',
+      items: [
+        { desc: 'ประตูรั้วหน้าโรงเรียน', remarks: '' },
+        { desc: 'ประตูป้อมยาม', remarks: '' },
+        { desc: 'ประตูโรงจอดรถมอเตอร์ไซค์', remarks: '' },
+        { desc: 'ประตูวัด', remarks: '' },
+        { desc: 'ประตูบ้านป้าช้อย', remarks: '' },
+        { desc: 'ป้ายหน้าโรงเรียน', remarks: '' },
+        { desc: 'เสาอาคารที่ร้าว หรือไม่ได้ฉาบ', remarks: '' },
+        { desc: 'คิ้วบันไดที่แตกหักและอันตรายต่อการขึ้นลง', remarks: '' },
+        { desc: 'บันไดทางขึ้นลง ยุติธรรม', remarks: '' }
+      ]
+    },
+    {
+      seq: 15,
+      title: 'งานตัดแต่งต้นไม้',
+      items: [
+        { desc: 'ตัดต้นโพธิ์ หน้าอาคารปิยะ ให้ระดับต่ำกว่าป้ายชื่ออาคารเพื่อให้มองเห็นได้', remarks: '' },
+        { desc: 'ตัดต้นไทร ที่ติดอยู่กับต้นยางนา', remarks: '' },
+        { desc: 'ตัดต้นไม้ที่ขึ้นรอบ ๆ บริเวณบ่อน้ำวัด', remarks: '' },
+        { desc: 'ตัดต้นไม้ที่ขึ้นบริเวณริมรั้ววัด', remarks: '' },
+        { desc: 'ตัดต้นไม้บริเวณแนวรั้วโรงจอดรถจนถึงหลังปั๊มน้ำมัน ปตท', remarks: '' },
+        { desc: 'ตัดแต่งต้นไม้ บริเวณสนามบาสฝั่งริมรั้ววัด', remarks: '' },
+        { desc: 'ติดตั้งระบบกรองใบไม้บนดาดฟ้าอาคาร 2 และบนดาดฟ้าอาคารปิยะ', remarks: '' }
+      ]
+    },
+    {
+      seq: 16,
+      title: 'กล้องวงจรปิด',
+      items: [
+        { desc: 'ติดที่ตกค้างพื้นที่ พมจ โซนหน้าบันไดทางขึ้น 3 ตัว', remarks: '' },
+        { desc: 'เดินสายแลน 2 เส้นไปที่ชั้น สาม และอาคารจอดรถ', remarks: '' },
+        { desc: 'ติดกล้องบริเวณหน้าอาคาร สาม จำนวน 8 ตัว', remarks: '' },
+        { desc: 'ย้ายกล้องซิม ไปติดหน้าโรงเรียน', remarks: '' },
+        { desc: 'ปรับย้ายกล้อง IMOU ที่ซ้ำซ้อนกับกล้องที่ติดใหม่ไปที่จุดอื่น', remarks: '' }
+      ]
+    },
+    {
+      seq: 17,
+      title: 'กันสาดหน้าห้อง พมจ',
+      items: [
+        { desc: 'กันสาดหน้าห้อง พมจ', remarks: '' }
+      ]
+    },
+    {
+      seq: 18,
+      title: 'ตักใบไม้ในคูระบายน้ำ',
+      items: [
+        { desc: 'ตักใบไม้ในคูน้ำทุกวัน ที่ฝนตกและทุกอาทิตย์ของสัปดาห์', remarks: '' },
+        { desc: 'ท่อระบายน้ำ ทำตะแกรงกั้นขยะ 4 ชั้น หน้า รร', remarks: '' }
+      ]
+    },
+    {
+      seq: 19,
+      title: 'สนาม',
+      items: [
+        { desc: 'ตีเส้นช่องจอดรถสนามบาส', remarks: '' }
+      ]
+    },
+    {
+      seq: 20,
+      title: 'แผ่นวีวาร์บอร์ด',
+      items: [
+        { desc: 'นำแผ่นวีวาร์บอร์ดลง มาทำเป็นบันได ยุติธรรม', remarks: '' }
+      ]
+    },
+    {
+      seq: 21,
+      title: 'งานเพิ่มเติม (ซ่อมจุดรั่ว)',
+      items: [
+        { desc: 'อุดรั่วห้องน้ำหญิง พมจ หน้าอาคาร 1', remarks: 'เพิ่มจากบันทึกลายมือท้ายตาราง' }
+      ]
+    }
+  ];
+
+  const mainRows = [];
+  const subRows = [];
+
+  initialData.forEach(mt => {
+    const mtId = 'MT-' + padZero_(mt.seq, 3);
+    mainRows.push([
+      mtId, mt.seq, mt.title, 'งานอาคารสถานที่',
+      '', '', true, now
+    ]);
+
+    mt.items.forEach((item, idx) => {
+      const subNo = idx + 1;
+      const taskId = 'T-' + padZero_(mt.seq, 3) + '-' + padZero_(subNo, 2);
+      subRows.push([
+        taskId, mtId, subNo, item.desc, '',
+        'ปกติ', 'รอดำเนินการ', 0, '', item.remarks || '',
+        now, now
+      ]);
+    });
+  });
+
+  if (mainRows.length > 0) {
+    mainSheet.getRange(2, 1, mainRows.length, mainRows[0].length).setValues(mainRows);
+  }
+  if (subRows.length > 0) {
+    subSheet.getRange(2, 1, subRows.length, subRows[0].length).setValues(subRows);
+  }
+}
+
+/**
+ * (ตัวเลือกเสริม) สร้างโฟลเดอร์ Google Drive ล่วงหน้าสำหรับทุกงานหลักทันที
+ * หมายเหตุ: หากไม่รันฟังก์ชันนี้ ระบบจะสร้างโฟลเดอร์ให้อัตโนมัติเมื่อสร้างงานหลักใหม่หรือเมื่อมีการแนบภาพครั้งแรก
+ */
+function precreateAllMainTaskFolders() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][6] === true || String(data[i][6]).toUpperCase() === 'TRUE') {
+      ensureMainTaskFolder_(data[i][0]);
+    }
+  }
+  Logger.log('✅ สร้างโฟลเดอร์ Google Drive ครบทุกงานหลักแล้ว');
+}
+
+// ============================================================================
+// 3. AUTHENTICATION (PIN LOGIN & ROLE SESSION)
+// ============================================================================
+function getPublicInitInfo() {
+  const settings = getSettingsMap_();
+  const staff = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active))
+    .map(s => ({
+      staff_id: s.staff_id,
+      name: s.name,
+      role: s.role,
+      department: s.department
+    }));
+
+  return {
+    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    staffList: staff
+  };
+}
+
+function loginWithPin(staffId, pin) {
+  const staffList = getSheetObjects_(SHEETS.STAFF);
+  const user = staffList.find(s =>
+    String(s.staff_id) === String(staffId) && isTrue_(s.is_active)
+  );
+
+  if (!user) {
+    return { success: false, message: 'ไม่พบรายชื่อผู้ใช้งานนี้ในระบบ' };
+  }
+
+  if (String(user.pin).trim() !== String(pin).trim()) {
+    return { success: false, message: 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
+  }
+
+  const token = Utilities.getUuid();
+  const sessionUser = {
+    staff_id: user.staff_id,
+    name: user.name,
+    role: String(user.role).toUpperCase(), // 'ADMIN' or 'STAFF'
+    department: user.department || '',
+    email: user.email || ''
+  };
+
+  CacheService.getScriptCache().put('SESSION_' + token, JSON.stringify(sessionUser), SESSION_TTL_SECONDS);
+
+  return {
+    success: true,
+    token: token,
+    user: sessionUser
+  };
+}
+
+function verifySession(token) {
+  const user = getSessionUser_(token);
+  if (!user) return { valid: false };
+  return { valid: true, user: user };
+}
+
+function logoutSession(token) {
+  if (token) {
+    CacheService.getScriptCache().remove('SESSION_' + token);
+  }
+  return { success: true };
+}
+
+function getSessionUser_(token) {
+  if (!token) return null;
+  const raw = CacheService.getScriptCache().get('SESSION_' + token);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+function requireAuth_(token, requireAdmin) {
+  const user = getSessionUser_(token);
+  if (!user) {
+    throw new Error('SESSION_EXPIRED: กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+  }
+  if (requireAdmin && user.role !== 'ADMIN') {
+    throw new Error('FORBIDDEN: เฉพาะหัวหน้างาน (Admin) เท่านั้นที่ทำรายการนี้ได้');
+  }
+  return user;
+}
+
+// ============================================================================
+// 4. DASHBOARD & TASK DATA FETCHING
+// ============================================================================
+function getDashboardData(token) {
+  const user = requireAuth_(token, false);
+  const settings = getSettingsMap_();
+
+  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
+    .filter(m => isTrue_(m.is_active))
+    .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
+
+  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS);
+  const logs = getSheetObjects_(SHEETS.TASK_LOGS);
+
+  // นับจำนวนรูปภาพและจำนวนประวัติอัปเดตต่อ task_id
+  const photoCountMap = {};
+  const logCountMap = {};
+  logs.forEach(log => {
+    const tid = log.task_id;
+    logCountMap[tid] = (logCountMap[tid] || 0) + 1;
+    let ids = [];
+    try {
+      ids = log.image_file_ids ? JSON.parse(log.image_file_ids) : [];
+    } catch (e) {
+      ids = [];
+    }
+    photoCountMap[tid] = (photoCountMap[tid] || 0) + ids.length;
+  });
+
+  const enrichedSubTasks = subTasks.map(t => ({
+    ...t,
+    progress: Number(t.progress) || 0,
+    photo_count: photoCountMap[t.task_id] || 0,
+    log_count: logCountMap[t.task_id] || 0
+  }));
+
+  const staffList = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active))
+    .map(s => ({
+      staff_id: s.staff_id,
+      name: s.name,
+      role: s.role,
+      department: s.department
+    }));
+
+  return {
+    success: true,
+    user: user,
+    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
+    mainTasks: mainTasks,
+    subTasks: enrichedSubTasks,
+    staffList: staffList
+  };
+}
+
+/**
+ * ดึงข้อมูลทั้งหมดสำหรับศูนย์รายงาน (รวมประวัติและรูปภาพแต่ละขั้นตอน)
+ */
+function getReportData(token) {
+  requireAuth_(token, false);
+  const settings = getSettingsMap_();
+
+  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
+    .filter(m => isTrue_(m.is_active))
+    .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
+
+  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS).map(t => ({
+    ...t,
+    progress: Number(t.progress) || 0
+  }));
+
+  const logs = getSheetObjects_(SHEETS.TASK_LOGS).map(l => {
+    let fileIds = [];
+    let urls = [];
+    try { fileIds = l.image_file_ids ? JSON.parse(l.image_file_ids) : []; } catch (e) {}
+    try { urls = l.image_urls ? JSON.parse(l.image_urls) : []; } catch (e) {}
+    return {
+      ...l,
+      images: fileIds.map((id, idx) => ({
+        fileId: id,
+        viewUrl: urls[idx] || ('https://drive.google.com/file/d/' + id + '/view'),
+        thumbUrl: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000'
+      }))
+    };
+  });
+
+  const staffList = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active))
+    .map(s => ({
+      staff_id: s.staff_id,
+      name: s.name,
+      role: s.role,
+      department: s.department
+    }));
+
+  return {
+    success: true,
+    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
+    mainTasks: mainTasks,
+    subTasks: subTasks,
+    logs: logs,
+    staffList: staffList
+  };
+}
+
+// ============================================================================
+// 5. MAIN TASKS CRUD (ADMIN ONLY) + AUTO DRIVE FOLDER
+// ============================================================================
+function createMainTask(token, payload) {
+  requireAuth_(token, true);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+    const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
+
+    const maxSeq = allMain.reduce((max, m) => Math.max(max, Number(m.seq_no) || 0), 0);
+    const seqNo = payload.seq_no ? Number(payload.seq_no) : maxSeq + 1;
+    const nextNum = allMain.length + 1;
+    const mainTaskId = 'MT-' + padZero_(nextNum, 3);
+    const title = String(payload.title || '').trim();
+    if (!title) throw new Error('กรุณาระบุชื่องานหลัก');
+
+    const now = formatDateTime_(new Date());
+
+    // สร้างโฟลเดอร์บน Google Drive ตามชื่องานหลักทันที
+    const folderInfo = createDriveFolderForMainTask_(seqNo, title);
+
+    sheet.appendRow([
+      mainTaskId,
+      seqNo,
+      title,
+      payload.department || 'งานอาคารสถานที่',
+      folderInfo.id,
+      folderInfo.url,
+      true,
+      now
+    ]);
+
+    return {
+      success: true,
+      mainTask: {
+        main_task_id: mainTaskId,
+        seq_no: seqNo,
+        title: title,
+        drive_folder_id: folderInfo.id,
+        drive_folder_url: folderInfo.url
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateMainTask(token, payload) {
+  requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(payload.main_task_id)) {
+      const newSeq = Number(payload.seq_no) || data[i][1];
+      const newTitle = String(payload.title || '').trim() || data[i][2];
+      sheet.getRange(i + 1, 2).setValue(newSeq);
+      sheet.getRange(i + 1, 3).setValue(newTitle);
+
+      // อัปเดตชื่อโฟลเดอร์บน Drive ด้วยหากมีโฟลเดอร์อยู่แล้ว
+      const folderId = data[i][4];
+      if (folderId) {
+        try {
+          const folder = DriveApp.getFolderById(folderId);
+          folder.setName(formatFolderName_(newSeq, newTitle));
+        } catch (e) {}
+      }
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบงานหลักที่ต้องการแก้ไข');
+}
+
+function deleteMainTask(token, mainTaskId) {
+  requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(mainTaskId)) {
+      sheet.getRange(i + 1, 7).setValue(false); // Soft delete
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบงานหลักที่ต้องการลบ');
+}
+
+// ============================================================================
+// 6. SUB TASKS CRUD (ADMIN ONLY)
+// ============================================================================
+function createSubTask(token, payload) {
+  const user = requireAuth_(token, true);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const subTasks = getSheetObjects_(SHEETS.SUB_TASKS);
+    const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS);
+
+    const mainTask = mainTasks.find(m => String(m.main_task_id) === String(payload.main_task_id));
+    if (!mainTask) throw new Error('ไม่พบงานหลักที่เลือก');
+
+    const siblings = subTasks.filter(t => String(t.main_task_id) === String(payload.main_task_id));
+    const maxSubNo = siblings.reduce((max, t) => Math.max(max, Number(t.sub_no) || 0), 0);
+    const subNo = payload.sub_no ? Number(payload.sub_no) : maxSubNo + 1;
+
+    const mtNum = String(payload.main_task_id).replace('MT-', '');
+    const taskId = 'T-' + mtNum + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+    const now = formatDateTime_(new Date());
+
+    // หากมีแนบภาพหน้างานเริ่มต้น ให้บันทึกเข้าโฟลเดอร์งานหลักบน Drive
+    let initPhotoUrl = '';
+    let initPhotoFileId = '';
+    if (payload.initial_photo && payload.initial_photo.base64) {
+      const folderInfo = ensureMainTaskFolder_(payload.main_task_id);
+      const folder = DriveApp.getFolderById(folderInfo.id);
+      const b64 = payload.initial_photo.base64.indexOf(',') > -1 ? payload.initial_photo.base64.split(',')[1] : payload.initial_photo.base64;
+      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+      const blob = Utilities.newBlob(Utilities.base64Decode(b64), payload.initial_photo.mimeType || 'image/jpeg', taskId + '_หน้างาน_' + tsCode + '.jpg');
+      const file = folder.createFile(blob);
+      try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+      initPhotoFileId = file.getId();
+      initPhotoUrl = file.getUrl();
+      // บันทึกลง TaskLogs เป็นภาพก่อนดำเนินการด้วย
+      ss.getSheetByName(SHEETS.TASK_LOGS).appendRow([
+        'LOG-' + tsCode + '-INIT', taskId, payload.main_task_id, 'ก่อนดำเนินการ',
+        payload.status || 'รอดำเนินการ', 'ภาพถ่ายหน้างานเริ่มต้น (มอบหมายงาน)',
+        user.name, JSON.stringify([initPhotoFileId]), JSON.stringify([initPhotoUrl]), now
+      ]);
+    }
+
+    const row = [
+      taskId,
+      payload.main_task_id,
+      subNo,
+      String(payload.description || '').trim(),
+      payload.assignee || '',
+      payload.priority || 'ปกติ',
+      payload.status || 'รอดำเนินการ',
+      Number(payload.progress) || 0,
+      payload.due_date || '',
+      payload.remarks || '',
+      now,
+      now,
+      payload.scheduled_at || '',
+      payload.notify_lead_type || 'NONE',
+      false,
+      false,
+      false,
+      0,
+      initPhotoUrl
+    ];
+
+    if (!row[3]) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
+    sheet.appendRow(row);
+
+    const isEmergency = (row[5] === 'ด่วนมาก');
+    sendNotification_({
+      event: isEmergency ? '🚨 [เคสด่วนพิเศษ] มอบหมายงานใหม่' : 'มอบหมายงานใหม่ (New Job Ticket)',
+      mainTaskTitle: mainTask.seq_no + '. ' + mainTask.title,
+      taskDesc: row[3],
+      assignee: row[4] || 'ยังไม่ระบุผู้รับผิดชอบ',
+      status: row[6],
+      priority: row[5],
+      scheduledAt: row[12],
+      note: row[9],
+      updatedBy: user.name,
+      folderUrl: mainTask.drive_folder_url || '',
+      photoFileId: initPhotoFileId,
+      notifyAssigneeDirect: true
+    });
+
+    return { success: true, task_id: taskId };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSubTask(token, payload) {
+  const user = requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(payload.task_id)) {
+      const oldAssignee = data[i][4];
+      const oldStatus = data[i][6];
+      const oldScheduled = data[i][12] || '';
+      const now = formatDateTime_(new Date());
+
+      const newAssignee = payload.assignee !== undefined ? payload.assignee : data[i][4];
+      const newStatus = payload.status || data[i][6];
+      const newScheduled = payload.scheduled_at !== undefined ? payload.scheduled_at : oldScheduled;
+      const newLeadType = payload.notify_lead_type !== undefined ? payload.notify_lead_type : (data[i][13] || 'NONE');
+
+      sheet.getRange(i + 1, 3).setValue(Number(payload.sub_no) || data[i][2]);
+      sheet.getRange(i + 1, 4).setValue(String(payload.description || '').trim() || data[i][3]);
+      sheet.getRange(i + 1, 5).setValue(newAssignee);
+      sheet.getRange(i + 1, 6).setValue(payload.priority || data[i][5]);
+      sheet.getRange(i + 1, 7).setValue(newStatus);
+      sheet.getRange(i + 1, 8).setValue(payload.progress !== undefined ? Number(payload.progress) : data[i][7]);
+      sheet.getRange(i + 1, 9).setValue(payload.due_date !== undefined ? payload.due_date : data[i][8]);
+      sheet.getRange(i + 1, 10).setValue(payload.remarks !== undefined ? payload.remarks : data[i][9]);
+      sheet.getRange(i + 1, 12).setValue(now);
+      sheet.getRange(i + 1, 13).setValue(newScheduled);
+      sheet.getRange(i + 1, 14).setValue(newLeadType);
+
+      // หากเปลี่ยนเวลานัดหมาย ให้รีเซ็ต flag แจ้งเตือนล่วงหน้า
+      if (String(oldScheduled) !== String(newScheduled)) {
+        sheet.getRange(i + 1, 15).setValue(false);
+        sheet.getRange(i + 1, 16).setValue(false);
+      }
+
+      // แจ้งเตือนหากมีการเปลี่ยนผู้รับผิดชอบ, ยกเลิกงาน, เลื่อนนัด หรือเปลี่ยนสถานะ
+      const scheduleChanged = String(oldScheduled) !== String(newScheduled);
+      if (oldAssignee !== newAssignee || oldStatus !== newStatus || scheduleChanged) {
+        const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
+        let evTitle = 'แก้ไขข้อมูลงาน';
+        if (newStatus === 'ยกเลิก') evTitle = '❌ แจ้งยกเลิกงานด่วน';
+        else if (scheduleChanged) evTitle = '📅 แจ้งเลื่อนวัน-เวลานัดหมายงาน';
+        else if (oldAssignee !== newAssignee) evTitle = '👷 มอบหมาย/เปลี่ยนผู้รับผิดชอบ';
+
+        sendNotification_({
+          event: evTitle,
+          mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : data[i][1],
+          taskDesc: payload.description || data[i][3],
+          assignee: newAssignee || 'ยังไม่ระบุ',
+          status: newStatus,
+          priority: payload.priority || data[i][5],
+          scheduledAt: newScheduled,
+          note: payload.remarks || '',
+          updatedBy: user.name,
+          folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+          notifyAssigneeDirect: true
+        });
+      }
+
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบรายการงานที่ต้องการแก้ไข');
+}
+
+/**
+ * เรียกงานที่ปิดเสร็จสิ้นไปแล้วกลับมาแก้ไข (Rework / Claim) - เฉพาะแอดมิน
+ */
+function reopenTaskForRework(token, payload) {
+  const user = requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  const data = subSheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(payload.task_id)) {
+      const now = formatDateTime_(new Date());
+      const oldCount = Number(data[i][17]) || 0;
+      const newCount = oldCount + 1;
+      const newAssignee = payload.assignee !== undefined && payload.assignee !== '' ? payload.assignee : data[i][4];
+      const newScheduled = payload.scheduled_at || data[i][12] || '';
+      const reason = String(payload.reason || '').trim() || 'เรียกงานกลับมาแก้ไข (Rework)';
+      const newStatus = 'กำลังดำเนินการ';
+
+      subSheet.getRange(i + 1, 5).setValue(newAssignee);
+      subSheet.getRange(i + 1, 6).setValue(payload.priority || 'ด่วน');
+      subSheet.getRange(i + 1, 7).setValue(newStatus);
+      subSheet.getRange(i + 1, 8).setValue(20);
+      subSheet.getRange(i + 1, 10).setValue('[งานแก้ครั้งที่ ' + newCount + '] ' + reason);
+      subSheet.getRange(i + 1, 12).setValue(now);
+      subSheet.getRange(i + 1, 13).setValue(newScheduled);
+      subSheet.getRange(i + 1, 15).setValue(false);
+      subSheet.getRange(i + 1, 16).setValue(false);
+      subSheet.getRange(i + 1, 17).setValue(false);
+      subSheet.getRange(i + 1, 18).setValue(newCount);
+
+      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+      logSheet.appendRow([
+        'LOG-RW-' + tsCode,
+        data[i][0],
+        data[i][1],
+        'แจ้งงานแก้ (Rework)',
+        newStatus,
+        'เรียกงานกลับมาแก้ครั้งที่ ' + newCount + ': ' + reason,
+        user.name,
+        '[]',
+        '[]',
+        now
+      ]);
+
+      const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
+      sendNotification_({
+        event: '🔁 แจ้งเตือนงานแก้ / งานเคลม (Rework ครั้งที่ ' + newCount + ')',
+        mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : data[i][1],
+        taskDesc: data[i][3],
+        assignee: newAssignee || 'ยังไม่ระบุ',
+        status: newStatus,
+        priority: payload.priority || 'ด่วน',
+        scheduledAt: newScheduled,
+        note: reason,
+        updatedBy: user.name,
+        folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+        notifyAssigneeDirect: true
+      });
+
+      return { success: true, rework_count: newCount };
+    }
+  }
+  throw new Error('ไม่พบรายการงานที่ต้องการเรียกกลับมาแก้');
+}
+
+function deleteSubTask(token, taskId) {
+  requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(taskId)) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบรายการงานที่ต้องการลบ');
+}
+
+// ============================================================================
+// 7. TASK PROGRESS, STEP TRACKING & PHOTO UPLOAD (ADMIN + STAFF)
+// ============================================================================
+function getTaskLogs(token, taskId) {
+  requireAuth_(token, false);
+  const logs = getSheetObjects_(SHEETS.TASK_LOGS)
+    .filter(l => String(l.task_id) === String(taskId))
+    .map(l => {
+      let fileIds = [];
+      let urls = [];
+      try { fileIds = l.image_file_ids ? JSON.parse(l.image_file_ids) : []; } catch (e) {}
+      try { urls = l.image_urls ? JSON.parse(l.image_urls) : []; } catch (e) {}
+      return {
+        ...l,
+        images: fileIds.map((id, idx) => ({
+          fileId: id,
+          viewUrl: urls[idx] || ('https://drive.google.com/file/d/' + id + '/view'),
+          thumbUrl: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000'
+        }))
+      };
+    })
+    .reverse(); // ใหม่สุดอยู่บน
+
+  return { success: true, logs: logs };
+}
+
+function addTaskProgress(token, payload) {
+  const user = requireAuth_(token, false);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+
+    const subData = subSheet.getDataRange().getValues();
+    let rowIdx = -1;
+    let taskRow = null;
+    for (let i = 1; i < subData.length; i++) {
+      if (String(subData[i][0]) === String(payload.task_id)) {
+        rowIdx = i + 1;
+        taskRow = subData[i];
+        break;
+      }
+    }
+    if (rowIdx === -1) throw new Error('ไม่พบรายการงานนี้ในระบบ');
+
+    const mainTaskId = taskRow[1];
+    let statusAfter = payload.status_after || taskRow[6];
+    let progress = payload.progress !== undefined ? Number(payload.progress) : Number(taskRow[7]);
+
+    // ผู้ปฏิบัติงาน (STAFF) ไม่สามารถปิดงานเป็น "เสร็จสิ้น" เองได้ ต้องส่ง "รอตรวจรับ" ให้หัวหน้างานตรวจ
+    if (user.role !== 'ADMIN' && statusAfter === 'เสร็จสิ้น') {
+      statusAfter = 'รอตรวจรับ';
+    }
+    if (statusAfter === 'เสร็จสิ้น') progress = 100;
+
+    // ตรวจสอบ/สร้างโฟลเดอร์ Google Drive ตามงานหลักอัตโนมัติ
+    const folderInfo = ensureMainTaskFolder_(mainTaskId);
+    const folder = DriveApp.getFolderById(folderInfo.id);
+
+    // อัปโหลดรูปภาพทั้งหมดลงในโฟลเดอร์งานหลัก
+    const uploadedFileIds = [];
+    const uploadedUrls = [];
+    const images = Array.isArray(payload.images) ? payload.images : [];
+    const timestampCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    const stepClean = String(payload.step_type || 'อัปเดต').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]/g, '');
+
+    images.forEach((img, idx) => {
+      if (!img || !img.base64) return;
+      const base64Data = img.base64.indexOf(',') > -1 ? img.base64.split(',')[1] : img.base64;
+      const mimeType = img.mimeType || 'image/jpeg';
+      const ext = mimeType.indexOf('png') > -1 ? '.png' : '.jpg';
+      const fileName = payload.task_id + '_' + stepClean + '_' + timestampCode + '_' + (idx + 1) + ext;
+
+      const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType, fileName);
+      const file = folder.createFile(blob);
+
+      try {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (shareErr) {
+        // กรณีองค์กรจำกัดสิทธิ์แชร์สาธารณะ ให้ข้ามได้โดยไม่ทำให้การบันทึกพัง
+      }
+
+      uploadedFileIds.push(file.getId());
+      uploadedUrls.push(file.getUrl());
+    });
+
+    // บันทึกประวัติลงชีต TaskLogs
+    const now = formatDateTime_(new Date());
+    const logId = 'LOG-' + timestampCode + '-' + String(Math.floor(Math.random() * 900 + 100));
+
+    logSheet.appendRow([
+      logId,
+      payload.task_id,
+      mainTaskId,
+      payload.step_type || 'ระหว่างดำเนินการ',
+      statusAfter,
+      payload.note || '',
+      user.name,
+      JSON.stringify(uploadedFileIds),
+      JSON.stringify(uploadedUrls),
+      now
+    ]);
+
+    // อัปเดตสถานะและ progress ในชีต SubTasks
+    subSheet.getRange(rowIdx, 7).setValue(statusAfter);
+    subSheet.getRange(rowIdx, 8).setValue(progress);
+    subSheet.getRange(rowIdx, 12).setValue(now);
+
+    // ส่งแจ้งเตือน Email / Telegram
+    sendNotification_({
+      event: 'อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')',
+      mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+      taskDesc: taskRow[3],
+      assignee: taskRow[4] || user.name,
+      status: statusAfter + ' (' + progress + '%)',
+      priority: taskRow[5],
+      note: payload.note || '-',
+      photoCount: uploadedFileIds.length,
+      updatedBy: user.name,
+      folderUrl: folderInfo.url
+    });
+
+    return {
+      success: true,
+      log_id: logId,
+      status_after: statusAfter,
+      progress: progress,
+      uploadedCount: uploadedFileIds.length,
+      driveFolderUrl: folderInfo.url
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 8. GOOGLE DRIVE AUTO-FOLDER HELPER
+// ============================================================================
+function ensureMainTaskFolder_(mainTaskId) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  const data = sheet.getDataRange().getValues();
+
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(mainTaskId)) {
+      const seqNo = data[i][1];
+      const title = data[i][2];
+      let folderId = data[i][4];
+      let folderUrl = data[i][5];
+
+      if (folderId) {
+        try {
+          const existing = DriveApp.getFolderById(folderId);
+          if (!existing.isTrashed()) {
+            return { id: folderId, url: folderUrl || existing.getUrl(), seqNo: seqNo, title: title };
+          }
+        } catch (e) {
+          // โฟลเดอร์ถูกลบหรือเข้าถึงไม่ได้ จะสร้างใหม่ด้านล่าง
+        }
+      }
+
+      const created = createDriveFolderForMainTask_(seqNo, title);
+      sheet.getRange(i + 1, 5).setValue(created.id);
+      sheet.getRange(i + 1, 6).setValue(created.url);
+      return { id: created.id, url: created.url, seqNo: seqNo, title: title };
+    }
+  }
+  throw new Error('ไม่พบรหัสงานหลัก: ' + mainTaskId);
+}
+
+function createDriveFolderForMainTask_(seqNo, title) {
+  const settings = getSettingsMap_();
+  let rootFolder = null;
+  if (settings['ROOT_FOLDER_ID']) {
+    try {
+      rootFolder = DriveApp.getFolderById(settings['ROOT_FOLDER_ID']);
+    } catch (e) {
+      rootFolder = null;
+    }
+  }
+  if (!rootFolder) {
+    const folders = DriveApp.getFoldersByName(ROOT_FOLDER_NAME);
+    rootFolder = folders.hasNext() ? folders.next() : DriveApp.createFolder(ROOT_FOLDER_NAME);
+    setSettingValue_('ROOT_FOLDER_ID', rootFolder.getId());
+    setSettingValue_('ROOT_FOLDER_URL', rootFolder.getUrl());
+  }
+
+  const folderName = formatFolderName_(seqNo, title);
+  const existingSub = rootFolder.getFoldersByName(folderName);
+  const targetFolder = existingSub.hasNext() ? existingSub.next() : rootFolder.createFolder(folderName);
+
+  return {
+    id: targetFolder.getId(),
+    url: targetFolder.getUrl()
+  };
+}
+
+function formatFolderName_(seqNo, title) {
+  const cleanTitle = String(title || '').replace(/[\\/:*?"<>|]/g, '_').trim();
+  return padZero_(seqNo, 2) + '_' + cleanTitle;
+}
+
+// ============================================================================
+// 9. ADMIN MANAGEMENT: STAFF & NOTIFICATION SETTINGS
+// ============================================================================
+function getAdminSettingsBundle(token) {
+  requireAuth_(token, true);
+  return {
+    success: true,
+    staffList: getSheetObjects_(SHEETS.STAFF),
+    settings: getSettingsMap_()
+  };
+}
+
+function saveStaffMember(token, payload) {
+  requireAuth_(token, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.STAFF);
+  const data = sheet.getDataRange().getValues();
+
+  const name = String(payload.name || '').trim();
+  const pin = String(payload.pin || '').trim();
+  const role = String(payload.role || 'STAFF').toUpperCase();
+  if (!name) throw new Error('กรุณาระบุชื่อผู้ใช้งาน');
+  if (!pin || pin.length < 4) throw new Error('กรุณากำหนดรหัส PIN อย่างน้อย 4 หลัก');
+
+  if (payload.staff_id) {
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(payload.staff_id)) {
+        sheet.getRange(i + 1, 2).setValue(name);
+        sheet.getRange(i + 1, 3).setValue(role);
+        sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(pin);
+        sheet.getRange(i + 1, 5).setValue(payload.department || 'งานอาคารสถานที่');
+        sheet.getRange(i + 1, 6).setValue(payload.email || '');
+        sheet.getRange(i + 1, 7).setValue(payload.is_active !== false);
+        sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(String(payload.line_user_id || '').trim());
+        return { success: true };
+      }
+    }
+  }
+
+  const newId = 'STF-' + padZero_(data.length, 3);
+  const newRow = sheet.getLastRow() + 1;
+  sheet.getRange(newRow, 1, 1, 8).setValues([[
+    newId, name, role, pin, payload.department || 'งานอาคารสถานที่',
+    payload.email || '', true, String(payload.line_user_id || '').trim()
+  ]]);
+  sheet.getRange(newRow, 4).setNumberFormat('@').setValue(pin);
+  sheet.getRange(newRow, 8).setNumberFormat('@').setValue(String(payload.line_user_id || '').trim());
+  return { success: true, staff_id: newId };
+}
+
+function saveSystemSettings(token, payload) {
+  requireAuth_(token, true);
+  const allowedKeys = [
+    'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
+    'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL',
+    'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
+  ];
+  allowedKeys.forEach(key => {
+    if (payload[key] !== undefined) {
+      setSettingValue_(key, String(payload[key]));
+    }
+  });
+  return { success: true };
+}
+
+function testNotificationChannel(token, channel) {
+  const user = requireAuth_(token, true);
+  const settings = getSettingsMap_();
+
+  if (channel === 'EMAIL') {
+    const recipients = String(settings['EMAIL_RECIPIENTS'] || '').trim();
+    if (!recipients) throw new Error('กรุณาระบุอีเมลผู้รับแจ้งเตือนและกดบันทึกก่อนทดสอบ');
+    MailApp.sendEmail({
+      to: recipients,
+      subject: '[ทดสอบ] ระบบบันทึกและติดตามงานอาคารสถานที่',
+      htmlBody: '<p>ทดสอบการแจ้งเตือนทางอีเมลจากระบบ <b>' + (settings['ORG_NAME'] || 'งานอาคารสถานที่') + '</b> สำเร็จ!<br>ทดสอบโดย: ' + user.name + '</p>'
+    });
+    return { success: true, message: 'ส่งอีเมลทดสอบไปยัง ' + recipients + ' เรียบร้อยแล้ว' };
+  }
+
+  if (channel === 'LINE') {
+    const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+    const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
+    if (!channelToken || !groupId) throw new Error('กรุณาระบุ LINE Channel Access Token และ Group ID แล้วกดบันทึกก่อนทดสอบ');
+    sendLinePush_(channelToken, groupId, [{
+      type: 'text',
+      text: '✅ ทดสอบการแจ้งเตือน LINE OA สำเร็จ!\nระบบ: ' + (settings['ORG_NAME'] || 'งานอาคารสถานที่') + '\nทดสอบโดย: ' + user.name
+    }]);
+    return { success: true, message: 'ส่งข้อความทดสอบไปยัง LINE OA เรียบร้อยแล้ว' };
+  }
+
+  if (channel === 'GEMINI') {
+    const apiKey = String(settings['GEMINI_API_KEY'] || '').trim();
+    const model = String(settings['GEMINI_MODEL'] || 'gemini-3.5-flash-lite').trim();
+    if (!apiKey) throw new Error('กรุณากรอก Gemini API Key และกดบันทึกก่อนทดสอบ');
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        contents: [{ parts: [{ text: 'ตอบสั้นๆ ว่า OK' }] }]
+      })
+    });
+    const code = res.getResponseCode();
+    if (code < 200 || code >= 300) {
+      throw new Error('Gemini API Error (' + code + '): ' + res.getContentText().slice(0, 300));
+    }
+    return { success: true, message: 'เชื่อมต่อ Gemini OCR (' + model + ') สำเร็จพร้อมใช้งาน!' };
+  }
+
+  throw new Error('ไม่รองรับช่องทางแจ้งเตือนนี้');
+}
+
+// ============================================================================
+// 10. NOTIFICATION ENGINE (EMAIL & TELEGRAM)
+// ============================================================================
+function sendNotification_(info) {
+  try {
+    const settings = getSettingsMap_();
+    const orgName = settings['ORG_NAME'] || 'งานอาคารสถานที่';
+
+    // 1) EMAIL
+    if (isTrue_(settings['EMAIL_ENABLED']) && settings['EMAIL_RECIPIENTS']) {
+      const subject = '[' + orgName + '] ' + info.event + ' - ' + info.mainTaskTitle;
+      const htmlBody = `
+        <div style="font-family: sans-serif; line-height: 1.6; color: #1e293b;">
+          <h3 style="color: #1e3a8a; margin-bottom: 8px;">📌 ${escapeHtml_(info.event)}</h3>
+          <table style="border-collapse: collapse; width: 100%; max-width: 600px;">
+            <tr><td style="padding: 6px 0; color: #64748b; width: 130px;">งานหลัก:</td><td><b>${escapeHtml_(info.mainTaskTitle)}</b></td></tr>
+            <tr><td style="padding: 6px 0; color: #64748b;">รายการงาน:</td><td>${escapeHtml_(info.taskDesc)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #64748b;">ผู้รับผิดชอบ:</td><td>${escapeHtml_(info.assignee)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #64748b;">สถานะ:</td><td><b>${escapeHtml_(info.status)}</b></td></tr>
+            <tr><td style="padding: 6px 0; color: #64748b;">หมายเหตุ/บันทึก:</td><td>${escapeHtml_(info.note || '-')}</td></tr>
+            ${info.photoCount ? `<tr><td style="padding: 6px 0; color: #64748b;">แนบภาพ:</td><td>${info.photoCount} รูป</td></tr>` : ''}
+            <tr><td style="padding: 6px 0; color: #64748b;">ผู้บันทึก:</td><td>${escapeHtml_(info.updatedBy)}</td></tr>
+          </table>
+          ${info.folderUrl ? `<p style="margin-top: 12px;"><a href="${info.folderUrl}" style="background:#1e3a8a;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none;">📁 เปิดโฟลเดอร์รูปภาพงานหลัก</a></p>` : ''}
+        </div>
+      `;
+      MailApp.sendEmail({
+        to: settings['EMAIL_RECIPIENTS'],
+        subject: subject,
+        htmlBody: htmlBody
+      });
+    }
+
+    // 2) LINE OA (ส่งเข้ากลุ่มกลาง และส่งส่วนตัวถึงช่างที่รับผิดชอบถ้ามี LINE User ID)
+    if (isTrue_(settings['LINE_ENABLED']) && settings['LINE_CHANNEL_TOKEN']) {
+      let msg = '📌 ' + info.event + '\n';
+      msg += '━━━━━━━━━━━━━━━\n';
+      msg += '📂 งานหลัก: ' + info.mainTaskTitle + '\n';
+      msg += '📝 รายการ: ' + info.taskDesc + '\n';
+      msg += '👷 ผู้รับผิดชอบ: ' + info.assignee + '\n';
+      msg += '📊 สถานะ: ' + info.status + '\n';
+      if (info.scheduledAt) msg += '⏰ เวลานัดหมาย: ' + info.scheduledAt + '\n';
+      if (info.note) msg += '💬 บันทึก: ' + info.note + '\n';
+      if (info.photoCount) msg += '📷 แนบภาพใหม่: ' + info.photoCount + ' รูป\n';
+      msg += '👤 ผู้บันทึก: ' + info.updatedBy;
+      if (info.folderUrl) msg += '\n📁 โฟลเดอร์รูป: ' + info.folderUrl;
+
+      const messages = [{ type: 'text', text: msg }];
+      if (info.photoFileId) {
+        messages.push({
+          type: 'image',
+          originalContentUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w1200',
+          previewImageUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w400'
+        });
+      }
+
+      const targetIds = new Set();
+      if (settings['LINE_GROUP_ID']) targetIds.add(String(settings['LINE_GROUP_ID']).trim());
+      if (info.notifyAssigneeDirect && info.assignee) {
+        const staffMatch = getSheetObjects_(SHEETS.STAFF).find(s => s.name === info.assignee && s.line_user_id);
+        if (staffMatch && staffMatch.line_user_id) {
+          targetIds.add(String(staffMatch.line_user_id).trim());
+        }
+      }
+
+      targetIds.forEach(toId => {
+        try {
+          sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, messages);
+        } catch (pushErr) {
+          // หากส่งพร้อมรูปไม่ผ่าน ให้ส่งเฉพาะข้อความ
+          if (messages.length > 1) {
+            try { sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, [messages[0]]); } catch (e2) {}
+          }
+        }
+      });
+    }
+  } catch (err) {
+    Logger.log('Notification error (non-blocking): ' + err.message);
+  }
+}
+
+// ============================================================================
+// 11. UTILITY HELPERS
+// ============================================================================
+function ensureSheet_(ss, name, headers, headerBg) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+    const headerRange = sheet.getRange(1, 1, 1, headers.length);
+    headerRange.setBackground(headerBg).setFontColor('#ffffff').setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  } else {
+    // อัปเกรดคอลัมน์ใหม่ให้อัตโนมัติหากชีตเดิมมีคอลัมน์ไม่ครบ
+    const existingHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    headers.forEach(h => {
+      if (existingHeaders.indexOf(h) === -1) {
+        const nextCol = sheet.getLastColumn() + 1;
+        sheet.getRange(1, nextCol).setValue(h).setBackground(headerBg).setFontColor('#ffffff').setFontWeight('bold');
+      }
+    });
+  }
+  return sheet;
+}
+
+function getSheetObjects_(sheetName) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0];
+  const result = [];
+  for (let i = 1; i < data.length; i++) {
+    const obj = {};
+    let hasValue = false;
+    headers.forEach((h, idx) => {
+      let val = data[i][idx];
+      if (val instanceof Date) {
+        val = formatDateTime_(val);
+      }
+      if (val !== '' && val !== null && val !== undefined) hasValue = true;
+      obj[h] = val;
+    });
+    if (hasValue) result.push(obj);
+  }
+  return result;
+}
+
+function getSettingsMap_() {
+  const rows = getSheetObjects_(SHEETS.SETTINGS);
+  const map = {};
+  rows.forEach(r => {
+    map[r.key] = r.value;
+  });
+  return map;
+}
+
+function seedSettingsIfMissing_(pairs) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SETTINGS);
+  const existing = getSettingsMap_();
+  pairs.forEach(p => {
+    if (existing[p[0]] === undefined) {
+      sheet.appendRow(p);
+    }
+  });
+}
+
+function setSettingValue_(key, value) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SETTINGS);
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(key)) {
+      sheet.getRange(i + 1, 2).setValue(value);
+      return;
+    }
+  }
+  sheet.appendRow([key, value, '']);
+}
+
+function isTrue_(val) {
+  return val === true || String(val).toUpperCase() === 'TRUE';
+}
+
+function padZero_(num, size) {
+  let s = String(num);
+  while (s.length < size) s = '0' + s;
+  return s;
+}
+
+function formatDateTime_(date) {
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+}
+
+function escapeHtml_(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
