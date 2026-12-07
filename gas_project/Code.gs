@@ -565,6 +565,12 @@ function getReportData(token) {
       department: s.department
     }));
 
+  const attendance = getSheetObjects_(SHEETS.ATTENDANCE).map(a => ({
+    ...a,
+    thumbUrl: a.photo_file_id ? ('https://drive.google.com/thumbnail?id=' + a.photo_file_id + '&sz=w800') : '',
+    viewUrl: a.photo_url || (a.photo_file_id ? ('https://drive.google.com/file/d/' + a.photo_file_id + '/view') : '')
+  }));
+
   return {
     success: true,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
@@ -572,6 +578,7 @@ function getReportData(token) {
     mainTasks: mainTasks,
     subTasks: subTasks,
     logs: logs,
+    attendance: attendance,
     staffList: staffList
   };
 }

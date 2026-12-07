@@ -169,6 +169,9 @@
           <button id="btnAddMainTask" onclick="openMainTaskModal()"
             class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold shadow transition">+
             เพิ่มงานหลัก</button>
+          <button onclick="openReportCenter('attendance')"
+            class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold shadow transition">🕒
+            ลงเวลาช่าง</button>
           <button onclick="openReportCenter()"
             class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-semibold shadow transition">📊
             ศูนย์รายงาน / PDF</button>
@@ -519,6 +522,9 @@
             <button onclick="switchReportTab('staff')" id="rptTabBtn-staff"
               class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">👷
               4. ภาระงานรายบุคคล</button>
+            <button onclick="switchReportTab('attendance')" id="rptTabBtn-attendance"
+              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🕒
+              5. ลงเวลา Clock in/out</button>
           </div>
           <div class="flex gap-2">
             <select id="rptFilterMain" onchange="renderActiveReport()"
@@ -2453,11 +2459,12 @@
       startDate: '',
       endDate: '',
       logs: [],
+      attendance: [],
       galleryItems: [],
       galleryStepFilter: 'ALL'
     };
 
-    async function openReportCenter() {
+    async function openReportCenter(initialTab) {
       try {
         showLoader('กำลังเตรียมข้อมูลรายงานและภาพหลักฐาน...');
         const data = await callServer('getReportData', STATE.token);
@@ -2465,6 +2472,7 @@
         STATE.subTasks = data.subTasks || STATE.subTasks;
         STATE.staffList = data.staffList || STATE.staffList;
         REPORT.logs = data.logs || [];
+        REPORT.attendance = data.attendance || [];
         REPORT.loaded = true;
 
         // เติม dropdown ตัวกรองในหน้ารายงาน
@@ -2477,7 +2485,7 @@
 
         document.getElementById('dashboardView').classList.add('hidden');
         document.getElementById('reportView').classList.remove('hidden');
-        renderActiveReport();
+        switchReportTab(initialTab || REPORT.activeTab || 'summary');
       } catch (err) {
         Swal.fire('เปิดศูนย์รายงานไม่สำเร็จ', err.message, 'error');
       } finally {
@@ -2543,8 +2551,9 @@
 
     function switchReportTab(tab) {
       REPORT.activeTab = tab;
-      ['summary', 'detail', 'issues', 'staff'].forEach(t => {
+      ['summary', 'detail', 'issues', 'staff', 'attendance'].forEach(t => {
         const btn = document.getElementById('rptTabBtn-' + t);
+        if (!btn) return;
         btn.className = t === tab
           ? 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white'
           : 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
@@ -2611,7 +2620,8 @@
         summary: 'รายงานสรุปความคืบหน้าแยกตามงานหลัก',
         detail: 'รายงานรายการงานและหลักฐานภาพ Before–After',
         issues: 'รายงานงานค้าง / ติดปัญหา / คิวรอตรวจรับ',
-        staff: 'รายงานภาระงานและผลการปฏิบัติงานรายบุคคล'
+        staff: 'รายงานภาระงานและผลการปฏิบัติงานรายบุคคล',
+        attendance: 'รายงานการลงเวลาเข้า-ออกงาน (Clock in / Clock out รายวัน)'
       };
       const periodLabels = {
         all: 'ข้อมูลทั้งหมด',
@@ -2886,6 +2896,110 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">${rows}</tbody>
+          </table>
+        `;
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 5: รายงานลงเวลา Clock in / Clock out รายวัน
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'attendance') {
+        const stFilter = document.getElementById('rptFilterStaff').value;
+        const attFiltered = (REPORT.attendance || []).filter(a => {
+          if (!isDateInReportRange(a.timestamp)) return false;
+          if (stFilter && a.staff_name !== stFilter) return false;
+          return true;
+        });
+
+        // จัดกลุ่มตามวันที่ (YYYY-MM-DD) -> ชื่อช่าง -> เก็บ Clock in แรกสุด & Clock out ล่าสุด
+        const byDay = {};
+        attFiltered.forEach(a => {
+          const day = String(a.timestamp || '').slice(0, 10) || 'ไม่ระบุวันที่';
+          const name = a.staff_name || 'ไม่ระบุชื่อ';
+          if (!byDay[day]) byDay[day] = {};
+          if (!byDay[day][name]) byDay[day][name] = { name, clockIn: null, clockOut: null, notes: [], countIn: 0, countOut: 0 };
+
+          const rec = byDay[day][name];
+          const act = String(a.action || '').toLowerCase();
+          if (act.includes('in')) {
+            rec.countIn++;
+            if (!rec.clockIn || String(a.timestamp) < String(rec.clockIn.timestamp)) rec.clockIn = a;
+          } else if (act.includes('out')) {
+            rec.countOut++;
+            if (!rec.clockOut || String(a.timestamp) > String(rec.clockOut.timestamp)) rec.clockOut = a;
+          }
+          if (a.note) rec.notes.push(a.note);
+        });
+
+        const sortedDays = Object.keys(byDay).sort((a, b) => b.localeCompare(a));
+        const uniqueStaffCount = new Set(attFiltered.map(a => a.staff_name).filter(Boolean)).size;
+        const totalIn = attFiltered.filter(a => String(a.action || '').toLowerCase().includes('in')).length;
+        const totalOut = attFiltered.filter(a => String(a.action || '').toLowerCase().includes('out')).length;
+        const totalAttPhotos = attFiltered.filter(a => a.thumbUrl).length;
+
+        // อัปเดต KPI Strip ให้ตรงกับรายงานลงเวลา
+        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-5 gap-2 text-center';
+        document.getElementById('rptKpiStrip').innerHTML = `
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">จำนวนวันที่มีข้อมูล</div><div class="text-lg font-bold text-slate-800">${sortedDays.length} วัน</div></div>
+          <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200"><div class="text-[11px] text-sky-700">ช่างที่ลงเวลาในช่วงนี้</div><div class="text-lg font-bold text-sky-800">${uniqueStaffCount} คน</div></div>
+          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">🟢 Clock in</div><div class="text-lg font-bold text-emerald-700">${totalIn} ครั้ง</div></div>
+          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700">🔴 Clock out</div><div class="text-lg font-bold text-rose-700">${totalOut} ครั้ง</div></div>
+          <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200"><div class="text-[11px] text-indigo-700">📷 ภาพ Timestamp</div><div class="text-lg font-bold text-indigo-800">${totalAttPhotos} รูป</div></div>
+        `;
+
+        const formatTimeOnly = ts => ts ? String(ts).slice(11, 16) + ' น.' : '-';
+        const calcDuration = (tIn, tOut) => {
+          if (!tIn) return '-';
+          if (!tOut) return '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
+          const d1 = new Date(String(tIn).replace(' ', 'T'));
+          const d2 = new Date(String(tOut).replace(' ', 'T'));
+          const mins = Math.round((d2.getTime() - d1.getTime()) / 60000);
+          if (isNaN(mins) || mins < 0) return '-';
+          return `${Math.floor(mins / 60)} ชม. ${mins % 60} นาที`;
+        };
+        const renderAttPhotoBtn = (rec) => {
+          if (!rec || !rec.thumbUrl) return '';
+          if (showPhotosInline) {
+            return `<div class="mt-1"><img src="${escapeAttr(rec.thumbUrl)}" onclick="openLightbox('${escapeAttr(rec.thumbUrl)}','${escapeAttr(rec.viewUrl)}')" class="w-16 h-12 object-cover rounded border cursor-pointer"></div>`;
+          }
+          return ` <button onclick="openLightbox('${escapeAttr(rec.thumbUrl)}','${escapeAttr(rec.viewUrl)}')" class="no-print ml-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 ดูภาพ</button>`;
+        };
+
+        let rowsHtml = '';
+        sortedDays.forEach(day => {
+          const staffListDay = Object.values(byDay[day]).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+          staffListDay.forEach((item, idx) => {
+            const uniqueNotes = Array.from(new Set(item.notes)).join(' | ');
+            rowsHtml += `
+              <tr class="avoid-break hover:bg-slate-50">
+                ${idx === 0 ? `<td rowspan="${staffListDay.length}" class="px-3 py-2 font-bold bg-sky-50/50 align-top"><div>📅 ${escapeHtml(day)}</div><div class="text-[11px] text-sky-700 font-semibold mt-0.5">เข้างาน ${staffListDay.length} คน</div></td>` : ''}
+                <td class="px-3 py-2 font-semibold text-slate-800">👷 ${escapeHtml(item.name)}</td>
+                <td class="px-3 py-2 text-emerald-700 font-semibold">
+                  ${item.clockIn ? `🟢 ${formatTimeOnly(item.clockIn.timestamp)}${renderAttPhotoBtn(item.clockIn)}` : '<span class="text-slate-400 font-normal">-</span>'}
+                </td>
+                <td class="px-3 py-2 text-rose-700 font-semibold">
+                  ${item.clockOut ? `🔴 ${formatTimeOnly(item.clockOut.timestamp)}${renderAttPhotoBtn(item.clockOut)}` : '<span class="text-slate-400 font-normal">ยังไม่ลงออก</span>'}
+                </td>
+                <td class="px-3 py-2 text-center text-xs font-medium">${calcDuration(item.clockIn && item.clockIn.timestamp, item.clockOut && item.clockOut.timestamp)}</td>
+                <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(uniqueNotes || '-')}</td>
+              </tr>
+            `;
+          });
+        });
+
+        bodyEl.innerHTML = `
+          <table class="report-table w-full text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5 w-36">วันที่ / ยอดเข้างาน</th>
+                <th class="px-3 py-2.5 w-40">ชื่อช่าง</th>
+                <th class="px-3 py-2.5 w-40">🟢 เวลาเข้างาน (Clock in)</th>
+                <th class="px-3 py-2.5 w-40">🔴 เวลาเลิกงาน (Clock out)</th>
+                <th class="px-3 py-2.5 text-center w-28">รวมชั่วโมง</th>
+                <th class="px-3 py-2.5">หมายเหตุ / พิกัดจากภาพ (OCR)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${rowsHtml || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ยังไม่มีข้อมูลการลงเวลา Clock in / Clock out ในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
       }
