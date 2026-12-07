@@ -637,13 +637,13 @@
   <!-- ===================================================================== -->
   <!-- MODAL 3: ADD / EDIT SUB TASK (ADMIN)                                  -->
   <!-- ===================================================================== -->
-  <div id="subTaskModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4">
-    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden">
-      <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center">
+  <div id="subTaskModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col my-auto">
+      <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center shrink-0">
         <h3 id="stModalTitle" class="font-bold">เพิ่มรายการงานย่อย</h3>
         <button onclick="closeModal('subTaskModal')" class="text-2xl leading-none">&times;</button>
       </div>
-      <form id="subTaskForm" class="p-5 space-y-3.5">
+      <form id="subTaskForm" class="p-5 space-y-3.5 overflow-y-auto flex-1">
         <input type="hidden" id="stTaskId">
         <div class="grid grid-cols-4 gap-3">
           <div class="col-span-3">
@@ -1796,7 +1796,7 @@
         document.getElementById('stModalTitle').textContent = 'แก้ไขรายการงานย่อย';
         document.getElementById('stTaskId').value = t.task_id;
         mtSel.value = t.main_task_id;
-        mtSel.disabled = true;
+        mtSel.disabled = false;
         document.getElementById('stSubNo').value = t.sub_no;
         document.getElementById('stDescription').value = t.description;
         asSel.value = t.assignee || '';

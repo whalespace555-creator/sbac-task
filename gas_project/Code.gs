@@ -783,6 +783,10 @@ function updateSubTask(token, payload) {
       const newScheduled = payload.scheduled_at !== undefined ? payload.scheduled_at : oldScheduled;
       const newLeadType = payload.notify_lead_type !== undefined ? payload.notify_lead_type : (data[i][13] || 'NONE');
 
+      const oldMainTaskId = data[i][1];
+      const newMainTaskId = payload.main_task_id || oldMainTaskId;
+
+      sheet.getRange(i + 1, 2).setValue(newMainTaskId);
       sheet.getRange(i + 1, 3).setValue(Number(payload.sub_no) || data[i][2]);
       sheet.getRange(i + 1, 4).setValue(String(payload.description || '').trim() || data[i][3]);
       sheet.getRange(i + 1, 5).setValue(newAssignee);
@@ -796,6 +800,19 @@ function updateSubTask(token, payload) {
       sheet.getRange(i + 1, 14).setValue(newLeadType);
       if (payload.location !== undefined) {
         sheet.getRange(i + 1, 20).setValue(String(payload.location || '').trim());
+      }
+
+      // หากมีการย้ายงานหลัก ให้อัปเดต main_task_id ในชีต TaskLogs ของงานนี้ด้วย
+      if (String(oldMainTaskId) !== String(newMainTaskId)) {
+        const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+        if (logSheet && logSheet.getLastRow() > 1) {
+          const logData = logSheet.getDataRange().getValues();
+          for (let j = 1; j < logData.length; j++) {
+            if (String(logData[j][1]) === String(payload.task_id)) {
+              logSheet.getRange(j + 1, 3).setValue(newMainTaskId);
+            }
+          }
+        }
       }
 
       // หากเปลี่ยนเวลานัดหมาย ให้รีเซ็ต flag แจ้งเตือนล่วงหน้า
