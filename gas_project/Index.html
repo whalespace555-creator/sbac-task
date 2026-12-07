@@ -170,7 +170,8 @@
             class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold shadow transition">+
             เพิ่มงานหลัก</button>
           <button onclick="openReportCenter()"
-            class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-semibold shadow transition">📊 ศูนย์รายงาน / PDF</button>
+            class="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-sm font-semibold shadow transition">📊
+            ศูนย์รายงาน / PDF</button>
           <button onclick="openPrintReport()"
             class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm transition">🖨️ พิมพ์ตารางด่วน</button>
           <button id="btnOpenSettings" onclick="openSettingsModal()"
@@ -282,7 +283,8 @@
         <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col">
           <div class="flex items-center justify-between mb-2.5">
             <h3 class="font-bold text-slate-800 text-sm">🔥 ต้องรีบจัดการ</h3>
-            <span id="urgentOverdueBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">เกินกำหนด 0 งาน</span>
+            <span id="urgentOverdueBadge"
+              class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">เกินกำหนด 0 งาน</span>
           </div>
           <div id="urgentOverdueList" class="space-y-2 overflow-y-auto max-h-[175px] pr-1 flex-1">
             <div class="text-xs text-slate-400 text-center py-8">🎉 ไม่มีงานเกินกำหนด</div>
@@ -337,9 +339,11 @@
               <option value="custom">แบบกำหนดเอง</option>
             </select>
             <div id="filterCustomDateWrap" class="hidden flex items-center gap-1.5">
-              <input id="filterStartDate" type="date" onchange="renderDashboardViews()" class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+              <input id="filterStartDate" type="date" onchange="renderDashboardViews()"
+                class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
               <span class="text-xs text-slate-400">ถึง</span>
-              <input id="filterEndDate" type="date" onchange="renderDashboardViews()" class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+              <input id="filterEndDate" type="date" onchange="renderDashboardViews()"
+                class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
             </div>
             <button id="btnMyTasks" onclick="toggleMyTasks()" title="กรองเฉพาะงานของฉัน"
               class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition">
@@ -350,11 +354,14 @@
           <!-- สลับมุมมอง รายการ / KANBAN / ปฏิทิน -->
           <div class="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
             <button id="btnViewList" onclick="switchBoardView('list')"
-              class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition">📋 รายการ</button>
+              class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition">📋
+              รายการ</button>
             <button id="btnViewKanban" onclick="switchBoardView('kanban')"
-              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">🗂️ บอร์ด KANBAN</button>
+              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">🗂️
+              บอร์ด KANBAN</button>
             <button id="btnViewCalendar" onclick="switchBoardView('calendar')"
-              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">📅 ปฏิทินงาน</button>
+              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">📅
+              ปฏิทินงาน</button>
           </div>
         </div>
       </section>
@@ -370,11 +377,13 @@
       </section>
 
       <!-- MAINTENANCE CALENDAR VIEW (รายเดือน & รายสัปดาห์ ตามวันกำหนดเสร็จ) -->
-      <section id="calendarBoardContainer" class="hidden bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
+      <section id="calendarBoardContainer"
+        class="hidden bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-bold text-slate-800">📅 ปฏิทินกำหนดซ่อม</h2>
-            <p class="text-xs text-slate-500">แสดงงานตามวันกำหนดเสร็จ • สีตามสถานะ • แดง = เกินกำหนด (กดที่งานเพื่อเปิดรายละเอียดได้ทันที)</p>
+            <p class="text-xs text-slate-500">แสดงงานตามวันกำหนดเสร็จ • สีตามสถานะ • แดง = เกินกำหนด
+              (กดที่งานเพื่อเปิดรายละเอียดได้ทันที)</p>
           </div>
           <div class="flex items-center gap-2">
             <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
@@ -387,24 +396,35 @@
         </div>
 
         <!-- Calendar Navigation Bar -->
-        <div class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200/80">
-          <button onclick="navigateCalendar(-1)" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&lsaquo;</button>
+        <div
+          class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200/80">
+          <button onclick="navigateCalendar(-1)"
+            class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&lsaquo;</button>
           <div id="calPeriodTitle" class="text-base sm:text-lg font-bold text-slate-800 text-center">-</div>
           <div class="flex items-center gap-1.5">
-            <button onclick="navigateCalendar(0)" class="px-3 h-8 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold shadow-sm">วันนี้</button>
-            <button onclick="navigateCalendar(1)" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&rsaquo;</button>
+            <button onclick="navigateCalendar(0)"
+              class="px-3 h-8 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold shadow-sm">วันนี้</button>
+            <button onclick="navigateCalendar(1)"
+              class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&rsaquo;</button>
           </div>
         </div>
 
         <!-- Legend -->
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 px-1">
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> เสร็จสิ้น</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span> กำลังดำเนินการ</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span> รอดำเนินการ</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-teal-500"></span> รอตรวจรับ</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-orange-500"></span> รออะไหล่</span>
-          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500"></span> รอตัดสินใจ</span>
-          <span class="inline-flex items-center gap-1 font-semibold text-rose-600"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> เกินกำหนด / ติดปัญหา</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>
+            เสร็จสิ้น</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span>
+            กำลังดำเนินการ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>
+            รอดำเนินการ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-teal-500"></span>
+            รอตรวจรับ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-orange-500"></span>
+            รออะไหล่</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500"></span>
+            รอตัดสินใจ</span>
+          <span class="inline-flex items-center gap-1 font-semibold text-rose-600"><span
+              class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> เกินกำหนด / ติดปัญหา</span>
         </div>
 
         <!-- 7-Day Grid -->
@@ -437,15 +457,19 @@
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div class="flex items-center gap-3">
             <button onclick="closeReportCenter()"
-              class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">← กลับหน้ากระดานงาน</button>
+              class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">←
+              กลับหน้ากระดานงาน</button>
             <div>
               <h2 class="text-lg font-bold text-slate-800">📊 ศูนย์รายงานและสรุปผลการดำเนินงาน</h2>
-              <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที</p>
+              <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที
+              </p>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
-              <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()" class="w-4 h-4 accent-blue-700">
+            <label
+              class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
+              <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()"
+                class="w-4 h-4 accent-blue-700">
               📷 แสดงภาพตัวอย่าง (Before/After) ในตาราง & PDF
             </label>
             <button onclick="printReportCenterPdf()"
@@ -458,33 +482,51 @@
         <!-- Date Range Presets + Custom Date Picker -->
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs font-semibold text-slate-600 mr-1">📅 ช่วงเวลา:</span>
-          <button type="button" data-preset="all" onclick="setReportDatePreset('all')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
-          <button type="button" data-preset="today" onclick="setReportDatePreset('today')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
-          <button type="button" data-preset="week" onclick="setReportDatePreset('week')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7 วันล่าสุด</button>
-          <button type="button" data-preset="month" onclick="setReportDatePreset('month')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
-          <button type="button" data-preset="last_month" onclick="setReportDatePreset('last_month')" class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
+          <button type="button" data-preset="all" onclick="setReportDatePreset('all')"
+            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
+          <button type="button" data-preset="today" onclick="setReportDatePreset('today')"
+            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
+          <button type="button" data-preset="week" onclick="setReportDatePreset('week')"
+            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7
+            วันล่าสุด</button>
+          <button type="button" data-preset="month" onclick="setReportDatePreset('month')"
+            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
+          <button type="button" data-preset="last_month" onclick="setReportDatePreset('last_month')"
+            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
 
           <div class="flex flex-wrap items-center gap-1.5 ml-auto">
             <span class="text-xs text-slate-500">ระบุเอง:</span>
-            <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+            <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()"
+              class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
             <span class="text-xs text-slate-400">ถึง</span>
-            <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()" class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+            <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()"
+              class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
           </div>
         </div>
 
         <!-- Secondary Filters & Report Tabs -->
         <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
           <div class="flex flex-wrap gap-1.5">
-            <button onclick="switchReportTab('summary')" id="rptTabBtn-summary" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white">📂 1. สรุปตามงานหลัก</button>
-            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋 2. รายการงาน & ภาพ Before-After</button>
-            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨 3. งานค้าง / ติดปัญหา / รอตรวจ</button>
-            <button onclick="switchReportTab('staff')" id="rptTabBtn-staff" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">👷 4. ภาระงานรายบุคคล</button>
+            <button onclick="switchReportTab('summary')" id="rptTabBtn-summary"
+              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white">📂 1.
+              สรุปตามงานหลัก</button>
+            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail"
+              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋
+              2. รายการงาน & ภาพ Before-After</button>
+            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues"
+              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨
+              3. งานค้าง / ติดปัญหา / รอตรวจ</button>
+            <button onclick="switchReportTab('staff')" id="rptTabBtn-staff"
+              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">👷
+              4. ภาระงานรายบุคคล</button>
           </div>
           <div class="flex gap-2">
-            <select id="rptFilterMain" onchange="renderActiveReport()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+            <select id="rptFilterMain" onchange="renderActiveReport()"
+              class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
               <option value="">ทุกงานหลัก</option>
             </select>
-            <select id="rptFilterStaff" onchange="renderActiveReport()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+            <select id="rptFilterStaff" onchange="renderActiveReport()"
+              class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
               <option value="">ผู้รับผิดชอบทั้งหมด</option>
             </select>
           </div>
@@ -496,7 +538,8 @@
         <!-- Document Header (Visible on Screen & PDF) -->
         <div class="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
-            <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่</div>
+            <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่
+            </div>
             <h3 id="rptDocTitle" class="text-xl font-bold text-slate-900 mt-0.5">รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
             <p id="rptDocPeriod" class="text-xs text-slate-600 mt-0.5">ช่วงเวลา: ข้อมูลทั้งหมด</p>
           </div>
@@ -515,7 +558,8 @@
     </section>
 
     <!-- REPORT PHOTO GALLERY MODAL (คลิกดูภาพจากรายงานทุกหน้าได้ใน 1 คลิก) -->
-    <div id="reportGalleryModal" class="no-print fixed inset-0 bg-slate-900/65 z-[60] hidden items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div id="reportGalleryModal"
+      class="no-print fixed inset-0 bg-slate-900/65 z-[60] hidden items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col">
         <div class="bg-slate-800 text-white px-5 py-4 flex items-start justify-between gap-3">
           <div>
@@ -523,8 +567,11 @@
             <p id="rgSubtitle" class="text-xs text-slate-300 mt-0.5">-</p>
           </div>
           <div class="flex items-center gap-2">
-            <a id="rgDriveBtn" href="#" target="_blank" class="hidden px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📁 เปิดโฟลเดอร์ Drive</a>
-            <button onclick="closeModal('reportGalleryModal')" class="text-slate-300 hover:text-white text-2xl leading-none">&times;</button>
+            <a id="rgDriveBtn" href="#" target="_blank"
+              class="hidden px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📁
+              เปิดโฟลเดอร์ Drive</a>
+            <button onclick="closeModal('reportGalleryModal')"
+              class="text-slate-300 hover:text-white text-2xl leading-none">&times;</button>
           </div>
         </div>
         <!-- Step Filter Pills -->
@@ -697,7 +744,8 @@
   <!-- ===================================================================== -->
   <!-- MODAL 3: ADD / EDIT SUB TASK (ADMIN)                                  -->
   <!-- ===================================================================== -->
-  <div id="subTaskModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+  <div id="subTaskModal"
+    class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
     <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col my-auto">
       <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center shrink-0">
         <h3 id="stModalTitle" class="font-bold">เพิ่มรายการงานย่อย</h3>
@@ -758,19 +806,23 @@
         </div>
         <!-- เลือกสถานที่ 10 แห่ง + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน (ติ๊กเลือก Tag หรือเลือก "อื่นๆ" เพื่อระบุเอง)</label>
+          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน (ติ๊กเลือก Tag หรือเลือก "อื่นๆ"
+            เพื่อระบุเอง)</label>
           <div id="stLocationTagsWrap" class="flex flex-wrap gap-1.5"></div>
-          <input id="stCustomLocation" type="text" placeholder="ระบุสถานที่เพิ่มเติม (จะบันทึกเฉพาะงานนี้ ไม่เพิ่มเป็น Tag ถาวร)..."
+          <input id="stCustomLocation" type="text"
+            placeholder="ระบุสถานที่เพิ่มเติม (จะบันทึกเฉพาะงานนี้ ไม่เพิ่มเป็น Tag ถาวร)..."
             class="hidden w-full rounded-lg border border-sky-300 px-3 py-1.5 text-sm bg-white outline-none focus:ring-2 focus:ring-sky-500">
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200">
           <div>
             <label class="block text-xs font-semibold text-blue-900 mb-1">⏰ วัน-เวลานัดหมายเข้าหน้างาน</label>
-            <input id="stScheduledAt" type="datetime-local" class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
+            <input id="stScheduledAt" type="datetime-local"
+              class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
           </div>
           <div>
             <label class="block text-xs font-semibold text-blue-900 mb-1">🔔 แจ้งเตือนช่างล่วงหน้า (LINE OA)</label>
-            <select id="stNotifyLeadType" class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
+            <select id="stNotifyLeadType"
+              class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
               <option value="NONE">แจ้งทันทีตอนมอบหมายเท่านั้น</option>
               <option value="1_HOUR">แจ้งล่วงหน้าก่อนเวลานัด 1 ชั่วโมง</option>
               <option value="EVENING_BEFORE">แจ้งช่วงเย็น (17:00-19:00) ก่อนวันงาน 1 วัน</option>
@@ -779,7 +831,8 @@
           </div>
         </div>
         <div id="stInitPhotoWrap">
-          <label class="block text-xs font-semibold text-slate-600 mb-1">📷 แนบภาพถ่ายหน้างานเริ่มต้น (ส่งเข้า LINE ช่างทันที)</label>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">📷 แนบภาพถ่ายหน้างานเริ่มต้น (ส่งเข้า LINE
+            ช่างทันที)</label>
           <input id="stInitPhotoInput" type="file" accept="image/*" onchange="handleInitPhotoSelect(event)"
             class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
           <div id="stInitPhotoStatus" class="text-[11px] text-emerald-700 mt-1"></div>
@@ -863,23 +916,28 @@
               </div>
             </div>
             <div>
-              <label class="block text-xs text-slate-600 mb-1">Web App URL (หลัง Deploy — ใช้รับแท็ก newjob / เสร็จสิ้น / Clock in จาก LINE OA)</label>
+              <label class="block text-xs text-slate-600 mb-1">Web App URL (หลัง Deploy — ใช้รับแท็ก newjob / เสร็จสิ้น
+                / Clock in จาก LINE OA)</label>
               <input id="setWebAppUrl" type="url" placeholder="https://script.google.com/macros/s/..../exec"
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="testNotif('LINE')"
-                class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold">📤 ทดสอบส่ง LINE</button>
+                class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold">📤
+                ทดสอบส่ง LINE</button>
               <button type="button" onclick="connectLineWebhook()"
-                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">🔗 เชื่อมต่อ LINE Webhook (รับ 7 แท็ก)</button>
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">🔗
+                เชื่อมต่อ LINE Webhook (รับ 7 แท็ก)</button>
               <button type="button" onclick="enableAutoTriggers()"
-                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">⏰ เปิดแจ้งเตือนอัตโนมัติ (07:30 & ทุก 15 นาที)</button>
+                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">⏰
+                เปิดแจ้งเตือนอัตโนมัติ (07:30 & ทุก 15 นาที)</button>
             </div>
           </div>
 
           <div class="p-4 rounded-xl border border-purple-200 bg-purple-50/40 space-y-3">
             <div class="flex items-center justify-between">
-              <label class="font-bold text-sm text-purple-900">✨ Gemini OCR (อ่านแท็ก, เวลา, พิกัดจากภาพ Timestamp อัตโนมัติ)</label>
+              <label class="font-bold text-sm text-purple-900">✨ Gemini OCR (อ่านแท็ก, เวลา, พิกัดจากภาพ Timestamp
+                อัตโนมัติ)</label>
               <label class="inline-flex items-center gap-2 text-sm cursor-pointer">
                 <input id="setGeminiEnabled" type="checkbox" class="w-4 h-4 accent-purple-700"> เปิดใช้งาน
               </label>
@@ -897,7 +955,8 @@
               </div>
             </div>
             <button type="button" onclick="testNotif('GEMINI')"
-              class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold">🧪 ทดสอบเชื่อมต่อ Gemini OCR</button>
+              class="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-xs font-semibold">🧪
+              ทดสอบเชื่อมต่อ Gemini OCR</button>
           </div>
 
           <div class="flex justify-end">
@@ -930,7 +989,8 @@
                 class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
             </div>
             <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">LINE User ID (พิมพ์ /myid ใน LINE OA)</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">LINE User ID (พิมพ์ /myid ใน LINE
+                OA)</label>
               <input id="sfLineUserId" type="text" placeholder="เช่น U1234abcd..."
                 class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
             </div>
@@ -939,7 +999,8 @@
                 <input id="sfActive" type="checkbox" checked class="w-4 h-4 accent-emerald-600"> ใช้งาน
               </label>
               <button type="submit"
-                class="px-5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-1.5 rounded-lg">+ บันทึกทีมงาน</button>
+                class="px-5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-1.5 rounded-lg">+
+                บันทึกทีมงาน</button>
               <button type="button" onclick="resetStaffForm()"
                 class="px-3 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm py-1.5 rounded-lg">ล้าง</button>
             </div>
@@ -1368,10 +1429,10 @@
             </div>
             <div class="space-y-1 overflow-y-auto ${isWeek ? 'max-h-[320px]' : 'max-h-[85px]'}">
               ${dayTasks.map(t => {
-                const pillCls = getCalendarPillStyle(t, todayIso);
-                const isSchedOnly = !t.due_date && t.scheduled_at;
-                if (isWeek) {
-                  return `
+          const pillCls = getCalendarPillStyle(t, todayIso);
+          const isSchedOnly = !t.due_date && t.scheduled_at;
+          if (isWeek) {
+            return `
                     <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
                       class="cursor-pointer rounded-lg border-l-4 px-2 py-1.5 transition shadow-sm ${pillCls}">
                       <div class="text-xs font-bold leading-snug line-clamp-2">${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}</div>
@@ -1379,14 +1440,14 @@
                       <div class="text-[10px] font-semibold mt-0.5">${escapeHtml(t.status)} (${t.progress}%)</div>
                     </div>
                   `;
-                }
-                return `
+          }
+          return `
                   <div onclick="openProgressModal('${escapeAttr(t.task_id)}')" title="${escapeAttr(t.description + ' (' + t.status + ')')}"
                     class="cursor-pointer rounded-md border-l-[3px] px-1.5 py-1 text-[11px] font-semibold truncate transition ${pillCls}">
                     ${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}
                   </div>
                 `;
-              }).join('')}
+        }).join('')}
             </div>
           </div>
         `;
@@ -1589,11 +1650,11 @@
 
             <div class="space-y-2.5 max-h-[65vh] overflow-y-auto pr-0.5">
               ${items.length === 0 ? '<div class="text-xs text-slate-400 text-center py-6 border border-dashed border-slate-300/70 rounded-xl">ไม่มีรายการ</div>' : items.map(t => {
-                const isOverdue = t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก';
-                const prBadge = t.priority === 'ด่วนมาก'
-                  ? '<span class="text-[11px] font-bold text-rose-600">●●● ด่วนมาก</span>'
-                  : (t.priority === 'ด่วน' ? '<span class="text-[11px] font-bold text-amber-600">●● ด่วน</span>' : '<span class="text-[11px] text-slate-400">● ปกติ</span>');
-                return `
+          const isOverdue = t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก';
+          const prBadge = t.priority === 'ด่วนมาก'
+            ? '<span class="text-[11px] font-bold text-rose-600">●●● ด่วนมาก</span>'
+            : (t.priority === 'ด่วน' ? '<span class="text-[11px] font-bold text-amber-600">●● ด่วน</span>' : '<span class="text-[11px] text-slate-400">● ปกติ</span>');
+          return `
                   <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
                     class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-slate-200/80 hover:border-blue-500 hover:shadow-md transition space-y-2">
                     <div class="flex items-center justify-between gap-2">
@@ -1605,12 +1666,12 @@
                     <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
                       <span class="text-slate-600 truncate">👷 ${escapeHtml(t.assignee || 'ยังไม่มอบหมาย')}</span>
                       ${isOverdue
-                        ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">⚠️ เกินกำหนด</span>'
-                        : '<span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">✓ ทันเวลา</span>'}
+              ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">⚠️ เกินกำหนด</span>'
+              : '<span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">✓ ทันเวลา</span>'}
                     </div>
                   </div>
                 `;
-              }).join('')}
+        }).join('')}
             </div>
           </div>
         `;
@@ -1680,7 +1741,7 @@
                             <span>👷 ${t.assignee ? `<b class="text-slate-700">${escapeHtml(t.assignee)}</b>` : '<span class="italic text-slate-400">ยังไม่มอบหมาย</span>'}</span>
                             ${t.location ? `<span class="text-sky-700 font-semibold">📍 ${escapeHtml(t.location)}</span>` : ''}
                             <span class="${prClass}">⚡ ${escapeHtml(t.priority || 'ปกติ')}</span>
-                            ${t.scheduled_at ? `<span class="text-indigo-700 font-semibold">⏰ นัด: ${escapeHtml(String(t.scheduled_at).replace('T',' ').slice(0, 16))}</span>` : ''}
+                            ${t.scheduled_at ? `<span class="text-indigo-700 font-semibold">⏰ นัด: ${escapeHtml(String(t.scheduled_at).replace('T', ' ').slice(0, 16))}</span>` : ''}
                             ${t.due_date ? `<span>📅 กำหนด: ${escapeHtml(String(t.due_date).slice(0, 10))}</span>` : ''}
                             ${Number(t.rework_count) > 0 ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">🔁 งานแก้ครั้งที่ ${t.rework_count}</span>` : ''}
                             ${t.photo_count > 0 ? `<span class="text-blue-700 font-semibold">📷 ${t.photo_count} ภาพ</span>` : ''}
@@ -2621,8 +2682,8 @@
               <td class="px-3 py-2 text-center">
                 <div class="flex items-center justify-center gap-1.5 flex-wrap">
                   ${mtPhotos.length > 0
-                    ? `<button onclick="openReportGallery('main', '${escapeAttr(mt.main_task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${mtPhotos.length})</button><span class="hidden print:inline text-xs">${mtPhotos.length} ภาพ</span>`
-                    : `<span class="text-xs text-slate-400">-</span>`}
+              ? `<button onclick="openReportGallery('main', '${escapeAttr(mt.main_task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${mtPhotos.length})</button><span class="hidden print:inline text-xs">${mtPhotos.length} ภาพ</span>`
+              : `<span class="text-xs text-slate-400">-</span>`}
                   ${mt.drive_folder_url ? `<a href="${escapeAttr(mt.drive_folder_url)}" target="_blank" class="text-xs text-blue-700 underline">📁 Drive</a>` : ''}
                 </div>
               </td>
@@ -2747,8 +2808,8 @@
               <td class="px-3 py-2 text-xs font-semibold text-rose-700">${reasons.join('<br>')}</td>
               <td class="px-3 py-2 text-center">
                 ${photos.length > 0
-                  ? `<button onclick="openReportGallery('task', '${escapeAttr(t.task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${photos.length})</button><span class="hidden print:inline text-xs">${photos.length} ภาพ</span>`
-                  : '<span class="text-xs text-slate-400">-</span>'}
+              ? `<button onclick="openReportGallery('task', '${escapeAttr(t.task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${photos.length})</button><span class="hidden print:inline text-xs">${photos.length} ภาพ</span>`
+              : '<span class="text-xs text-slate-400">-</span>'}
               </td>
             </tr>
           `;
@@ -2802,8 +2863,8 @@
               <td class="px-3 py-2 text-center text-xs">${myLogs.length} ครั้ง</td>
               <td class="px-3 py-2 text-center">
                 ${myPhotoCount > 0
-                  ? `<button onclick="openReportGallery('staff', '${escapeAttr(name)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${myPhotoCount})</button><span class="hidden print:inline text-xs">${myPhotoCount} ภาพ</span>`
-                  : '<span class="text-xs text-slate-400">-</span>'}
+              ? `<button onclick="openReportGallery('staff', '${escapeAttr(name)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${myPhotoCount})</button><span class="hidden print:inline text-xs">${myPhotoCount} ภาพ</span>`
+              : '<span class="text-xs text-slate-400">-</span>'}
               </td>
             </tr>
           `;
