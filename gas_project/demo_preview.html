@@ -1243,6 +1243,7 @@
           }
           saveDB(db); return { success: true };
         },
+        deleteStaffMember(token, staffId) { const db = loadDB(); db.staff = db.staff.filter(s => s.staff_id !== staffId); saveDB(db); return { success: true }; },
         saveSystemSettings(token, p) { const db = loadDB(); Object.assign(db.settings, p); saveDB(db); return { success: true }; },
         testNotificationChannel(token, ch) { return { success: true, message: 'โหมดทดลอง: ระบบพร้อมส่ง ' + ch + ' เมื่อนำขึ้น Google Apps Script จริง' }; },
         reopenTaskForRework(token, p) {
@@ -2603,11 +2604,43 @@
           <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
           <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
           <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
-          <td class="px-3 py-2 text-right">
+          <td class="px-3 py-2 text-right whitespace-nowrap space-x-2">
             <button onclick="editStaffRow('${escapeAttr(s.staff_id)}')" class="text-xs text-blue-700 hover:underline font-semibold">แก้ไข</button>
+            ${STATE.user && String(STATE.user.staff_id) !== String(s.staff_id)
+              ? `<button onclick="confirmDeleteStaff('${escapeAttr(s.staff_id)}')" class="text-xs text-rose-600 hover:underline font-semibold">ลบ</button>`
+              : '<span class="text-[11px] text-slate-400">(คุณ)</span>'}
           </td>
         </tr>
       `).join('');
+    }
+
+    async function confirmDeleteStaff(staffId) {
+      const s = STATE.adminStaffList.find(x => String(x.staff_id) === String(staffId));
+      const name = s ? s.name : staffId;
+      const cf = await Swal.fire({
+        title: `ยืนยันการลบ "${name}"?`,
+        text: 'รายชื่อและสิทธิ์เข้าสู่ระบบของช่างคนนี้จะถูกลบออก (ประวัติงานเก่าที่เคยทำไว้ยังคงอยู่)',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบรายชื่อ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+
+      try {
+        showLoader('กำลังลบรายชื่อ...');
+        await callServer('deleteStaffMember', STATE.token, staffId);
+        if (document.getElementById('sfStaffId').value === String(staffId)) resetStaffForm();
+        const bundle = await callServer('getAdminSettingsBundle', STATE.token);
+        renderAdminStaffTable(bundle.staffList || []);
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: 'ลบรายชื่อเรียบร้อย', timer: 1200, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ลบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     function editStaffRow(staffId) {

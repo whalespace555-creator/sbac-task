@@ -1162,6 +1162,39 @@ function getAdminSettingsBundle(token) {
   };
 }
 
+function deleteStaffMember(token, staffId) {
+  const user = requireAuth_(token, true);
+  if (String(user.staff_id) === String(staffId)) {
+    throw new Error('ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้');
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.STAFF);
+  const data = sheet.getDataRange().getValues();
+
+  // ตรวจสอบว่าต้องเหลือหัวหน้างาน (ADMIN) ที่ใช้งานอยู่อย่างน้อย 1 คน
+  let targetRow = -1;
+  let targetRole = '';
+  let activeAdminCount = 0;
+  for (let i = 1; i < data.length; i++) {
+    const role = String(data[i][2]).toUpperCase();
+    const active = isTrue_(data[i][6]);
+    if (role === 'ADMIN' && active) activeAdminCount++;
+    if (String(data[i][0]) === String(staffId)) {
+      targetRow = i + 1;
+      targetRole = role;
+    }
+  }
+
+  if (targetRow === -1) throw new Error('ไม่พบรายชื่อที่ต้องการลบ');
+  if (targetRole === 'ADMIN' && activeAdminCount <= 1) {
+    throw new Error('ไม่สามารถลบหัวหน้างานคนสุดท้ายในระบบได้');
+  }
+
+  sheet.deleteRow(targetRow);
+  return { success: true };
+}
+
 function saveStaffMember(token, payload) {
   requireAuth_(token, true);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
