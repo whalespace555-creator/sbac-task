@@ -16,6 +16,18 @@ const SHEETS = {
 
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
+const PRESET_LOCATIONS = [
+  'อาคาร 1',
+  'อาคาร 2',
+  'อาคาร 3',
+  'อาคารปิยะ',
+  'ห้อง พมจ',
+  'โรงอาหาร',
+  'สนามบาส',
+  'โรงจอดรถ',
+  'หน้าโรงเรียน/ป้อมยาม',
+  'แนวรั้ว/บ่อน้ำวัด'
+];
 
 // ============================================================================
 // 1. WEB APP ENTRY POINT
@@ -45,7 +57,7 @@ function setupDatabase() {
     'priority', 'status', 'progress', 'due_date', 'remarks',
     'created_at', 'updated_at', 'scheduled_at', 'notify_lead_type',
     'notified_prejob', 'notified_delay', 'notified_completion',
-    'rework_count', 'initial_photo_url'
+    'rework_count', 'initial_photo_url', 'location'
   ], '#0f766e');
 
   ensureSheet_(ss, SHEETS.TASK_LOGS, [
@@ -506,6 +518,7 @@ function getDashboardData(token) {
     user: user,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
+    presetLocations: PRESET_LOCATIONS,
     mainTasks: mainTasks,
     subTasks: enrichedSubTasks,
     staffList: staffList
@@ -721,7 +734,8 @@ function createSubTask(token, payload) {
       false,
       false,
       0,
-      initPhotoUrl
+      initPhotoUrl,
+      String(payload.location || '').trim()
     ];
 
     if (!row[3]) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
@@ -732,6 +746,8 @@ function createSubTask(token, payload) {
       event: isEmergency ? '🚨 [เคสด่วนพิเศษ] มอบหมายงานใหม่' : 'มอบหมายงานใหม่ (New Job Ticket)',
       mainTaskTitle: mainTask.seq_no + '. ' + mainTask.title,
       taskDesc: row[3],
+      location: row[19],
+      dueDate: row[8],
       assignee: row[4] || 'ยังไม่ระบุผู้รับผิดชอบ',
       status: row[6],
       priority: row[5],
@@ -778,6 +794,9 @@ function updateSubTask(token, payload) {
       sheet.getRange(i + 1, 12).setValue(now);
       sheet.getRange(i + 1, 13).setValue(newScheduled);
       sheet.getRange(i + 1, 14).setValue(newLeadType);
+      if (payload.location !== undefined) {
+        sheet.getRange(i + 1, 20).setValue(String(payload.location || '').trim());
+      }
 
       // หากเปลี่ยนเวลานัดหมาย ให้รีเซ็ต flag แจ้งเตือนล่วงหน้า
       if (String(oldScheduled) !== String(newScheduled)) {
@@ -1255,8 +1274,10 @@ function sendNotification_(info) {
       msg += '━━━━━━━━━━━━━━━\n';
       msg += '📂 งานหลัก: ' + info.mainTaskTitle + '\n';
       msg += '📝 รายการ: ' + info.taskDesc + '\n';
+      if (info.location) msg += '📍 สถานที่: ' + info.location + '\n';
       msg += '👷 ผู้รับผิดชอบ: ' + info.assignee + '\n';
       msg += '📊 สถานะ: ' + info.status + '\n';
+      if (info.dueDate) msg += '📅 กำหนดเสร็จ: ' + info.dueDate + '\n';
       if (info.scheduledAt) msg += '⏰ เวลานัดหมาย: ' + info.scheduledAt + '\n';
       if (info.note) msg += '💬 บันทึก: ' + info.note + '\n';
       if (info.photoCount) msg += '📷 แนบภาพใหม่: ' + info.photoCount + ' รูป\n';

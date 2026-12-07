@@ -7,6 +7,7 @@
   <title>ระบบบันทึกและติดตามงานอาคารสถานที่</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body {
@@ -252,23 +253,63 @@
         </a>
       </section>
 
-      <!-- SEARCH & FILTER BAR -->
-      <section
-        class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <input id="filterSearch" oninput="renderTaskGroups()" type="text"
-          placeholder="🔍 ค้นหางาน / รายละเอียด / หมายเหตุ..."
-          class="lg:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-        <select id="filterMainTask" onchange="renderTaskGroups()"
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
-          <option value="">ทุกงานหลัก</option>
-        </select>
-        <select id="filterAssignee" onchange="renderTaskGroups()"
-          class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
-          <option value="">ผู้รับผิดชอบทั้งหมด</option>
-        </select>
-        <div class="flex gap-2">
-          <select id="filterStatus" onchange="renderTaskGroups()"
-            class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+      <!-- ANALYTICS ROW: DONUT CHART + MONTHLY TREND + OVERDUE URGENT CARD -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- 1. สถานะงาน (Donut Chart) -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col">
+          <h3 class="font-bold text-slate-800 text-sm mb-3">📊 สถานะงานทั้งหมด</h3>
+          <div class="flex items-center gap-4 flex-1">
+            <div class="relative w-36 h-36 shrink-0">
+              <canvas id="chartStatusDonut"></canvas>
+              <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span class="text-[10px] text-slate-400 font-medium">Total Jobs</span>
+                <span id="donutCenterTotal" class="text-2xl font-bold text-slate-800 leading-tight">0</span>
+              </div>
+            </div>
+            <div id="donutLegendList" class="flex-1 space-y-1 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- 2. Monthly Maintenance Trend (Line Chart) -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col">
+          <h3 class="font-bold text-slate-800 text-sm mb-2">📈 Monthly Maintenance Trend</h3>
+          <div class="relative flex-1 min-h-[165px]">
+            <canvas id="chartMonthlyTrend"></canvas>
+          </div>
+        </div>
+
+        <!-- 3. 🔥 ต้องรีบจัดการ (Overdue Card) -->
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col">
+          <div class="flex items-center justify-between mb-2.5">
+            <h3 class="font-bold text-slate-800 text-sm">🔥 ต้องรีบจัดการ</h3>
+            <span id="urgentOverdueBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">เกินกำหนด 0 งาน</span>
+          </div>
+          <div id="urgentOverdueList" class="space-y-2 overflow-y-auto max-h-[175px] pr-1 flex-1">
+            <div class="text-xs text-slate-400 text-center py-8">🎉 ไม่มีงานเกินกำหนด</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SEARCH, DATE RANGE, LOCATION & VIEW SWITCHER BAR -->
+      <section class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+          <input id="filterSearch" oninput="renderDashboardViews()" type="text"
+            placeholder="🔍 ค้นหางาน / รายละเอียด / สถานที่..."
+            class="lg:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <select id="filterMainTask" onchange="renderDashboardViews()"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+            <option value="">ทุกงานหลัก</option>
+          </select>
+          <select id="filterLocation" onchange="renderDashboardViews()"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+            <option value="">📍 ทุกสถานที่</option>
+          </select>
+          <select id="filterAssignee" onchange="renderDashboardViews()"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
+            <option value="">👷 ผู้รับผิดชอบทั้งหมด</option>
+          </select>
+          <select id="filterStatus" onchange="renderDashboardViews()"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
             <option value="">ทุกสถานะ</option>
             <option value="รอดำเนินการ">รอดำเนินการ</option>
             <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
@@ -279,16 +320,51 @@
             <option value="ติดปัญหา">ติดปัญหา</option>
             <option value="ยกเลิก">ยกเลิก</option>
           </select>
-          <button id="btnMyTasks" onclick="toggleMyTasks()" title="กรองเฉพาะงานของฉัน"
-            class="px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition whitespace-nowrap">
-            👤 งานฉัน
-          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+          <!-- ช่วงเวลา -->
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-600">📅 ช่วงเวลา:</span>
+            <select id="filterDatePreset" onchange="onDashDatePresetChange()"
+              class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white outline-none">
+              <option value="all">ทั้งหมด</option>
+              <option value="latest">ล่าสุด (วันนี้)</option>
+              <option value="3d">3 วันที่แล้ว</option>
+              <option value="1m">1 เดือนที่แล้ว</option>
+              <option value="5m">5 เดือนที่แล้ว</option>
+              <option value="1y">1 ปีที่แล้ว</option>
+              <option value="custom">แบบกำหนดเอง</option>
+            </select>
+            <div id="filterCustomDateWrap" class="hidden flex items-center gap-1.5">
+              <input id="filterStartDate" type="date" onchange="renderDashboardViews()" class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+              <span class="text-xs text-slate-400">ถึง</span>
+              <input id="filterEndDate" type="date" onchange="renderDashboardViews()" class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
+            </div>
+            <button id="btnMyTasks" onclick="toggleMyTasks()" title="กรองเฉพาะงานของฉัน"
+              class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition">
+              👤 งานฉัน
+            </button>
+          </div>
+
+          <!-- สลับมุมมอง รายการ / KANBAN -->
+          <div class="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+            <button id="btnViewList" onclick="switchBoardView('list')"
+              class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition">📋 รายการ</button>
+            <button id="btnViewKanban" onclick="switchBoardView('kanban')"
+              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">🗂️ บอร์ด KANBAN</button>
+          </div>
         </div>
       </section>
 
       <!-- GROUPED TASK LIST -->
       <section id="taskGroupsContainer" class="space-y-4">
         <!-- Rendered dynamically -->
+      </section>
+
+      <!-- KANBAN BOARD VIEW -->
+      <section id="kanbanBoardContainer" class="hidden overflow-x-auto pb-4">
+        <div id="kanbanColumnsWrap" class="flex gap-3.5 min-w-max items-start"></div>
       </section>
     </main>
 
@@ -619,6 +695,13 @@
             <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดเสร็จ (ไม่บังคับ)</label>
             <input id="stDueDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
           </div>
+        </div>
+        <!-- เลือกสถานที่ 10 แห่ง + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน (ติ๊กเลือก Tag หรือเลือก "อื่นๆ" เพื่อระบุเอง)</label>
+          <div id="stLocationTagsWrap" class="flex flex-wrap gap-1.5"></div>
+          <input id="stCustomLocation" type="text" placeholder="ระบุสถานที่เพิ่มเติม (จะบันทึกเฉพาะงานนี้ ไม่เพิ่มเป็น Tag ถาวร)..."
+            class="hidden w-full rounded-lg border border-sky-300 px-3 py-1.5 text-sm bg-white outline-none focus:ring-2 focus:ring-sky-500">
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200">
           <div>
@@ -1240,6 +1323,10 @@
         STATE.mainTasks = data.mainTasks || [];
         STATE.subTasks = data.subTasks || [];
         STATE.staffList = data.staffList || [];
+        STATE.presetLocations = data.presetLocations || [
+          'อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ',
+          'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'
+        ];
 
         document.getElementById('navOrgName').textContent = data.orgName;
         if (data.rootFolderUrl) {
@@ -1250,7 +1337,7 @@
 
         populateFilterDropdowns();
         renderKPIs();
-        renderTaskGroups();
+        renderDashboardViews();
       } catch (err) {
         Swal.fire('โหลดข้อมูลไม่สำเร็จ', err.message, 'error');
       } finally {
@@ -1267,10 +1354,20 @@
 
       const fStaff = document.getElementById('filterAssignee');
       const curStaff = fStaff.value;
-      fStaff.innerHTML = '<option value="">ผู้รับผิดชอบทั้งหมด</option>' +
+      fStaff.innerHTML = '<option value="">👷 ผู้รับผิดชอบทั้งหมด</option>' +
         '<option value="__UNASSIGNED__">-- ยังไม่มอบหมาย --</option>' +
         STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
       fStaff.value = curStaff;
+
+      const fLoc = document.getElementById('filterLocation');
+      const curLoc = fLoc.value;
+      const allLocs = Array.from(new Set([
+        ...(STATE.presetLocations || []),
+        ...STATE.subTasks.map(t => String(t.location || '').trim()).filter(Boolean)
+      ]));
+      fLoc.innerHTML = '<option value="">📍 ทุกสถานที่</option>' +
+        allLocs.map(l => `<option value="${escapeAttr(l)}">📍 ${escapeHtml(l)}</option>`).join('');
+      fLoc.value = curLoc;
     }
 
     function renderKPIs() {
@@ -1299,7 +1396,7 @@
 
     function quickFilterStatus(status) {
       document.getElementById('filterStatus').value = status;
-      renderTaskGroups();
+      renderDashboardViews();
     }
 
     function toggleMyTasks() {
@@ -1312,40 +1409,271 @@
         btn.classList.remove('bg-blue-700', 'text-white', 'border-blue-700');
         btn.classList.add('bg-slate-50');
       }
-      renderTaskGroups();
+      renderDashboardViews();
+    }
+
+    function onDashDatePresetChange() {
+      const preset = document.getElementById('filterDatePreset').value;
+      document.getElementById('filterCustomDateWrap').classList.toggle('hidden', preset !== 'custom');
+      renderDashboardViews();
+    }
+
+    function switchBoardView(mode) {
+      STATE.viewMode = mode;
+      const isKanban = mode === 'kanban';
+      document.getElementById('taskGroupsContainer').classList.toggle('hidden', isKanban);
+      document.getElementById('kanbanBoardContainer').classList.toggle('hidden', !isKanban);
+      document.getElementById('btnViewList').className = !isKanban
+        ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition'
+        : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('btnViewKanban').className = isKanban
+        ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition'
+        : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      renderDashboardViews();
+    }
+
+    function renderDashboardViews() {
+      const filteredSubs = getFilteredSubTasks();
+      renderDashboardAnalytics(filteredSubs);
+      if (STATE.viewMode === 'kanban') {
+        renderKanbanBoard(filteredSubs);
+      } else {
+        renderTaskGroups(filteredSubs);
+      }
+    }
+
+    function getDashDateBounds() {
+      const preset = document.getElementById('filterDatePreset').value;
+      if (preset === 'all') return { start: '', end: '' };
+      const now = new Date();
+      const end = toIsoDateLocal(now);
+      if (preset === 'latest') return { start: end, end };
+      if (preset === '3d') { const d = new Date(now); d.setDate(d.getDate() - 3); return { start: toIsoDateLocal(d), end }; }
+      if (preset === '1m') { const d = new Date(now); d.setMonth(d.getMonth() - 1); return { start: toIsoDateLocal(d), end }; }
+      if (preset === '5m') { const d = new Date(now); d.setMonth(d.getMonth() - 5); return { start: toIsoDateLocal(d), end }; }
+      if (preset === '1y') { const d = new Date(now); d.setFullYear(d.getFullYear() - 1); return { start: toIsoDateLocal(d), end }; }
+      if (preset === 'custom') {
+        return {
+          start: document.getElementById('filterStartDate').value,
+          end: document.getElementById('filterEndDate').value
+        };
+      }
+      return { start: '', end: '' };
     }
 
     function getFilteredSubTasks() {
       const q = document.getElementById('filterSearch').value.trim().toLowerCase();
       const mtId = document.getElementById('filterMainTask').value;
+      const loc = document.getElementById('filterLocation').value;
       const assignee = document.getElementById('filterAssignee').value;
       const status = document.getElementById('filterStatus').value;
+      const { start, end } = getDashDateBounds();
 
       return STATE.subTasks.filter(t => {
         if (mtId && t.main_task_id !== mtId) return false;
+        if (loc && String(t.location || '').trim() !== loc) return false;
         if (status && t.status !== status) return false;
         if (STATE.onlyMyTasks && t.assignee !== STATE.user.name) return false;
         if (assignee === '__UNASSIGNED__' && t.assignee) return false;
         if (assignee && assignee !== '__UNASSIGNED__' && t.assignee !== assignee) return false;
+        if (start || end) {
+          const refDate = String(t.updated_at || t.created_at || '').slice(0, 10);
+          if (!refDate) return false;
+          if (start && refDate < start) return false;
+          if (end && refDate > end) return false;
+        }
         if (q) {
           const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
-          const hay = `${t.description} ${t.assignee} ${t.remarks} ${mt ? mt.title : ''}`.toLowerCase();
+          const hay = `${t.description} ${t.assignee} ${t.remarks} ${t.location || ''} ${mt ? mt.title : ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
     }
 
-    function renderTaskGroups() {
+    // -----------------------------------------------------------------------
+    // DASHBOARD ANALYTICS: DONUT CHART, MONTHLY TREND & URGENT OVERDUE CARD
+    // -----------------------------------------------------------------------
+    let STATUS_DONUT_CHART = null;
+    let MONTHLY_TREND_CHART = null;
+
+    function renderDashboardAnalytics(subs) {
+      // 1) Donut Chart: สถานะงาน
+      const statusOrder = [
+        { key: 'รอดำเนินการ', color: '#f59e0b' },
+        { key: 'กำลังดำเนินการ', color: '#3b82f6' },
+        { key: 'รออะไหล่', color: '#f97316' },
+        { key: 'รอตัดสินใจ', color: '#8b5cf6' },
+        { key: 'รอตรวจรับ', color: '#14b8a6' },
+        { key: 'เสร็จสิ้น', color: '#16a34a' },
+        { key: 'ติดปัญหา', color: '#ef4444' },
+        { key: 'ยกเลิก', color: '#94a3b8' }
+      ];
+      const counts = statusOrder.map(s => subs.filter(t => t.status === s.key).length);
+      document.getElementById('donutCenterTotal').textContent = subs.length;
+      document.getElementById('donutLegendList').innerHTML = statusOrder.map((s, i) => `
+        <div onclick="quickFilterStatus('${s.key}')" class="cursor-pointer flex items-center justify-between hover:bg-slate-50 px-1.5 py-0.5 rounded">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.color}"></span>
+            <span class="text-slate-600">${s.key}</span>
+          </div>
+          <span class="font-bold text-slate-800">${counts[i]}</span>
+        </div>
+      `).join('');
+
+      if (window.Chart) {
+        const ctx1 = document.getElementById('chartStatusDonut').getContext('2d');
+        if (STATUS_DONUT_CHART) STATUS_DONUT_CHART.destroy();
+        STATUS_DONUT_CHART = new Chart(ctx1, {
+          type: 'doughnut',
+          data: {
+            labels: statusOrder.map(s => s.key),
+            datasets: [{ data: counts, backgroundColor: statusOrder.map(s => s.color), borderWidth: 2, borderColor: '#ffffff' }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '68%',
+            plugins: { legend: { display: false } }
+          }
+        });
+
+        // 2) Monthly Maintenance Trend (ย้อนหลัง 8 เดือนถึงเดือนปัจจุบัน)
+        const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+        const months = [];
+        const now = new Date();
+        for (let k = 7; k >= 0; k--) {
+          const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+          const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+          const thYr = String((d.getFullYear() + 543) % 100);
+          months.push({ ym, label: thaiMonths[d.getMonth()] + ' ' + thYr });
+        }
+        const createdSeries = months.map(m => subs.filter(t => String(t.created_at || '').startsWith(m.ym)).length);
+        const doneSeries = months.map(m => subs.filter(t => t.status === 'เสร็จสิ้น' && String(t.updated_at || t.created_at || '').startsWith(m.ym)).length);
+
+        const ctx2 = document.getElementById('chartMonthlyTrend').getContext('2d');
+        if (MONTHLY_TREND_CHART) MONTHLY_TREND_CHART.destroy();
+        MONTHLY_TREND_CHART = new Chart(ctx2, {
+          type: 'line',
+          data: {
+            labels: months.map(m => m.label),
+            datasets: [
+              { label: 'งานแจ้งซ่อม/เปิดใหม่', data: createdSeries, borderColor: '#6366f1', backgroundColor: 'rgba(99,102,241,0.1)', tension: 0.35, pointRadius: 3, fill: true },
+              { label: 'เสร็จสิ้น', data: doneSeries, borderColor: '#16a34a', backgroundColor: 'rgba(22,163,74,0.08)', tension: 0.35, pointRadius: 3, fill: true }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } } }, x: { ticks: { font: { size: 10 } } } },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }
+          }
+        });
+      }
+
+      // 3) 🔥 ต้องรีบจัดการ (Overdue Card)
+      const todayDate = new Date();
+      todayDate.setHours(0, 0, 0, 0);
+      const overdueTasks = subs
+        .filter(t => t.due_date && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
+        .map(t => {
+          const d = new Date(String(t.due_date).slice(0, 10) + 'T00:00:00');
+          const lateDays = Math.floor((todayDate.getTime() - d.getTime()) / 86400000);
+          return { ...t, lateDays };
+        })
+        .filter(t => t.lateDays > 0)
+        .sort((a, b) => b.lateDays - a.lateDays);
+
+      document.getElementById('urgentOverdueBadge').textContent = `เกินกำหนด ${overdueTasks.length} งาน`;
+      const urgentEl = document.getElementById('urgentOverdueList');
+      if (overdueTasks.length === 0) {
+        urgentEl.innerHTML = '<div class="text-xs text-emerald-600 text-center py-8 bg-emerald-50/50 rounded-xl border border-emerald-100">🎉 ไม่มีงานเกินกำหนด</div>';
+      } else {
+        urgentEl.innerHTML = overdueTasks.map(t => `
+          <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
+            class="cursor-pointer p-2.5 rounded-xl bg-rose-50/70 hover:bg-rose-100/70 border border-rose-200 transition flex items-start gap-2.5">
+            <span class="w-7 h-7 rounded-lg bg-rose-100 text-rose-600 flex items-center justify-center text-sm shrink-0">⚠️</span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(t.description)}</div>
+              <div class="text-[11px] text-rose-700 font-semibold mt-0.5">
+                เลยมา ${t.lateDays} วัน • ${escapeHtml(t.assignee || 'ยังไม่มอบหมาย')}${t.location ? ' • 📍 ' + escapeHtml(t.location) : ''}
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // KANBAN BOARD VIEW (คลิกที่การ์ดเพื่อเปลี่ยนสถานะ / อัปเดตงานได้ทันที)
+    // -----------------------------------------------------------------------
+    function renderKanbanBoard(filteredSubs) {
+      const cols = [
+        { key: 'รอดำเนินการ', dot: '#f59e0b', bg: 'bg-amber-50/60' },
+        { key: 'กำลังดำเนินการ', dot: '#3b82f6', bg: 'bg-blue-50/60' },
+        { key: 'รออะไหล่', dot: '#f97316', bg: 'bg-orange-50/60' },
+        { key: 'รอตัดสินใจ', dot: '#8b5cf6', bg: 'bg-purple-50/60' },
+        { key: 'รอตรวจรับ', dot: '#14b8a6', bg: 'bg-teal-50/60' },
+        { key: 'เสร็จสิ้น', dot: '#16a34a', bg: 'bg-emerald-50/60' },
+        { key: 'ติดปัญหา', dot: '#ef4444', bg: 'bg-rose-50/60' },
+        { key: 'ยกเลิก', dot: '#94a3b8', bg: 'bg-slate-100/80' }
+      ];
+      const todayIso = toIsoDateLocal(new Date());
+
+      document.getElementById('kanbanColumnsWrap').innerHTML = cols.map(col => {
+        const items = filteredSubs.filter(t => t.status === col.key);
+        return `
+          <div class="w-72 shrink-0 rounded-2xl ${col.bg} border border-slate-200 p-3 flex flex-col gap-2.5">
+            <div class="flex items-center justify-between px-1">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${col.dot}"></span>
+                <span class="font-bold text-sm text-slate-800">${col.key}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-white text-slate-600 text-xs font-bold shadow-sm">${items.length}</span>
+            </div>
+
+            <div class="space-y-2.5 max-h-[65vh] overflow-y-auto pr-0.5">
+              ${items.length === 0 ? '<div class="text-xs text-slate-400 text-center py-6 border border-dashed border-slate-300/70 rounded-xl">ไม่มีรายการ</div>' : items.map(t => {
+                const isOverdue = t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก';
+                const prBadge = t.priority === 'ด่วนมาก'
+                  ? '<span class="text-[11px] font-bold text-rose-600">●●● ด่วนมาก</span>'
+                  : (t.priority === 'ด่วน' ? '<span class="text-[11px] font-bold text-amber-600">●● ด่วน</span>' : '<span class="text-[11px] text-slate-400">● ปกติ</span>');
+                return `
+                  <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
+                    class="cursor-pointer bg-white rounded-xl p-3 shadow-sm border border-slate-200/80 hover:border-blue-500 hover:shadow-md transition space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-mono text-slate-400">${escapeHtml(t.task_id)}</span>
+                      ${prBadge}
+                    </div>
+                    <div class="text-sm font-bold text-slate-800 leading-snug line-clamp-2">${escapeHtml(t.description)}</div>
+                    ${t.location ? `<div class="text-xs text-sky-700 font-medium">📍 ${escapeHtml(t.location)}</div>` : ''}
+                    <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 text-xs">
+                      <span class="text-slate-600 truncate">👷 ${escapeHtml(t.assignee || 'ยังไม่มอบหมาย')}</span>
+                      ${isOverdue
+                        ? '<span class="shrink-0 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">⚠️ เกินกำหนด</span>'
+                        : '<span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">✓ ทันเวลา</span>'}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderTaskGroups(preFilteredSubs) {
       const container = document.getElementById('taskGroupsContainer');
       const isAdmin = STATE.user.role === 'ADMIN';
-      const filteredSubs = getFilteredSubTasks();
+      const filteredSubs = preFilteredSubs || getFilteredSubTasks();
       const mtFilter = document.getElementById('filterMainTask').value;
       const hasAnyFilter = Boolean(
         document.getElementById('filterSearch').value.trim() ||
         mtFilter ||
+        document.getElementById('filterLocation').value ||
         document.getElementById('filterAssignee').value ||
         document.getElementById('filterStatus').value ||
+        document.getElementById('filterDatePreset').value !== 'all' ||
         STATE.onlyMyTasks
       );
 
@@ -1395,6 +1723,7 @@
                           <p class="text-sm text-slate-800 font-medium leading-snug">${escapeHtml(t.description)}</p>
                           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-slate-500">
                             <span>👷 ${t.assignee ? `<b class="text-slate-700">${escapeHtml(t.assignee)}</b>` : '<span class="italic text-slate-400">ยังไม่มอบหมาย</span>'}</span>
+                            ${t.location ? `<span class="text-sky-700 font-semibold">📍 ${escapeHtml(t.location)}</span>` : ''}
                             <span class="${prClass}">⚡ ${escapeHtml(t.priority || 'ปกติ')}</span>
                             ${t.scheduled_at ? `<span class="text-indigo-700 font-semibold">⏰ นัด: ${escapeHtml(String(t.scheduled_at).replace('T',' ').slice(0, 16))}</span>` : ''}
                             ${t.due_date ? `<span>📅 กำหนด: ${escapeHtml(String(t.due_date).slice(0, 10))}</span>` : ''}
@@ -1717,6 +2046,7 @@
         document.getElementById('stNotifyLeadType').value = t.notify_lead_type || 'NONE';
         document.getElementById('stRemarks').value = t.remarks || '';
         document.getElementById('stInitPhotoWrap').classList.add('hidden');
+        renderLocationTagPicker(t.location || '');
       } else {
         const siblings = STATE.subTasks.filter(x => x.main_task_id === mainTaskId);
         const maxSub = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0);
@@ -1734,8 +2064,52 @@
         document.getElementById('stNotifyLeadType').value = 'NONE';
         document.getElementById('stRemarks').value = '';
         document.getElementById('stInitPhotoWrap').classList.remove('hidden');
+        renderLocationTagPicker('');
       }
       openModal('subTaskModal');
+    }
+
+    function renderLocationTagPicker(currentLoc) {
+      const presets = STATE.presetLocations || [];
+      const isOther = Boolean(currentLoc && !presets.includes(currentLoc));
+      STATE.selectedLocTag = isOther ? '__OTHER__' : (currentLoc || '');
+
+      const wrap = document.getElementById('stLocationTagsWrap');
+      const allBtns = [...presets.map(l => ({ val: l, label: '📍 ' + l })), { val: '__OTHER__', label: '✏️ อื่นๆ (ระบุเอง)' }];
+      wrap.innerHTML = allBtns.map(b => {
+        const active = STATE.selectedLocTag === b.val;
+        return `<button type="button" onclick="selectLocationTag('${escapeAttr(b.val)}')"
+          class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${active ? 'bg-sky-700 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'}">${escapeHtml(b.label)}</button>`;
+      }).join('');
+
+      const customInput = document.getElementById('stCustomLocation');
+      customInput.classList.toggle('hidden', !isOther);
+      customInput.value = isOther ? currentLoc : '';
+    }
+
+    function selectLocationTag(val) {
+      const nextVal = (STATE.selectedLocTag === val) ? '' : val;
+      STATE.selectedLocTag = nextVal;
+      const customInput = document.getElementById('stCustomLocation');
+      const isOther = nextVal === '__OTHER__';
+      customInput.classList.toggle('hidden', !isOther);
+      if (isOther) customInput.focus();
+      else customInput.value = '';
+
+      const presets = STATE.presetLocations || [];
+      const allBtns = [...presets.map(l => ({ val: l, label: '📍 ' + l })), { val: '__OTHER__', label: '✏️ อื่นๆ (ระบุเอง)' }];
+      document.getElementById('stLocationTagsWrap').innerHTML = allBtns.map(b => {
+        const active = STATE.selectedLocTag === b.val;
+        return `<button type="button" onclick="selectLocationTag('${escapeAttr(b.val)}')"
+          class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${active ? 'bg-sky-700 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'}">${escapeHtml(b.label)}</button>`;
+      }).join('');
+    }
+
+    function getSelectedLocationValue() {
+      if (STATE.selectedLocTag === '__OTHER__') {
+        return document.getElementById('stCustomLocation').value.trim();
+      }
+      return STATE.selectedLocTag || '';
     }
 
     async function handleInitPhotoSelect(event) {
@@ -1765,6 +2139,7 @@
         priority: document.getElementById('stPriority').value,
         status: document.getElementById('stStatus').value,
         due_date: document.getElementById('stDueDate').value,
+        location: getSelectedLocationValue(),
         scheduled_at: schedVal ? schedVal.replace('T', ' ') : '',
         notify_lead_type: document.getElementById('stNotifyLeadType').value,
         remarks: document.getElementById('stRemarks').value.trim(),
