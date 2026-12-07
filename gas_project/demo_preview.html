@@ -347,12 +347,14 @@
             </button>
           </div>
 
-          <!-- สลับมุมมอง รายการ / KANBAN -->
+          <!-- สลับมุมมอง รายการ / KANBAN / ปฏิทิน -->
           <div class="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
             <button id="btnViewList" onclick="switchBoardView('list')"
               class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition">📋 รายการ</button>
             <button id="btnViewKanban" onclick="switchBoardView('kanban')"
               class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">🗂️ บอร์ด KANBAN</button>
+            <button id="btnViewCalendar" onclick="switchBoardView('calendar')"
+              class="px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition">📅 ปฏิทินงาน</button>
           </div>
         </div>
       </section>
@@ -365,6 +367,64 @@
       <!-- KANBAN BOARD VIEW -->
       <section id="kanbanBoardContainer" class="hidden overflow-x-auto pb-4">
         <div id="kanbanColumnsWrap" class="flex gap-3.5 min-w-max items-start"></div>
+      </section>
+
+      <!-- MAINTENANCE CALENDAR VIEW (รายเดือน & รายสัปดาห์ ตามวันกำหนดเสร็จ) -->
+      <section id="calendarBoardContainer" class="hidden bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">📅 ปฏิทินกำหนดซ่อม</h2>
+            <p class="text-xs text-slate-500">แสดงงานตามวันกำหนดเสร็จ • สีตามสถานะ • แดง = เกินกำหนด (กดที่งานเพื่อเปิดรายละเอียดได้ทันที)</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+              <button id="calModeMonth" onclick="setCalendarMode('month')"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition">เดือน</button>
+              <button id="calModeWeek" onclick="setCalendarMode('week')"
+                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">สัปดาห์</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Calendar Navigation Bar -->
+        <div class="flex items-center justify-between gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200/80">
+          <button onclick="navigateCalendar(-1)" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&lsaquo;</button>
+          <div id="calPeriodTitle" class="text-base sm:text-lg font-bold text-slate-800 text-center">-</div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="navigateCalendar(0)" class="px-3 h-8 rounded-lg bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-semibold shadow-sm">วันนี้</button>
+            <button onclick="navigateCalendar(1)" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold flex items-center justify-center shadow-sm">&rsaquo;</button>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 px-1">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> เสร็จสิ้น</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span> กำลังดำเนินการ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span> รอดำเนินการ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-teal-500"></span> รอตรวจรับ</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-orange-500"></span> รออะไหล่</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500"></span> รอตัดสินใจ</span>
+          <span class="inline-flex items-center gap-1 font-semibold text-rose-600"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> เกินกำหนด / ติดปัญหา</span>
+        </div>
+
+        <!-- 7-Day Grid -->
+        <div class="overflow-x-auto">
+          <div class="min-w-[700px]">
+            <div class="grid grid-cols-7 gap-2 text-center text-xs font-bold text-slate-500 pb-2">
+              <div class="text-rose-500">อา.</div>
+              <div>จ.</div>
+              <div>อ.</div>
+              <div>พ.</div>
+              <div>พฤ.</div>
+              <div>ศ.</div>
+              <div class="text-indigo-500">ส.</div>
+            </div>
+            <div id="calendarGridWrap" class="grid grid-cols-7 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- Footer note for tasks without due date -->
+        <div id="calNoDateInfo" class="text-xs text-slate-400 pt-1"></div>
       </section>
     </main>
 
@@ -1420,15 +1480,15 @@
 
     function switchBoardView(mode) {
       STATE.viewMode = mode;
-      const isKanban = mode === 'kanban';
-      document.getElementById('taskGroupsContainer').classList.toggle('hidden', isKanban);
-      document.getElementById('kanbanBoardContainer').classList.toggle('hidden', !isKanban);
-      document.getElementById('btnViewList').className = !isKanban
-        ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition'
-        : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
-      document.getElementById('btnViewKanban').className = isKanban
-        ? 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition'
-        : 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('taskGroupsContainer').classList.toggle('hidden', mode !== 'list');
+      document.getElementById('kanbanBoardContainer').classList.toggle('hidden', mode !== 'kanban');
+      document.getElementById('calendarBoardContainer').classList.toggle('hidden', mode !== 'calendar');
+
+      const activeCls = 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-800 text-white shadow-sm transition';
+      const idleCls = 'px-3 py-1 rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('btnViewList').className = mode === 'list' ? activeCls : idleCls;
+      document.getElementById('btnViewKanban').className = mode === 'kanban' ? activeCls : idleCls;
+      document.getElementById('btnViewCalendar').className = mode === 'calendar' ? activeCls : idleCls;
       renderDashboardViews();
     }
 
@@ -1437,9 +1497,143 @@
       renderDashboardAnalytics(filteredSubs);
       if (STATE.viewMode === 'kanban') {
         renderKanbanBoard(filteredSubs);
+      } else if (STATE.viewMode === 'calendar') {
+        renderCalendarBoard(filteredSubs);
       } else {
         renderTaskGroups(filteredSubs);
       }
+    }
+
+    // -----------------------------------------------------------------------
+    // MAINTENANCE CALENDAR VIEW (รายเดือน & รายสัปดาห์ ตามวันกำหนดเสร็จ)
+    // -----------------------------------------------------------------------
+    const CALENDAR = {
+      mode: 'month', // 'month' | 'week'
+      cursor: new Date()
+    };
+
+    function setCalendarMode(mode) {
+      CALENDAR.mode = mode;
+      const activeCls = 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition';
+      const idleCls = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('calModeMonth').className = mode === 'month' ? activeCls : idleCls;
+      document.getElementById('calModeWeek').className = mode === 'week' ? activeCls : idleCls;
+      renderCalendarBoard(getFilteredSubTasks());
+    }
+
+    function navigateCalendar(step) {
+      if (step === 0) {
+        CALENDAR.cursor = new Date();
+      } else if (CALENDAR.mode === 'month') {
+        CALENDAR.cursor = new Date(CALENDAR.cursor.getFullYear(), CALENDAR.cursor.getMonth() + step, 1);
+      } else {
+        const d = new Date(CALENDAR.cursor);
+        d.setDate(d.getDate() + (step * 7));
+        CALENDAR.cursor = d;
+      }
+      renderCalendarBoard(getFilteredSubTasks());
+    }
+
+    function getCalendarPillStyle(task, todayIso) {
+      const dueIso = String(task.due_date || '').slice(0, 10);
+      const isOverdue = dueIso && dueIso < todayIso && task.status !== 'เสร็จสิ้น' && task.status !== 'ยกเลิก';
+      if (isOverdue || task.status === 'ติดปัญหา') return 'bg-rose-100/90 hover:bg-rose-200/80 text-rose-800 border-l-rose-500';
+      if (task.status === 'เสร็จสิ้น') return 'bg-emerald-100/90 hover:bg-emerald-200/80 text-emerald-800 border-l-emerald-500';
+      if (task.status === 'กำลังดำเนินการ') return 'bg-blue-100/90 hover:bg-blue-200/80 text-blue-800 border-l-blue-500';
+      if (task.status === 'รอตรวจรับ') return 'bg-teal-100/90 hover:bg-teal-200/80 text-teal-800 border-l-teal-500';
+      if (task.status === 'รออะไหล่') return 'bg-orange-100/90 hover:bg-orange-200/80 text-orange-800 border-l-orange-500';
+      if (task.status === 'รอตัดสินใจ') return 'bg-purple-100/90 hover:bg-purple-200/80 text-purple-800 border-l-purple-500';
+      if (task.status === 'ยกเลิก') return 'bg-slate-200/80 text-slate-500 border-l-slate-400 line-through';
+      return 'bg-amber-100/90 hover:bg-amber-200/80 text-amber-900 border-l-amber-400'; // รอดำเนินการ
+    }
+
+    function renderCalendarBoard(filteredSubs) {
+      const thaiMonthsFull = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+      const todayIso = toIsoDateLocal(new Date());
+
+      // จัดกลุ่มงานตามวันกำหนดเสร็จ (due_date) หรือหากไม่มี due_date ให้ใช้วันนัดหมาย (scheduled_at)
+      const byDate = {};
+      let noDateCount = 0;
+      filteredSubs.forEach(t => {
+        const dStr = t.due_date ? String(t.due_date).slice(0, 10) : (t.scheduled_at ? String(t.scheduled_at).slice(0, 10) : '');
+        if (!dStr) { noDateCount++; return; }
+        if (!byDate[dStr]) byDate[dStr] = [];
+        byDate[dStr].push(t);
+      });
+
+      const cells = [];
+      const cur = CALENDAR.cursor;
+
+      if (CALENDAR.mode === 'month') {
+        const year = cur.getFullYear();
+        const month = cur.getMonth();
+        document.getElementById('calPeriodTitle').textContent = `${thaiMonthsFull[month]} ${year + 543}`;
+
+        const firstDay = new Date(year, month, 1);
+        const startGrid = new Date(year, month, 1 - firstDay.getDay());
+        for (let i = 0; i < 42; i++) {
+          const d = new Date(startGrid);
+          d.setDate(startGrid.getDate() + i);
+          cells.push({ date: d, iso: toIsoDateLocal(d), inMonth: d.getMonth() === month });
+        }
+      } else {
+        const startWeek = new Date(cur);
+        startWeek.setDate(cur.getDate() - cur.getDay());
+        const endWeek = new Date(startWeek);
+        endWeek.setDate(startWeek.getDate() + 6);
+        document.getElementById('calPeriodTitle').textContent =
+          `${startWeek.getDate()} ${thaiMonthsFull[startWeek.getMonth()]} – ${endWeek.getDate()} ${thaiMonthsFull[endWeek.getMonth()]} ${endWeek.getFullYear() + 543}`;
+
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(startWeek);
+          d.setDate(startWeek.getDate() + i);
+          cells.push({ date: d, iso: toIsoDateLocal(d), inMonth: true });
+        }
+      }
+
+      const isWeek = CALENDAR.mode === 'week';
+      document.getElementById('calendarGridWrap').innerHTML = cells.map(c => {
+        const isToday = c.iso === todayIso;
+        const dayTasks = byDate[c.iso] || [];
+        const cellBorder = isToday
+          ? 'ring-2 ring-indigo-500 border-indigo-400 bg-indigo-50/20'
+          : (c.inMonth ? 'border-slate-200 bg-white' : 'border-slate-100 bg-slate-50/60');
+
+        return `
+          <div class="rounded-xl border p-2 flex flex-col gap-1.5 transition ${cellBorder} ${isWeek ? 'min-h-[360px]' : 'min-h-[115px]'}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold ${isToday ? 'bg-indigo-600 text-white px-1.5 py-0.5 rounded-md' : (c.inMonth ? 'text-slate-700' : 'text-slate-300')}">${c.date.getDate()}</span>
+              ${dayTasks.length > 0 ? `<span class="text-[10px] text-slate-400 font-semibold">${dayTasks.length} งาน</span>` : ''}
+            </div>
+            <div class="space-y-1 overflow-y-auto ${isWeek ? 'max-h-[320px]' : 'max-h-[85px]'}">
+              ${dayTasks.map(t => {
+                const pillCls = getCalendarPillStyle(t, todayIso);
+                const isSchedOnly = !t.due_date && t.scheduled_at;
+                if (isWeek) {
+                  return `
+                    <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
+                      class="cursor-pointer rounded-lg border-l-4 px-2 py-1.5 transition shadow-sm ${pillCls}">
+                      <div class="text-xs font-bold leading-snug line-clamp-2">${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}</div>
+                      <div class="text-[10px] opacity-85 mt-1 truncate">👷 ${escapeHtml(t.assignee || 'ยังไม่มอบหมาย')}${t.location ? ' • 📍 ' + escapeHtml(t.location) : ''}</div>
+                      <div class="text-[10px] font-semibold mt-0.5">${escapeHtml(t.status)} (${t.progress}%)</div>
+                    </div>
+                  `;
+                }
+                return `
+                  <div onclick="openProgressModal('${escapeAttr(t.task_id)}')" title="${escapeAttr(t.description + ' (' + t.status + ')')}"
+                    class="cursor-pointer rounded-md border-l-[3px] px-1.5 py-1 text-[11px] font-semibold truncate transition ${pillCls}">
+                    ${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('calNoDateInfo').textContent = noDateCount > 0
+        ? `ℹ️ มีรายการงานที่ยังไม่ได้ระบุวันกำหนดเสร็จอีก ${noDateCount} รายการ (สามารถกดแก้ไขเพื่อเพิ่มวันกำหนดเสร็จเพื่อให้แสดงบนปฏิทินได้)`
+        : '✅ แสดงรายการงานที่มีวันกำหนดเสร็จครบทั้งหมดแล้ว';
     }
 
     function getDashDateBounds() {
