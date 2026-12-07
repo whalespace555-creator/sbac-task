@@ -1222,7 +1222,12 @@ function saveStaffMember(token, payload) {
     }
   }
 
-  const newId = 'STF-' + padZero_(data.length, 3);
+  let maxNum = 0;
+  for (let i = 1; i < data.length; i++) {
+    const m = String(data[i][0] || '').match(/(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  const newId = 'STF-' + padZero_(maxNum + 1, 3);
   const newRow = sheet.getLastRow() + 1;
   sheet.getRange(newRow, 1, 1, 8).setValues([[
     newId, name, role, pin, payload.department || 'งานอาคารสถานที่',
@@ -1357,17 +1362,27 @@ function sendNotification_(info) {
 
       const targetIds = new Set();
       if (settings['LINE_GROUP_ID']) targetIds.add(String(settings['LINE_GROUP_ID']).trim());
+
+      const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
+
+      // ส่งส่วนตัวถึงช่างที่รับผิดชอบงานนั้น
       if (info.notifyAssigneeDirect && info.assignee) {
-        const staffMatch = getSheetObjects_(SHEETS.STAFF).find(s => s.name === info.assignee && s.line_user_id);
-        if (staffMatch && staffMatch.line_user_id) {
-          targetIds.add(String(staffMatch.line_user_id).trim());
-        }
+        const staffMatch = activeStaff.find(s => s.name === info.assignee);
+        if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
       }
+
+      // ส่งส่วนตัวถึงหัวหน้างาน (ADMIN) ทุกคนที่มี LINE User ID (ป้องกันหัวหน้างานบางคนตกหล่นไม่ได้รับแจ้งเตือน)
+      activeStaff.forEach(s => {
+        if (String(s.role).toUpperCase() === 'ADMIN') {
+          targetIds.add(String(s.line_user_id).trim());
+        }
+      });
 
       targetIds.forEach(toId => {
         try {
           sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, messages);
         } catch (pushErr) {
+          Logger.log('LINE Push failed for ' + toId + ': ' + pushErr.message);
           // หากส่งพร้อมรูปไม่ผ่าน ให้ส่งเฉพาะข้อความ
           if (messages.length > 1) {
             try { sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, [messages[0]]); } catch (e2) {}
