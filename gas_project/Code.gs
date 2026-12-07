@@ -1027,18 +1027,23 @@ function addTaskProgress(token, payload) {
     subSheet.getRange(rowIdx, 8).setValue(progress);
     subSheet.getRange(rowIdx, 12).setValue(now);
 
-    // ส่งแจ้งเตือน Email / Telegram
+    // ส่งแจ้งเตือน Email / LINE OA (หากหัวหน้าปิดงานเสร็จสิ้น ให้แจ้งเตือนตรงถึงช่างที่รับผิดชอบด้วย)
+    const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
     sendNotification_({
-      event: 'อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')',
+      event: isClosed ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')'),
       mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
       taskDesc: taskRow[3],
+      location: taskRow[19] || '',
+      dueDate: taskRow[8] || '',
       assignee: taskRow[4] || user.name,
       status: statusAfter + ' (' + progress + '%)',
       priority: taskRow[5],
       note: payload.note || '-',
       photoCount: uploadedFileIds.length,
       updatedBy: user.name,
-      folderUrl: folderInfo.url
+      folderUrl: folderInfo.url,
+      photoFileId: uploadedFileIds.length ? uploadedFileIds[0] : '',
+      notifyAssigneeDirect: isClosed
     });
 
     return {

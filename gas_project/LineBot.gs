@@ -342,15 +342,11 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
     state.step = 'WAIT_SUBTASK_DESC';
     cache.put(stateKey, JSON.stringify(state), 1800);
 
-    sendLineReply_(channelToken, replyToken, [{
-      type: 'text',
-      text: '✅ สร้างงานหลักใหม่แล้ว: ' + state.mainTaskTitle + ' (สร้างโฟลเดอร์ Drive อัตโนมัติแล้ว)\n\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น (หรือกดปุ่มด้านล่างเพื่อใช้ชื่องานหลักเลย):',
-      quickReply: {
-        items: [
-          makeQuickReply_('📋 ใช้ชื่องานหลักเป็นรายละเอียดเลย', 'ใช้ชื่องานหลักเลย')
-        ]
-      }
-    }]);
+    const askFlex = buildAskSubTaskDescFlex_(stateKey, state.mainTaskTitle, true);
+    askFlex.quickReply = {
+      items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')]
+    };
+    sendLineReply_(channelToken, replyToken, [askFlex]);
     return;
   }
 
@@ -429,15 +425,31 @@ function handleLinePostback_(channelToken, ev) {
       step: 'WAIT_SUBTASK_DESC'
     }), 1800);
 
-    sendLineReply_(channelToken, replyToken, [{
-      type: 'text',
-      text: '📂 เลือกงานหลัก: ' + mt.seq_no + '. ' + mt.title + '\n\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น (หรือกดปุ่มด้านล่างเพื่อใช้ชื่องานหลักเลย):',
-      quickReply: {
-        items: [
-          makeQuickReply_('📋 ใช้ชื่องานหลักเป็นรายละเอียดเลย', 'ใช้ชื่องานหลักเลย')
-        ]
-      }
-    }]);
+    const askFlex = buildAskSubTaskDescFlex_(stateKey, mt.seq_no + '. ' + mt.title, false);
+    askFlex.quickReply = {
+      items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')]
+    };
+    sendLineReply_(channelToken, replyToken, [askFlex]);
+    return;
+  }
+
+  // 4.1.5 กดปุ่ม "ใช้ชื่องานหลักเป็นรายละเอียดเลย" -> ข้ามไปเลือกสถานที่ทันที
+  if (action === 'NJ_USE_TITLE') {
+    const stateKey = parts[1];
+    const state = JSON.parse(cache.get(stateKey) || 'null');
+    if (!state) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]);
+      return;
+    }
+    const descText = state.mainTaskPureTitle || state.mainTaskTitle;
+    state.description = descText;
+    state.step = 'WAIT_LOCATION';
+    const draftId = 'LNJL_' + Date.now();
+    cache.put(draftId, JSON.stringify(state), 1800);
+    cache.remove(stateKey);
+
+    const flex = buildLocationPickerFlex_(draftId, state.mainTaskTitle, descText);
+    sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
 
@@ -679,17 +691,21 @@ function handleLinePostback_(channelToken, ev) {
       const approvalCard = buildPartsApprovalFlex_(taskId, draft.userId || chatId, folderInfo, taskRow[3], draft.senderName, draft.note, driveFileId);
       sendLinePush_(channelToken, adminGroupId, [approvalCard]);
     } else {
+      const isClosedBySupervisor = (draft.tag === 'ปิดงาน' || newStatus === 'เสร็จสิ้น');
       sendNotification_({
-        event: 'อัปเดตผ่าน LINE OA (#' + draft.tag + ')',
+        event: isClosedBySupervisor ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')'),
         mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
         taskDesc: taskRow[3],
+        location: taskRow[19] || '',
+        dueDate: taskRow[8] || '',
         assignee: taskRow[4] || draft.senderName,
         status: newStatus + ' (' + newProgress + '%)',
         note: draft.note || '-',
         photoCount: driveFileId ? 1 : 0,
         updatedBy: draft.senderName,
         folderUrl: folderInfo.url,
-        photoFileId: driveFileId
+        photoFileId: driveFileId,
+        notifyAssigneeDirect: isClosedBySupervisor
       });
     }
     return;
@@ -966,7 +982,52 @@ function setupAutoTriggers(token) {
 function makeQuickReply_(label, text) {
   return {
     type: 'action',
-    action: { type: 'message', label: label, text: text }
+    action: { type: 'message', label: truncateStr_(label, 19), text: text }
+  };
+}
+
+function buildAskSubTaskDescFlex_(stateKey, mainTaskTitle, isNewlyCreated) {
+  return {
+    type: 'flex',
+    altText: 'กรุณาพิมพ์รายละเอียดงานย่อย หรือกดปุ่มใช้ชื่องานหลักเลย',
+    contents: {
+      type: 'bubble',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#1e3a8a',
+        contents: [
+          { type: 'text', text: isNewlyCreated ? '✅ สร้างงานหลักใหม่แล้ว' : '📂 เลือกงานหลักเรียบร้อย', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: truncateStr_(mainTaskTitle, 40), color: '#bfdbfe', size: 'xs', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        contents: [
+          { type: 'text', text: '📝 ขั้นตอนถัดไป: กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น ส่งเข้ามาในแชทนี้ได้เลยครับ', size: 'sm', wrap: true, color: '#1e293b' },
+          { type: 'text', text: 'หรือหากชื่องานหลักและรายละเอียดเหมือนกัน กดปุ่มด้านล่างได้เลยโดยไม่ต้องพิมพ์:', size: 'xs', wrap: true, color: '#64748b' }
+        ]
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#2563eb',
+            height: 'sm',
+            action: {
+              type: 'postback',
+              label: '📋 ใช้ชื่องานหลักเป็นรายละเอียดเลย',
+              data: 'NJ_USE_TITLE|' + stateKey
+            }
+          }
+        ]
+      }
+    }
   };
 }
 
@@ -1265,13 +1326,16 @@ function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, 
 // ============================================================================
 function sendLineReply_(channelToken, replyToken, messages) {
   if (!replyToken) return;
-  UrlFetchApp.fetch('https://api.line.me/v2/bot/message/reply', {
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'post',
     contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + channelToken },
     muteHttpExceptions: true,
     payload: JSON.stringify({ replyToken: replyToken, messages: messages.slice(0, 5) })
   });
+  if (res.getResponseCode() < 200 || res.getResponseCode() >= 300) {
+    Logger.log('LINE Reply Error (' + res.getResponseCode() + '): ' + res.getContentText());
+  }
 }
 
 function sendLinePush_(channelToken, toId, messages) {
