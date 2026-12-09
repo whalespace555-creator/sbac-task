@@ -184,6 +184,8 @@ function handleLineMessage_(channelToken, ev) {
   if (ev.message.type !== 'text') return;
 
   const rawText = String(ev.message.text || '').trim();
+  // ข้ามข้อความยืนยันการกดปุ่มที่เกิดจาก postback displayText (ขึ้นต้นด้วย "✔ ")
+  if (rawText.startsWith('✔ ')) return;
   const lowerText = rawText.toLowerCase();
 
   // คำสั่งดู User ID / Group ID
@@ -318,12 +320,12 @@ function handleLineMessage_(channelToken, ev) {
 }
 
 // ============================================================================
-// 3. INTERACTIVE TEXT INPUT (พิมพ์ชื่องานหลักใหม่ / พิมพ์รายละเอียดงานย่อย)
+// 3. INTERACTIVE TEXT INPUT (ลำดับ: งานหลัก -> สถานที่ -> งานย่อย -> ช่าง -> กำหนดเสร็จ)
 // ============================================================================
 function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, senderName, text, state, stateKey) {
   const cache = CacheService.getScriptCache();
 
-  // พิมพ์ชื่องานหลักใหม่
+  // 3.1 พิมพ์ชื่องานหลักใหม่ -> ไปเลือกสถานที่ของงานก่อน
   if (state.step === 'WAIT_NEW_MAIN_TITLE') {
     const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
     const maxSeq = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0);
@@ -339,61 +341,56 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
     state.mainTaskId = mainTaskId;
     state.mainTaskPureTitle = text;
     state.mainTaskTitle = seqNo + '. ' + text;
-    state.step = 'WAIT_SUBTASK_DESC';
-    cache.put(stateKey, JSON.stringify(state), 1800);
-
-    const askFlex = buildAskSubTaskDescFlex_(stateKey, state.mainTaskTitle, true);
-    askFlex.quickReply = {
-      items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')]
-    };
-    sendLineReply_(channelToken, replyToken, [askFlex]);
-    return;
-  }
-
-  // พิมพ์รายละเอียดงานย่อย (หรือกดปุ่ม "ใช้ชื่องานหลักเลย") -> แสดงการ์ดเลือกสถานที่ (10 แห่ง + อื่นๆ)
-  if (state.step === 'WAIT_SUBTASK_DESC') {
-    const descText = (text === 'ใช้ชื่องานหลักเลย') ? (state.mainTaskPureTitle || state.mainTaskTitle) : text;
-    state.description = descText;
     state.step = 'WAIT_LOCATION';
     const draftId = 'LNJL_' + Date.now();
     cache.put(draftId, JSON.stringify(state), 1800);
     cache.remove(stateKey);
 
-    const flex = buildLocationPickerFlex_(draftId, state.mainTaskTitle, descText);
+    const flex = buildLocationPickerFlex_(draftId, state.mainTaskTitle, 'สร้างงานหลักใหม่แล้ว • เลือกสถานที่');
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
 
-  // พิมพ์สถานที่ "อื่นๆ" (ไม่เพิ่มเป็น Tag ถาวร) -> ไปเลือกกำหนดเสร็จ
+  // 3.2 พิมพ์สถานที่ "อื่นๆ" (ไม่เพิ่ม Tag ถาวร) -> ไปกรอกรายละเอียดงานย่อย (ไม่มีปุ่มสีน้ำเงิน)
   if (state.step === 'WAIT_CUSTOM_LOCATION') {
     state.location = text;
-    state.step = 'WAIT_DUE_DATE';
-    const draftId = 'LNJD_' + Date.now();
-    cache.put(draftId, JSON.stringify(state), 1800);
-    cache.remove(stateKey);
+    state.step = 'WAIT_SUBTASK_DESC';
+    cache.put(stateKey, JSON.stringify(state), 1800);
 
-    const flex = buildDueDatePickerFlex_(draftId, state.mainTaskTitle, state.description, text);
-    sendLineReply_(channelToken, replyToken, [flex]);
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text: '📂 งานหลัก: ' + state.mainTaskTitle + '\n📍 สถานที่: ' + text + '\n\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:',
+      quickReply: { items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')] }
+    }]);
     return;
   }
 
-  // พิมพ์วันที่กำหนดเสร็จเอง (YYYY-MM-DD หรือ DD/MM/YYYY) -> ไปเลือกช่าง
-  if (state.step === 'WAIT_CUSTOM_DUE_DATE') {
-    state.dueDate = normalizeDateInput_(text);
+  // 3.3 พิมพ์รายละเอียดงานย่อย -> ไปเลือกช่างผู้รับผิดชอบก่อน
+  if (state.step === 'WAIT_SUBTASK_DESC') {
+    const descText = (text === 'ใช้ชื่องานหลักเลย') ? (state.mainTaskPureTitle || state.mainTaskTitle) : text;
+    state.description = descText;
     state.step = 'WAIT_ASSIGNEE';
     const draftId = 'LNJA_' + Date.now();
     cache.put(draftId, JSON.stringify(state), 1800);
     cache.remove(stateKey);
 
     const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
-    const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, state.description, staffList);
+    const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, descText, staffList);
     sendLineReply_(channelToken, replyToken, [flex]);
+    return;
+  }
+
+  // 3.4 พิมพ์วันที่กำหนดเสร็จเอง -> บันทึกงานใหม่เข้าระบบ!
+  if (state.step === 'WAIT_CUSTOM_DUE_DATE') {
+    state.dueDate = normalizeDateInput_(text);
+    cache.remove(stateKey);
+    finalizeNewJobFromLine_(channelToken, replyToken, state);
     return;
   }
 }
 
 // ============================================================================
-// 4. POSTBACK HANDLER (เมื่อผู้ใช้กดปุ่มบน Flex Message)
+// 4. POSTBACK HANDLER (ลำดับ: งานหลัก -> สถานที่ -> งานย่อย -> ช่าง -> กำหนดเสร็จ -> บันทึก)
 // ============================================================================
 function handleLinePostback_(channelToken, ev) {
   const replyToken = ev.replyToken;
@@ -409,51 +406,29 @@ function handleLinePostback_(channelToken, ev) {
   // แสดงแอนิเมชันกำลังพิมพ์ (•••) ในแชทส่วนตัวทันทีใน 0.2 วินาที
   if (userId && !groupId) showLineLoading_(channelToken, userId, 15);
 
-  // 4.1 เลือกงานหลักที่มีอยู่แล้ว (เปิดงานใหม่)
+  // 4.1 เลือกงานหลัก -> ไปถามสถานที่ของงานก่อน
   if (action === 'NJ_MT') {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]); return; }
     const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === parts[2]);
     if (!mt) return;
 
-    const stateKey = 'LINE_STATE_' + chatId + '_' + userId;
-    cache.put(stateKey, JSON.stringify({
+    const nextState = {
       ...draft,
       mainTaskId: mt.main_task_id,
       mainTaskPureTitle: mt.title,
       mainTaskTitle: mt.seq_no + '. ' + mt.title,
-      step: 'WAIT_SUBTASK_DESC'
-    }), 1800);
-
-    const askFlex = buildAskSubTaskDescFlex_(stateKey, mt.seq_no + '. ' + mt.title, false);
-    askFlex.quickReply = {
-      items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')]
+      step: 'WAIT_LOCATION'
     };
-    sendLineReply_(channelToken, replyToken, [askFlex]);
-    return;
-  }
-
-  // 4.1.5 กดปุ่ม "ใช้ชื่องานหลักเป็นรายละเอียดเลย" -> ข้ามไปเลือกสถานที่ทันที
-  if (action === 'NJ_USE_TITLE') {
-    const stateKey = parts[1];
-    const state = JSON.parse(cache.get(stateKey) || 'null');
-    if (!state) {
-      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]);
-      return;
-    }
-    const descText = state.mainTaskPureTitle || state.mainTaskTitle;
-    state.description = descText;
-    state.step = 'WAIT_LOCATION';
     const draftId = 'LNJL_' + Date.now();
-    cache.put(draftId, JSON.stringify(state), 1800);
-    cache.remove(stateKey);
+    cache.put(draftId, JSON.stringify(nextState), 1800);
 
-    const flex = buildLocationPickerFlex_(draftId, state.mainTaskTitle, descText);
+    const flex = buildLocationPickerFlex_(draftId, nextState.mainTaskTitle, mt.title);
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
 
-  // 4.2 เพิ่มงานหลักใหม่ (เปิดงานใหม่)
+  // 4.2 เพิ่มงานหลักใหม่
   if (action === 'NJ_NEWMT') {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพและกดแท็ก "เปิดงานใหม่" อีกครั้ง' }]); return; }
@@ -467,7 +442,7 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.2.5 เลือกสถานที่ (10 สถานที่หลัก หรือ อื่นๆ)
+  // 4.2.5 เลือกสถานที่ (10 แห่ง หรือ อื่นๆ) -> ไปถามรายละเอียดงานย่อย (ไม่มีปุ่มสีน้ำเงิน)
   if (action === 'NJ_LOC') {
     const state = JSON.parse(cache.get(parts[1]) || 'null');
     if (!state) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาทำรายการใหม่' }]); return; }
@@ -481,17 +456,44 @@ function handleLinePostback_(channelToken, ev) {
     }
 
     state.location = (locChoice === 'NONE') ? '' : locChoice;
+    state.step = 'WAIT_SUBTASK_DESC';
+    const stateKey = 'LINE_STATE_' + chatId + '_' + userId;
+    cache.put(stateKey, JSON.stringify(state), 1800);
+
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text:
+        '📂 งานหลัก: ' + state.mainTaskTitle + '\n' +
+        (state.location ? '📍 สถานที่: ' + state.location + '\n' : '') +
+        '\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:',
+      quickReply: { items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')] }
+    }]);
+    return;
+  }
+
+  // 4.3 เลือกช่างผู้รับผิดชอบก่อน -> แล้วค่อยถามกำหนดเสร็จงาน
+  if (action === 'NJ_STF') {
+    const state = JSON.parse(cache.get(parts[1]) || 'null');
+    if (!state) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาทำรายการใหม่' }]); return; }
+
+    const staff = parts[2] === 'NONE' ? null : getSheetObjects_(SHEETS.STAFF).find(s => s.staff_id === parts[2]);
+    state.assigneeName = staff ? staff.name : '';
     state.step = 'WAIT_DUE_DATE';
     const draftId = 'LNJD_' + Date.now();
     cache.put(draftId, JSON.stringify(state), 1800);
 
-    const flex = buildDueDatePickerFlex_(draftId, state.mainTaskTitle, state.description, state.location);
+    const flex = buildDueDatePickerFlex_(draftId, state.mainTaskTitle, state.description, state.location, state.assigneeName);
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
 
-  // 4.2.6 เลือกกำหนดเสร็จ (due_date) -> ไปเลือกช่าง
+  // 4.3.5 เลือกกำหนดเสร็จงาน -> บันทึกงานใหม่ + โหลดรูปเข้า Drive + แจ้งเตือนช่าง (พร้อมกันกดซ้ำ!)
   if (action === 'NJ_DUE') {
+    const lockKey = 'LOCK_' + parts[1];
+    if (cache.get(lockKey)) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⏳ รับทราบ กำลังบันทึกงานใหม่อยู่ กรุณาห้ามกดซ้ำครับ' }]);
+      return;
+    }
     const state = JSON.parse(cache.get(parts[1]) || 'null');
     if (!state) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาทำรายการใหม่' }]); return; }
     const dueChoice = parts[2];
@@ -503,6 +505,9 @@ function handleLinePostback_(channelToken, ev) {
       return;
     }
 
+    cache.put(lockKey, '1', 120);
+    cache.remove(parts[1]);
+
     let dueStr = '';
     if (dueChoice !== 'NONE') {
       const daysOffset = Number(dueChoice);
@@ -513,89 +518,7 @@ function handleLinePostback_(channelToken, ev) {
       }
     }
     state.dueDate = dueStr;
-    state.step = 'WAIT_ASSIGNEE';
-    const draftId = 'LNJA_' + Date.now();
-    cache.put(draftId, JSON.stringify(state), 1800);
-
-    const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
-    const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, state.description, staffList);
-    sendLineReply_(channelToken, replyToken, [flex]);
-    return;
-  }
-
-  // 4.3 เลือกช่าง -> สร้างงานย่อย + โหลดภาพเข้าโฟลเดอร์ Drive + แจ้งเตือนช่าง (พร้อมระบบกันกดซ้ำ!)
-  if (action === 'NJ_STF') {
-    const lockKey = 'LOCK_' + parts[1];
-    if (cache.get(lockKey)) {
-      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⏳ รับทราบ กำลังบันทึกงานใหม่อยู่ กรุณาห้ามกดซ้ำครับ' }]);
-      return;
-    }
-    const state = JSON.parse(cache.get(parts[1]) || 'null');
-    if (!state) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาทำรายการใหม่' }]); return; }
-    cache.put(lockKey, '1', 120); // กันกดซ้ำ 2 นาที (ไม่ลบ draft ทันทีจนกว่าจะล็อกไว้)
-    cache.remove(parts[1]);
-
-    const staff = parts[2] === 'NONE' ? null : getSheetObjects_(SHEETS.STAFF).find(s => s.staff_id === parts[2]);
-    const assigneeName = staff ? staff.name : '';
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-    const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-    const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === state.mainTaskId);
-    const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
-    const taskId = 'T-' + state.mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
-    const now = formatDateTime_(new Date());
-
-    const folderInfo = ensureMainTaskFolder_(state.mainTaskId);
-    let driveFileId = '', driveFileUrl = '';
-    if (state.photoMsgId) {
-      const saved = saveLinePhotoToDrive_(channelToken, state.photoMsgId, folderInfo.id, taskId + '_หน้างาน');
-      if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
-    }
-
-    subSheet.appendRow([
-      taskId, state.mainTaskId, subNo, state.description, assigneeName,
-      'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
-      now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || ''
-    ]);
-
-    if (driveFileId) {
-      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-      logSheet.appendRow([
-        'LOG-LN-' + tsCode, taskId, state.mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
-        'ภาพหน้างานเริ่มต้น (เปิดงานจาก LINE OA)', state.senderName,
-        JSON.stringify([driveFileId]), JSON.stringify([driveFileUrl]), now
-      ]);
-    }
-
-    sendLineReply_(channelToken, replyToken, [{
-      type: 'text',
-      text:
-        '✅ เพิ่มงานใหม่เข้าระบบเรียบร้อยแล้ว!\n' +
-        '📂 งานหลัก: ' + state.mainTaskTitle + '\n' +
-        '📝 รายการ: ' + subNo + '. ' + state.description + '\n' +
-        (state.location ? '📍 สถานที่: ' + state.location + '\n' : '') +
-        (state.dueDate ? '📅 กำหนดเสร็จ: ' + state.dueDate + '\n' : '') +
-        '👷 ช่างผู้รับผิดชอบ: ' + (assigneeName || 'ยังไม่ระบุ') + '\n' +
-        '📁 โฟลเดอร์รูป: ' + folderInfo.url
-    }]);
-
-    // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง (พร้อมภาพหน้างาน)
-    sendNotification_({
-      event: '🆕 มอบหมายงานใหม่ (New Job Ticket)',
-      mainTaskTitle: state.mainTaskTitle,
-      taskDesc: state.description,
-      location: state.location || '',
-      dueDate: state.dueDate || '',
-      assignee: assigneeName || 'ยังไม่ระบุ',
-      status: 'รอดำเนินการ',
-      priority: 'ปกติ',
-      note: 'เปิดงานผ่าน LINE OA',
-      updatedBy: state.senderName,
-      folderUrl: folderInfo.url,
-      photoFileId: driveFileId,
-      notifyAssigneeDirect: true
-    });
+    finalizeNewJobFromLine_(channelToken, replyToken, state);
     return;
   }
 
@@ -674,15 +597,22 @@ function handleLinePostback_(channelToken, ev) {
     subSheet.getRange(rowIdx, 8).setValue(newProgress);
     subSheet.getRange(rowIdx, 12).setValue(now);
 
-    sendLineReply_(channelToken, replyToken, [{
-      type: 'text',
-      text:
-        '✅ บันทึกแท็ก "' + draft.tag + '" เรียบร้อยแล้ว\n' +
-        '📝 งาน: ' + taskRow[3] + '\n' +
-        '📊 สถานะใหม่: ' + newStatus + ' (' + newProgress + '%)\n' +
-        (driveFileUrl ? '📷 อัปโหลดภาพลงโฟลเดอร์งานหลักแล้ว\n' : '') +
-        '📁 โฟลเดอร์รูป: ' + folderInfo.url
-    }]);
+    // ตอบกลับด้วย Flex Card สีพื้นหลังตามสถานะงาน
+    const replyCard = buildStatusResponseFlex_({
+      title: 'บันทึกแท็ก "' + draft.tag + '" เรียบร้อย',
+      mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+      taskDesc: taskRow[3],
+      location: taskRow[19] || '',
+      dueDate: taskRow[8] || '',
+      assignee: taskRow[4] || draft.senderName,
+      status: newStatus,
+      progress: newProgress,
+      note: draft.note || '',
+      updatedBy: draft.senderName,
+      folderUrl: folderInfo.url,
+      photoUploaded: Boolean(driveFileUrl)
+    });
+    sendLineReply_(channelToken, replyToken, [replyCard]);
 
     // กรณีแท็ก "ซื้ออะไหล่" -> ส่ง Flex Card ปุ่มอนุมัติเข้ากลุ่มแอดมิน
     const settings = getSettingsMap_();
@@ -810,7 +740,7 @@ function sendDailyScheduleSummary() {
     let msg = '🌅 ตารางงานประจำวัน (' + today + ')\n👷 ช่าง: ' + st.name + '\n━━━━━━━━━━━━━━━\n';
     myTasks.slice(0, 15).forEach((t, idx) => {
       const sch = t.scheduled_at ? ' [นัด ' + String(t.scheduled_at).slice(0, 16) + ']' : '';
-      msg += (idx + 1) + '. [' + t.status + '] ' + t.description + sch + '\n';
+      msg += (idx + 1) + '. [' + formatLineStatus_(t.status) + '] ' + t.description + sch + '\n';
     });
     if (myTasks.length > 15) msg += '...และอีก ' + (myTasks.length - 15) + ' รายการ\n';
     msg += '\n💡 ส่งรูปภาพแล้วกดปุ่ม Clock in เมื่อเริ่มงาน และ เสร็จสิ้น เมื่อจบงานครับ';
@@ -979,55 +909,178 @@ function setupAutoTriggers(token) {
 // ============================================================================
 // 8. FLEX MESSAGE BUILDERS (ปุ่มกดสวยงามบน LINE OA)
 // ============================================================================
+function finalizeNewJobFromLine_(channelToken, replyToken, state) {
+  const assigneeName = state.assigneeName || '';
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === state.mainTaskId);
+  const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
+  const taskId = 'T-' + state.mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+  const now = formatDateTime_(new Date());
+
+  const folderInfo = ensureMainTaskFolder_(state.mainTaskId);
+  let driveFileId = '', driveFileUrl = '';
+  if (state.photoMsgId) {
+    const saved = saveLinePhotoToDrive_(channelToken, state.photoMsgId, folderInfo.id, taskId + '_หน้างาน');
+    if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
+  }
+
+  subSheet.appendRow([
+    taskId, state.mainTaskId, subNo, state.description, assigneeName,
+    'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
+    now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || ''
+  ]);
+
+  if (driveFileId) {
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    logSheet.appendRow([
+      'LOG-LN-' + tsCode, taskId, state.mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
+      'ภาพหน้างานเริ่มต้น (เปิดงานจาก LINE OA)', state.senderName,
+      JSON.stringify([driveFileId]), JSON.stringify([driveFileUrl]), now
+    ]);
+  }
+
+  // ตอบกลับด้วย Flex Card สีเหลือง (รอเริ่มงาน)
+  const replyCard = buildStatusResponseFlex_({
+    title: '✅ เพิ่มงานใหม่เข้าระบบเรียบร้อย',
+    mainTaskTitle: state.mainTaskTitle,
+    taskDesc: subNo + '. ' + state.description,
+    location: state.location || '',
+    dueDate: state.dueDate || '',
+    assignee: assigneeName || 'ยังไม่ระบุ',
+    status: 'รอเริ่มงาน',
+    progress: 0,
+    note: '',
+    updatedBy: state.senderName,
+    folderUrl: folderInfo.url,
+    photoUploaded: Boolean(driveFileUrl)
+  });
+  sendLineReply_(channelToken, replyToken, [replyCard]);
+
+  // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างาน (พร้อมภาพหน้างาน)
+  sendNotification_({
+    event: '🆕 มอบหมายงานใหม่ (New Job Ticket)',
+    mainTaskTitle: state.mainTaskTitle,
+    taskDesc: state.description,
+    location: state.location || '',
+    dueDate: state.dueDate || '',
+    assignee: assigneeName || 'ยังไม่ระบุ',
+    status: 'รอเริ่มงาน',
+    priority: 'ปกติ',
+    note: 'เปิดงานผ่าน LINE OA',
+    updatedBy: state.senderName,
+    folderUrl: folderInfo.url,
+    photoFileId: driveFileId,
+    notifyAssigneeDirect: true
+  });
+}
+
+function formatLineStatus_(status) {
+  const s = String(status || '').trim();
+  if (s === 'รอดำเนินการ') return 'รอเริ่มงาน';
+  return s || 'รอเริ่มงาน';
+}
+
+function getLineStatusTheme_(status, dueDate) {
+  const raw = String(status || '').trim();
+  const display = formatLineStatus_(raw);
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const dueIso = dueDate ? String(dueDate).slice(0, 10) : '';
+  const isOverdue = Boolean(dueIso && dueIso < todayIso && !raw.includes('เสร็จสิ้น') && !raw.includes('ปิดงาน') && !raw.includes('ยกเลิก'));
+
+  // สีตามสถานะงานที่กำหนด:
+  // สีแดง = เกินกำหนด / ติดปัญหา
+  if (isOverdue || raw.includes('เกินกำหนด') || raw.includes('ติดปัญหา')) {
+    return { headerBg: '#dc2626', bodyBg: '#fee2e2', textColor: '#991b1b', label: isOverdue ? (display + ' (เกินกำหนด)') : display };
+  }
+  // สีเขียว = ปิดงาน / เสร็จสิ้น
+  if (raw.includes('เสร็จสิ้น') || raw.includes('ปิดงาน')) {
+    return { headerBg: '#16a34a', bodyBg: '#dcfce7', textColor: '#166534', label: display };
+  }
+  // สีชมพู = รอตรวจรับ
+  if (raw.includes('รอตรวจรับ')) {
+    return { headerBg: '#db2777', bodyBg: '#fce7f3', textColor: '#9d174d', label: display };
+  }
+  // สีส้ม = รออะไหล่
+  if (raw.includes('รออะไหล่')) {
+    return { headerBg: '#ea580c', bodyBg: '#ffedd5', textColor: '#9a3412', label: display };
+  }
+  // สีฟ้า = กำลังดำเนินการ (รอดำเนินการต่อ)
+  if (raw.includes('กำลังดำเนินการ')) {
+    return { headerBg: '#0284c7', bodyBg: '#e0f2fe', textColor: '#075985', label: display };
+  }
+  // สีเหลือง = รอเริ่มงาน
+  if (raw.includes('รอเริ่มงาน') || raw.includes('รอดำเนินการ')) {
+    return { headerBg: '#ca8a04', bodyBg: '#fef9c3', textColor: '#854d0e', label: 'รอเริ่มงาน' };
+  }
+  // สีม่วง = รอตัดสินใจ
+  if (raw.includes('รอตัดสินใจ')) {
+    return { headerBg: '#7c3aed', bodyBg: '#f3e8ff', textColor: '#5b21b6', label: display };
+  }
+  return { headerBg: '#475569', bodyBg: '#f1f5f9', textColor: '#334155', label: display };
+}
+
+function buildStatusResponseFlex_(info) {
+  const theme = getLineStatusTheme_(info.status, info.dueDate);
+  const bodyRows = [
+    { type: 'text', text: '📂 งานหลัก: ' + info.mainTaskTitle, weight: 'bold', size: 'sm', wrap: true, color: '#0f172a' },
+    { type: 'text', text: '📝 รายการ: ' + info.taskDesc, size: 'sm', wrap: true, margin: 'xs', color: '#1e293b' }
+  ];
+  if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: '#0369a1' });
+  bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + (info.assignee || 'ยังไม่ระบุ'), size: 'xs', wrap: true, margin: 'xs', color: '#334155' });
+  bodyRows.push({ type: 'text', text: '📊 สถานะ: ' + theme.label + (info.progress !== undefined ? ' (' + info.progress + '%)' : ''), weight: 'bold', size: 'sm', margin: 'xs', color: theme.textColor });
+  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: '#334155' });
+  if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: '#334155' });
+  if (info.note && info.note !== '-') bodyRows.push({ type: 'text', text: '💬 บันทึก: ' + info.note, size: 'xs', wrap: true, margin: 'xs', color: '#475569' });
+  if (info.photoUploaded || info.photoCount) bodyRows.push({ type: 'text', text: '📷 แนบภาพหลักฐานลง Drive เรียบร้อย' + (info.photoCount ? ' (' + info.photoCount + ' รูป)' : ''), size: 'xs', margin: 'xs', color: '#1d4ed8' });
+  if (info.updatedBy) bodyRows.push({ type: 'text', text: '👤 ผู้บันทึก: ' + info.updatedBy, size: 'xxs', margin: 'sm', color: '#64748b' });
+
+  const bubble = {
+    type: 'bubble',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.headerBg,
+      contents: [
+        { type: 'text', text: truncateStr_(info.title || info.event || 'อัปเดตสถานะงาน', 42), color: '#ffffff', weight: 'bold', size: 'md', wrap: true }
+      ]
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.bodyBg,
+      contents: bodyRows
+    }
+  };
+
+  if (info.folderUrl) {
+    bubble.footer = {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.bodyBg,
+      contents: [
+        {
+          type: 'button',
+          style: 'secondary',
+          height: 'sm',
+          action: { type: 'uri', label: '📁 เปิดโฟลเดอร์รูปภาพใน Drive', uri: info.folderUrl }
+        }
+      ]
+    };
+  }
+
+  return {
+    type: 'flex',
+    altText: (info.title || info.event || 'อัปเดตงาน') + ' [' + theme.label + '] ' + info.taskDesc,
+    contents: bubble
+  };
+}
+
 function makeQuickReply_(label, text) {
   return {
     type: 'action',
     action: { type: 'message', label: truncateStr_(label, 19), text: text }
-  };
-}
-
-function buildAskSubTaskDescFlex_(stateKey, mainTaskTitle, isNewlyCreated) {
-  return {
-    type: 'flex',
-    altText: 'กรุณาพิมพ์รายละเอียดงานย่อย หรือกดปุ่มใช้ชื่องานหลักเลย',
-    contents: {
-      type: 'bubble',
-      header: {
-        type: 'box',
-        layout: 'vertical',
-        backgroundColor: '#1e3a8a',
-        contents: [
-          { type: 'text', text: isNewlyCreated ? '✅ สร้างงานหลักใหม่แล้ว' : '📂 เลือกงานหลักเรียบร้อย', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: truncateStr_(mainTaskTitle, 40), color: '#bfdbfe', size: 'xs', margin: 'xs', wrap: true }
-        ]
-      },
-      body: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'sm',
-        contents: [
-          { type: 'text', text: '📝 ขั้นตอนถัดไป: กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น ส่งเข้ามาในแชทนี้ได้เลยครับ', size: 'sm', wrap: true, color: '#1e293b' },
-          { type: 'text', text: 'หรือหากชื่องานหลักและรายละเอียดเหมือนกัน กดปุ่มด้านล่างได้เลยโดยไม่ต้องพิมพ์:', size: 'xs', wrap: true, color: '#64748b' }
-        ]
-      },
-      footer: {
-        type: 'box',
-        layout: 'vertical',
-        contents: [
-          {
-            type: 'button',
-            style: 'primary',
-            color: '#2563eb',
-            height: 'sm',
-            action: {
-              type: 'postback',
-              label: '📋 ใช้ชื่องานหลักเป็นรายละเอียดเลย',
-              data: 'NJ_USE_TITLE|' + stateKey
-            }
-          }
-        ]
-      }
-    }
   };
 }
 
@@ -1045,6 +1098,7 @@ function buildMainTaskPickerFlex_(draftId, mainTasks, hasPhoto) {
       action: {
         type: 'postback',
         label: truncateStr_(m.seq_no + '. ' + m.title, 36),
+        displayText: '✔ เลือกงานหลัก: ' + truncateStr_(m.seq_no + '. ' + m.title, 40),
         data: 'NJ_MT|' + draftId + '|' + m.main_task_id
       }
     }));
@@ -1059,6 +1113,7 @@ function buildMainTaskPickerFlex_(draftId, mainTasks, hasPhoto) {
         action: {
           type: 'postback',
           label: '➕ ไม่มีในรายการ (เพิ่มงานหลักใหม่)',
+          displayText: '✔ เพิ่มงานหลักใหม่',
           data: 'NJ_NEWMT|' + draftId
         }
       });
@@ -1071,7 +1126,7 @@ function buildMainTaskPickerFlex_(draftId, mainTasks, hasPhoto) {
         layout: 'vertical',
         backgroundColor: '#1e3a8a',
         contents: [
-          { type: 'text', text: '🆕 เปิดงานใหม่ (newjob)', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: '🆕 เปิดงานใหม่', color: '#ffffff', weight: 'bold', size: 'md' },
           { type: 'text', text: (hasPhoto ? '📷 รับภาพหน้างานแล้ว • ' : '') + 'เลือกงานหลัก (หน้า ' + (bubbles.length + 1) + ')', color: '#bfdbfe', size: 'xs', margin: 'xs' }
         ]
       },
@@ -1081,12 +1136,12 @@ function buildMainTaskPickerFlex_(draftId, mainTasks, hasPhoto) {
 
   return {
     type: 'flex',
-    altText: 'เลือกงานหลักสำหรับเปิดงานใหม่ (newjob)',
+    altText: 'เลือกงานหลักสำหรับเปิดงานใหม่',
     contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles.slice(0, 10) }
   };
 }
 
-function buildLocationPickerFlex_(draftId, mainTaskTitle, desc) {
+function buildLocationPickerFlex_(draftId, mainTaskTitle, subtitleText) {
   const buttons = PRESET_LOCATIONS.map(loc => ({
     type: 'button',
     style: 'secondary',
@@ -1095,6 +1150,7 @@ function buildLocationPickerFlex_(draftId, mainTaskTitle, desc) {
     action: {
       type: 'postback',
       label: '📍 ' + truncateStr_(loc, 34),
+      displayText: '✔ เลือกสถานที่: ' + loc,
       data: 'NJ_LOC|' + draftId + '|' + loc
     }
   }));
@@ -1104,13 +1160,13 @@ function buildLocationPickerFlex_(draftId, mainTaskTitle, desc) {
     color: '#0284c7',
     height: 'sm',
     margin: 'sm',
-    action: { type: 'postback', label: '✏️ อื่นๆ (พิมพ์ระบุเอง)', data: 'NJ_LOC|' + draftId + '|OTHER' }
+    action: { type: 'postback', label: '✏️ อื่นๆ (พิมพ์ระบุเอง)', displayText: '✔ เลือกสถานที่: อื่นๆ', data: 'NJ_LOC|' + draftId + '|OTHER' }
   });
   buttons.push({
     type: 'button',
     style: 'link',
     height: 'sm',
-    action: { type: 'postback', label: '⏭️ ข้าม / ไม่ระบุสถานที่', data: 'NJ_LOC|' + draftId + '|NONE' }
+    action: { type: 'postback', label: '⏭️ ข้าม / ไม่ระบุสถานที่', displayText: '✔ ไม่ระบุสถานที่', data: 'NJ_LOC|' + draftId + '|NONE' }
   });
 
   return {
@@ -1124,7 +1180,7 @@ function buildLocationPickerFlex_(draftId, mainTaskTitle, desc) {
         backgroundColor: '#0369a1',
         contents: [
           { type: 'text', text: '📍 เลือกสถานที่ของงาน', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: truncateStr_(desc, 40), color: '#bae6fd', size: 'xs', margin: 'xs' }
+          { type: 'text', text: truncateStr_(mainTaskTitle || subtitleText, 40), color: '#bae6fd', size: 'xs', margin: 'xs' }
         ]
       },
       body: { type: 'box', layout: 'vertical', spacing: 'xs', contents: buttons }
@@ -1132,14 +1188,14 @@ function buildLocationPickerFlex_(draftId, mainTaskTitle, desc) {
   };
 }
 
-function buildDueDatePickerFlex_(draftId, mainTaskTitle, desc, location) {
+function buildDueDatePickerFlex_(draftId, mainTaskTitle, desc, location, assigneeName) {
   const buttons = [
-    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🔥 วันนี้', data: 'NJ_DUE|' + draftId + '|0' } },
-    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 พรุ่งนี้ (+1 วัน)', data: 'NJ_DUE|' + draftId + '|1' } },
-    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 ภายใน 3 วัน', data: 'NJ_DUE|' + draftId + '|3' } },
-    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 ภายใน 7 วัน', data: 'NJ_DUE|' + draftId + '|7' } },
-    { type: 'button', style: 'primary', color: '#4f46e5', height: 'sm', margin: 'sm', action: { type: 'postback', label: '✏️ พิมพ์วันที่เอง (YYYY-MM-DD)', data: 'NJ_DUE|' + draftId + '|CUSTOM' } },
-    { type: 'button', style: 'link', height: 'sm', action: { type: 'postback', label: '⏭️ ไม่ระบุกำหนดเสร็จ', data: 'NJ_DUE|' + draftId + '|NONE' } }
+    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🔥 วันนี้', displayText: '✔ กำหนดเสร็จ: วันนี้', data: 'NJ_DUE|' + draftId + '|0' } },
+    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 พรุ่งนี้ (+1 วัน)', displayText: '✔ กำหนดเสร็จ: พรุ่งนี้', data: 'NJ_DUE|' + draftId + '|1' } },
+    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 ภายใน 3 วัน', displayText: '✔ กำหนดเสร็จ: ภายใน 3 วัน', data: 'NJ_DUE|' + draftId + '|3' } },
+    { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📅 ภายใน 7 วัน', displayText: '✔ กำหนดเสร็จ: ภายใน 7 วัน', data: 'NJ_DUE|' + draftId + '|7' } },
+    { type: 'button', style: 'primary', color: '#4f46e5', height: 'sm', margin: 'sm', action: { type: 'postback', label: '✏️ พิมพ์วันที่เอง (YYYY-MM-DD)', displayText: '✔ พิมพ์วันที่กำหนดเสร็จเอง', data: 'NJ_DUE|' + draftId + '|CUSTOM' } },
+    { type: 'button', style: 'link', height: 'sm', action: { type: 'postback', label: '⏭️ ไม่ระบุกำหนดเสร็จ', displayText: '✔ ไม่ระบุกำหนดเสร็จ', data: 'NJ_DUE|' + draftId + '|NONE' } }
   ];
 
   return {
@@ -1153,7 +1209,7 @@ function buildDueDatePickerFlex_(draftId, mainTaskTitle, desc, location) {
         backgroundColor: '#4338ca',
         contents: [
           { type: 'text', text: '📅 กำหนดเสร็จของงาน', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: (location ? '📍 ' + location + ' • ' : '') + truncateStr_(desc, 30), color: '#e0e7ff', size: 'xs', margin: 'xs' }
+          { type: 'text', text: (assigneeName ? '👷 ' + assigneeName + ' • ' : '') + truncateStr_(desc, 28), color: '#e0e7ff', size: 'xs', margin: 'xs' }
         ]
       },
       body: { type: 'box', layout: 'vertical', spacing: 'xs', contents: buttons }
@@ -1183,6 +1239,7 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
     action: {
       type: 'postback',
       label: '👷 ' + truncateStr_(s.name, 34),
+      displayText: '✔ มอบหมายช่าง: ' + s.name,
       data: 'NJ_STF|' + draftId + '|' + s.staff_id
     }
   }));
@@ -1190,7 +1247,7 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
     type: 'button',
     style: 'link',
     height: 'sm',
-    action: { type: 'postback', label: '⏳ ยังไม่ระบุช่าง', data: 'NJ_STF|' + draftId + '|NONE' }
+    action: { type: 'postback', label: '⏳ ยังไม่ระบุช่าง', displayText: '✔ ยังไม่ระบุช่าง', data: 'NJ_STF|' + draftId + '|NONE' }
   });
 
   return {
@@ -1229,7 +1286,8 @@ function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
     margin: 'xs',
     action: {
       type: 'postback',
-      label: truncateStr_('[' + t.status + '] ' + t.description, 38),
+      label: truncateStr_('[' + formatLineStatus_(t.status) + '] ' + t.description, 38),
+      displayText: '✔ เลือกงาน: ' + truncateStr_(t.description, 36),
       data: 'TAG_TASK|' + draftId + '|' + t.task_id
     }
   }));
@@ -1290,14 +1348,14 @@ function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, 
           style: 'primary',
           color: '#059669',
           height: 'sm',
-          action: { type: 'postback', label: '✅ อนุมัติ', data: 'PARTS_OK|' + taskId + '|' + requesterLineId }
+          action: { type: 'postback', label: '✅ อนุมัติ', displayText: '✔ อนุมัติซื้ออะไหล่', data: 'PARTS_OK|' + taskId + '|' + requesterLineId }
         },
         {
           type: 'button',
           style: 'primary',
           color: '#e11d48',
           height: 'sm',
-          action: { type: 'postback', label: '❌ ไม่อนุมัติ', data: 'PARTS_NO|' + taskId + '|' + requesterLineId }
+          action: { type: 'postback', label: '❌ ไม่อนุมัติ', displayText: '✔ ไม่อนุมัติซื้ออะไหล่', data: 'PARTS_NO|' + taskId + '|' + requesterLineId }
         }
       ]
     }

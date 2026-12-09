@@ -1335,23 +1335,24 @@ function sendNotification_(info) {
       });
     }
 
-    // 2) LINE OA (ส่งเข้ากลุ่มกลาง และส่งส่วนตัวถึงช่างที่รับผิดชอบถ้ามี LINE User ID)
+    // 2) LINE OA (ส่งเป็นการ์ด Flex สีพื้นหลังตามสถานะงาน เข้ากลุ่มกลาง + หัวหน้างาน + ช่างผู้รับผิดชอบ)
     if (isTrue_(settings['LINE_ENABLED']) && settings['LINE_CHANNEL_TOKEN']) {
-      let msg = '📌 ' + info.event + '\n';
-      msg += '━━━━━━━━━━━━━━━\n';
-      msg += '📂 งานหลัก: ' + info.mainTaskTitle + '\n';
-      msg += '📝 รายการ: ' + info.taskDesc + '\n';
-      if (info.location) msg += '📍 สถานที่: ' + info.location + '\n';
-      msg += '👷 ผู้รับผิดชอบ: ' + info.assignee + '\n';
-      msg += '📊 สถานะ: ' + info.status + '\n';
-      if (info.dueDate) msg += '📅 กำหนดเสร็จ: ' + info.dueDate + '\n';
-      if (info.scheduledAt) msg += '⏰ เวลานัดหมาย: ' + info.scheduledAt + '\n';
-      if (info.note) msg += '💬 บันทึก: ' + info.note + '\n';
-      if (info.photoCount) msg += '📷 แนบภาพใหม่: ' + info.photoCount + ' รูป\n';
-      msg += '👤 ผู้บันทึก: ' + info.updatedBy;
-      if (info.folderUrl) msg += '\n📁 โฟลเดอร์รูป: ' + info.folderUrl;
+      const flexCard = buildStatusResponseFlex_({
+        title: '📌 ' + info.event,
+        mainTaskTitle: info.mainTaskTitle,
+        taskDesc: info.taskDesc,
+        location: info.location || '',
+        dueDate: info.dueDate || '',
+        scheduledAt: info.scheduledAt || '',
+        assignee: info.assignee,
+        status: info.status,
+        note: info.note || '',
+        photoCount: info.photoCount || 0,
+        updatedBy: info.updatedBy,
+        folderUrl: info.folderUrl || ''
+      });
 
-      const messages = [{ type: 'text', text: msg }];
+      const messages = [flexCard];
       if (info.photoFileId) {
         messages.push({
           type: 'image',
