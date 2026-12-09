@@ -359,8 +359,7 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
 
     sendLineReply_(channelToken, replyToken, [{
       type: 'text',
-      text: '📂 งานหลัก: ' + state.mainTaskTitle + '\n📍 สถานที่: ' + text + '\n\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:',
-      quickReply: { items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')] }
+      text: '📂 งานหลัก: ' + state.mainTaskTitle + '\n📍 สถานที่: ' + text + '\n\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:'
     }]);
     return;
   }
@@ -465,8 +464,7 @@ function handleLinePostback_(channelToken, ev) {
       text:
         '📂 งานหลัก: ' + state.mainTaskTitle + '\n' +
         (state.location ? '📍 สถานที่: ' + state.location + '\n' : '') +
-        '\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:',
-      quickReply: { items: [makeQuickReply_('📋 ใช้ชื่องานเลย', 'ใช้ชื่องานหลักเลย')] }
+        '\n📝 กรุณาพิมพ์รายละเอียดงานย่อย / อาการเบื้องต้น:'
     }]);
     return;
   }
