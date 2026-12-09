@@ -197,6 +197,24 @@ function handleLineMessage_(channelToken, ev) {
     return;
   }
 
+  // คำสั่งเมนูหลัก (พิมพ์ "เมนู" หรือ "menu" เพื่อเรียกปุ่มคำสั่งทั้งหมด)
+  const isGroup = Boolean(groupId);
+  if (lowerText === 'เมนู' || lowerText === 'menu' || lowerText === '/menu') {
+    const settings = getSettingsMap_();
+    const flex = buildMainMenuFlex_(senderStaff, isGroup, settings['WEB_APP_URL'] || '');
+    sendLineReply_(channelToken, replyToken, [flex]);
+    return;
+  }
+
+  // คำสั่งลัดพิมพ์ตรงจากแชท (ไม่ต้องเข้าเมนูก่อนก็ได้)
+  if (lowerText === 'งานด่วน') { replyMenuQuery_(channelToken, replyToken, 'URGENT', senderStaff, isGroup); return; }
+  if (lowerText === 'เกินกำหนด' || lowerText === 'งานเกินกำหนด') { replyMenuQuery_(channelToken, replyToken, 'OVERDUE', senderStaff, isGroup); return; }
+  if (lowerText === 'งานของฉัน' || lowerText === 'งานฉัน') { replyMenuQuery_(channelToken, replyToken, 'MY_TASKS', senderStaff, isGroup); return; }
+  if (lowerText === 'รอตรวจรับ' || lowerText === 'งานรอตรวจรับ') { replyMenuQuery_(channelToken, replyToken, 'REVIEW', senderStaff, isGroup); return; }
+  if (lowerText === 'งานติดขัด') { replyMenuQuery_(channelToken, replyToken, 'BLOCKED', senderStaff, isGroup); return; }
+  if (lowerText === 'สรุปวันนี้' || lowerText === 'สรุปภาพรวม') { replyMenuQuery_(channelToken, replyToken, 'SUMMARY', senderStaff, isGroup); return; }
+  if (lowerText === 'ชื่อช่าง' || lowerText === 'ดูงานตามชื่อช่าง') { replyMenuStaffPicker_(channelToken, replyToken); return; }
+
   // คำสั่งคู่มือ
   if (lowerText === '/help' || lowerText === 'help' || lowerText === 'คู่มือ') {
     sendLineReply_(channelToken, replyToken, [{
@@ -204,7 +222,8 @@ function handleLineMessage_(channelToken, ev) {
       text:
         '🤖 คู่มือใช้งาน LINE OA งานอาคารสถานที่ SBAC\n' +
         '━━━━━━━━━━━━━━━\n' +
-        '💡 วิธีใช้ง่ายที่สุด: ส่งรูปถ่ายหน้างานเข้ามา แล้วกดปุ่มแท็กที่เด้งขึ้นด้านล่างได้เลย!\n\n' +
+        '💡 พิมพ์ "เมนู" เพื่อเปิดเมนูปุ่มกดดู งานด่วน / เกินกำหนด / ชื่อช่าง / สรุปวันนี้\n' +
+        '💡 หรือส่งรูปถ่ายหน้างานเข้ามา แล้วกดปุ่มแท็กที่เด้งขึ้นด้านล่างได้เลย!\n\n' +
         '📌 แท็กที่รองรับ:\n' +
         '• เปิดงานใหม่ (หรือ newjob) — เปิดงานใหม่จากภาพหน้างาน\n' +
         '• กำลังทำงาน — อัปเดตภาพระหว่างดำเนินการ\n' +
@@ -682,6 +701,26 @@ function handleLinePostback_(channelToken, ev) {
     if (requesterLineId && requesterLineId !== chatId) {
       sendLinePush_(channelToken, requesterLineId, [{ type: 'text', text: resultText }]);
     }
+    return;
+  }
+
+  // 4.6 คำสั่งจาก "เมนู" (งานด่วน / เกินกำหนด / ชื่อช่าง / รอตรวจรับ / ติดขัด / สรุปวันนี้ / งานฉัน)
+  if (action === 'MENU_ACT') {
+    const queryType = parts[1];
+    const senderStaff = findStaffByLineId_(userId);
+    const isGroup = Boolean(groupId);
+    if (queryType === 'BY_STAFF') {
+      replyMenuStaffPicker_(channelToken, replyToken);
+    } else {
+      replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGroup);
+    }
+    return;
+  }
+
+  // 4.7 เลือกชื่อช่างจากเมนู "ดูงานตามชื่อช่าง"
+  if (action === 'MENU_STAFF') {
+    replyMenuTasksByStaff_(channelToken, replyToken, parts[1]);
+    return;
   }
 }
 
@@ -1591,4 +1630,331 @@ function runGeminiOcrOnLinePhoto_(channelToken, messageId, settings) {
     Logger.log('runGeminiOcrOnLinePhoto_ error: ' + err.message);
     return { ok: false, error: err.message };
   }
+}
+
+// ============================================================================
+// 11. CHAT COMMAND MENU SYSTEM (พิมพ์ "เมนู" เพื่อดู งานด่วน / เกินกำหนด / ชื่อช่าง ฯลฯ)
+// แยกขอบเขตอัตโนมัติ: Admin/หัวหน้างาน/กลุ่มรวม = เห็นทั้งหมด | ช่างแชทส่วนตัว = เห็นเฉพาะงานตัวเอง
+// ============================================================================
+function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
+  const role = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
+  const isStaffPrivate = (!isGroup && role === 'STAFF');
+
+  const buttons = [];
+  if (isStaffPrivate) {
+    buttons.push(
+      { type: 'button', style: 'primary', color: '#1d4ed8', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📋 งานของฉันทั้งหมด', displayText: '✔ ดูงานของฉัน', data: 'MENU_ACT|MY_TASKS' } },
+      { type: 'button', style: 'primary', color: '#ea580c', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🔥 งานด่วนของฉัน', displayText: '✔ ดูงานด่วนของฉัน', data: 'MENU_ACT|URGENT' } },
+      { type: 'button', style: 'primary', color: '#dc2626', height: 'sm', margin: 'xs', action: { type: 'postback', label: '⏰ งานเกินกำหนดของฉัน', displayText: '✔ ดูงานเกินกำหนดของฉัน', data: 'MENU_ACT|OVERDUE' } },
+      { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🚧 งานติดขัดของฉัน', displayText: '✔ ดูงานติดขัดของฉัน', data: 'MENU_ACT|BLOCKED' } }
+    );
+  } else {
+    buttons.push(
+      { type: 'button', style: 'primary', color: '#ea580c', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🔥 งานด่วน (ด่วนมาก/ด่วน)', displayText: '✔ ดูงานด่วนทั้งหมด', data: 'MENU_ACT|URGENT' } },
+      { type: 'button', style: 'primary', color: '#dc2626', height: 'sm', margin: 'xs', action: { type: 'postback', label: '⏰ งานเกินกำหนด', displayText: '✔ ดูงานเกินกำหนด', data: 'MENU_ACT|OVERDUE' } },
+      { type: 'button', style: 'primary', color: '#0f766e', height: 'sm', margin: 'xs', action: { type: 'postback', label: '👷 ดูงานตามชื่อช่าง', displayText: '✔ เลือกดูงานตามชื่อช่าง', data: 'MENU_ACT|BY_STAFF' } },
+      { type: 'button', style: 'primary', color: '#db2777', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🩷 งานรอตรวจรับ', displayText: '✔ ดูงานรอตรวจรับ', data: 'MENU_ACT|REVIEW' } },
+      { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🚧 งานติดขัด (อะไหล่/ปัญหา)', displayText: '✔ ดูงานติดขัด', data: 'MENU_ACT|BLOCKED' } },
+      { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📊 สรุปภาพรวมวันนี้ + ลงเวลา', displayText: '✔ ดูสรุปภาพรวมวันนี้', data: 'MENU_ACT|SUMMARY' } }
+    );
+  }
+
+  if (webAppUrl && String(webAppUrl).startsWith('https://')) {
+    buttons.push({
+      type: 'button',
+      style: 'link',
+      height: 'sm',
+      margin: 'sm',
+      action: { type: 'uri', label: '🌐 เปิดเว็บแอป (Dashboard / ปฏิทิน)', uri: webAppUrl }
+    });
+  }
+
+  return {
+    type: 'flex',
+    altText: 'เมนูคำสั่งระบบติดตามงานอาคารสถานที่',
+    contents: {
+      type: 'bubble',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#1e3a8a',
+        contents: [
+          { type: 'text', text: '📋 เมนูติดตามงาน SBAC', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: isStaffPrivate ? ('👷 โหมดช่าง: ' + senderStaff.name) : '👑 โหมดภาพรวมทั้งหมด', color: '#bfdbfe', size: 'xs', margin: 'xs' }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        contents: buttons
+      }
+    }
+  };
+}
+
+function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGroup) {
+  const settings = getSettingsMap_();
+  const webAppUrl = settings['WEB_APP_URL'] || '';
+  const role = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
+  const filterBySelf = (queryType === 'MY_TASKS') || (!isGroup && role === 'STAFF');
+
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const todayDate = new Date(todayIso + 'T00:00:00');
+  let openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+
+  if (filterBySelf) {
+    if (!senderStaff) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ยังไม่พบ LINE User ID ของคุณในระบบ กรุณาพิมพ์ /myid ส่งให้ Admin เพิ่มในหน้าทีมงานครับ' }]);
+      return;
+    }
+    openTasks = openTasks.filter(t => t.assignee === senderStaff.name);
+  }
+
+  // กรณี "สรุปภาพรวมวันนี้"
+  if (queryType === 'SUMMARY') {
+    const overdueCount = openTasks.filter(t => t.due_date && String(t.due_date).slice(0, 10) < todayIso).length;
+    const urgentCount = openTasks.filter(t => t.priority === 'ด่วนมาก' || t.priority === 'ด่วน').length;
+    const reviewCount = openTasks.filter(t => t.status === 'รอตรวจรับ').length;
+    const partsCount = openTasks.filter(t => t.status === 'รออะไหล่').length;
+    const issueCount = openTasks.filter(t => t.status === 'ติดปัญหา' || t.status === 'รอตัดสินใจ').length;
+    const inProgCount = openTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
+
+    // เช็กรายชื่อช่างที่ Clock in วันนี้
+    const todayAtt = getSheetObjects_(SHEETS.ATTENDANCE)
+      .filter(a => String(a.timestamp || '').startsWith(todayIso) && String(a.action || '').toLowerCase().includes('in'));
+    const clockedInNames = Array.from(new Set(todayAtt.map(a => a.staff_name).filter(Boolean)));
+
+    const bodyRows = [
+      { type: 'text', text: '📌 งานค้างทั้งหมด: ' + openTasks.length + ' รายการ', weight: 'bold', size: 'sm', color: '#0f172a' },
+      { type: 'text', text: '🔥 งานด่วน/ด่วนมาก: ' + urgentCount + '  |  ⏰ เกินกำหนด: ' + overdueCount, size: 'xs', color: overdueCount > 0 ? '#dc2626' : '#334155', weight: 'bold', margin: 'xs' },
+      { type: 'text', text: '🔵 กำลังทำ: ' + inProgCount + '  |  🩷 รอตรวจรับ: ' + reviewCount, size: 'xs', color: '#334155', margin: 'xs' },
+      { type: 'text', text: '🟠 รออะไหล่: ' + partsCount + '  |  🚨 ปัญหา/ตัดสินใจ: ' + issueCount, size: 'xs', color: '#334155', margin: 'xs' },
+      { type: 'separator', margin: 'md' },
+      { type: 'text', text: '🟢 ช่างที่ลงเวลาเข้างานวันนี้ (' + clockedInNames.length + ' คน):', weight: 'bold', size: 'xs', color: '#166534', margin: 'md' },
+      { type: 'text', text: clockedInNames.length ? clockedInNames.join(', ') : 'ยังไม่มีการ Clock in วันนี้', size: 'xs', color: '#334155', wrap: true, margin: 'xs' }
+    ];
+
+    const bubble = {
+      type: 'bubble',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#1e3a8a',
+        contents: [
+          { type: 'text', text: '📊 สรุปภาพรวมวันนี้ (' + todayIso + ')', color: '#ffffff', weight: 'bold', size: 'md' }
+        ]
+      },
+      body: { type: 'box', layout: 'vertical', backgroundColor: '#eff6ff', contents: bodyRows }
+    };
+    if (webAppUrl && webAppUrl.startsWith('https://')) {
+      bubble.footer = {
+        type: 'box', layout: 'vertical', backgroundColor: '#eff6ff',
+        contents: [{ type: 'button', style: 'secondary', height: 'sm', action: { type: 'uri', label: '🌐 เปิดเว็บแอปดูรายละเอียด', uri: webAppUrl } }]
+      };
+    }
+    sendLineReply_(channelToken, replyToken, [{ type: 'flex', altText: 'สรุปภาพรวมวันนี้ ' + todayIso, contents: bubble }]);
+    return;
+  }
+
+  let list = [];
+  let title = '', subtitle = '', headerBg = '#1e3a8a', bodyBg = '#f8fafc';
+  const scopeLabel = filterBySelf ? ('เฉพาะของ ' + senderStaff.name) : 'ภาพรวมทั้งหมด';
+
+  if (queryType === 'URGENT') {
+    list = openTasks
+      .filter(t => t.priority === 'ด่วนมาก' || t.priority === 'ด่วน')
+      .sort((a, b) => (a.priority === 'ด่วนมาก' ? 0 : 1) - (b.priority === 'ด่วนมาก' ? 0 : 1));
+    title = '🔥 รายการงานด่วน';
+    subtitle = scopeLabel + ' • พบ ' + list.length + ' รายการ';
+    headerBg = '#ea580c'; bodyBg = '#ffedd5';
+  } else if (queryType === 'OVERDUE') {
+    list = openTasks
+      .filter(t => t.due_date && String(t.due_date).slice(0, 10) < todayIso)
+      .map(t => {
+        const d = new Date(String(t.due_date).slice(0, 10) + 'T00:00:00');
+        const lateDays = Math.max(1, Math.floor((todayDate.getTime() - d.getTime()) / 86400000));
+        return { ...t, _lateDays: lateDays };
+      })
+      .sort((a, b) => b._lateDays - a._lateDays);
+    title = '⏰ รายการงานเกินกำหนด';
+    subtitle = scopeLabel + ' • เกินกำหนด ' + list.length + ' รายการ';
+    headerBg = '#dc2626'; bodyBg = '#fee2e2';
+  } else if (queryType === 'REVIEW') {
+    list = openTasks.filter(t => t.status === 'รอตรวจรับ');
+    title = '🩷 งานรอตรวจรับ';
+    subtitle = scopeLabel + ' • รอตรวจ ' + list.length + ' รายการ';
+    headerBg = '#db2777'; bodyBg = '#fce7f3';
+  } else if (queryType === 'BLOCKED') {
+    list = openTasks.filter(t => t.status === 'รออะไหล่' || t.status === 'ติดปัญหา' || t.status === 'รอตัดสินใจ');
+    title = '🚧 งานติดขัด (อะไหล่/ปัญหา/ตัดสินใจ)';
+    subtitle = scopeLabel + ' • พบ ' + list.length + ' รายการ';
+    headerBg = '#b45309'; bodyBg = '#fef3c7';
+  } else {
+    // MY_TASKS
+    list = openTasks;
+    title = '📋 งานค้างของ ' + (senderStaff ? senderStaff.name : 'ฉัน');
+    subtitle = 'งานที่ยังไม่ปิดทั้งหมด ' + list.length + ' รายการ';
+    headerBg = '#0284c7'; bodyBg = '#e0f2fe';
+  }
+
+  const flex = buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, list, webAppUrl);
+  sendLineReply_(channelToken, replyToken, [flex]);
+}
+
+function replyMenuStaffPicker_(channelToken, replyToken) {
+  const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
+  const workloadMap = getStaffWorkloadMap_();
+  const sorted = staffList.slice().sort((a, b) => (workloadMap[b.name] || 0) - (workloadMap[a.name] || 0)); // เรียงคนงานเยอะสุดขึ้นบนเพื่อตามงานง่าย
+
+  const buttons = sorted.slice(0, 12).map(s => {
+    const cnt = workloadMap[s.name] || 0;
+    const dot = cnt === 0 ? '🟢' : (cnt <= 3 ? '🟡' : '🔴');
+    const suffix = ' (' + cnt + ' งาน)';
+    const label = dot + ' ' + truncateStr_(s.name, Math.max(10, 38 - dot.length - suffix.length - 1)) + suffix;
+    return {
+      type: 'button',
+      style: 'secondary',
+      height: 'sm',
+      margin: 'xs',
+      action: {
+        type: 'postback',
+        label: truncateStr_(label, 38),
+        displayText: '✔ ดูงานของ: ' + s.name,
+        data: 'MENU_STAFF|' + s.staff_id
+      }
+    };
+  });
+
+  sendLineReply_(channelToken, replyToken, [{
+    type: 'flex',
+    altText: 'เลือกชื่อช่างเพื่อดูรายการงานค้าง',
+    contents: {
+      type: 'bubble',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#0f766e',
+        contents: [
+          { type: 'text', text: '👷 ดูงานตามชื่อช่าง', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: 'กดเลือกชื่อช่างเพื่อดูคิวงานค้างทั้งหมด', color: '#ccfbf1', size: 'xs', margin: 'xs' }
+        ]
+      },
+      body: { type: 'box', layout: 'vertical', spacing: 'xs', contents: buttons }
+    }
+  }]);
+}
+
+function replyMenuTasksByStaff_(channelToken, replyToken, staffId) {
+  const settings = getSettingsMap_();
+  const staff = getSheetObjects_(SHEETS.STAFF).find(s => String(s.staff_id) === String(staffId));
+  if (!staff) {
+    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ไม่พบรายชื่อช่างนี้ในระบบ' }]);
+    return;
+  }
+
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const todayDate = new Date(todayIso + 'T00:00:00');
+  const list = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => t.assignee === staff.name && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
+    .map(t => {
+      let lateDays = 0;
+      if (t.due_date && String(t.due_date).slice(0, 10) < todayIso) {
+        const d = new Date(String(t.due_date).slice(0, 10) + 'T00:00:00');
+        lateDays = Math.max(1, Math.floor((todayDate.getTime() - d.getTime()) / 86400000));
+      }
+      return { ...t, _lateDays: lateDays };
+    })
+    .sort((a, b) => b._lateDays - a._lateDays);
+
+  const flex = buildMenuTaskListFlex_(
+    '👷 งานค้างของ ' + staff.name,
+    'ทั้งหมด ' + list.length + ' รายการที่ยังไม่ปิด',
+    list.some(t => t._lateDays > 0) ? '#dc2626' : '#0f766e',
+    list.some(t => t._lateDays > 0) ? '#fee2e2' : '#f0fdfa',
+    list,
+    settings['WEB_APP_URL'] || ''
+  );
+  sendLineReply_(channelToken, replyToken, [flex]);
+}
+
+function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webAppUrl) {
+  const bodyContents = [];
+  if (!tasks || tasks.length === 0) {
+    bodyContents.push({
+      type: 'text',
+      text: '🎉 ไม่มีรายการงานในหมวดนี้ครับ',
+      size: 'sm',
+      color: '#166534',
+      weight: 'bold',
+      align: 'center',
+      margin: 'md'
+    });
+  } else {
+    tasks.slice(0, 10).forEach((t, idx) => {
+      if (idx > 0) bodyContents.push({ type: 'separator', margin: 'sm', color: '#cbd5e1' });
+      const stLabel = formatLineStatus_(t.status);
+      const lateBadge = t._lateDays > 0 ? (' • ⚠️ เลย ' + t._lateDays + ' วัน') : (t.due_date ? (' • 📅 ' + String(t.due_date).slice(0, 10)) : '');
+      const locBadge = t.location ? ('📍 ' + t.location + ' • ') : '';
+      bodyContents.push({
+        type: 'box',
+        layout: 'vertical',
+        margin: idx === 0 ? 'none' : 'sm',
+        contents: [
+          { type: 'text', text: (idx + 1) + '. ' + truncateStr_(t.description, 85), size: 'xs', weight: 'bold', wrap: true, color: '#0f172a' },
+          { type: 'text', text: locBadge + '👷 ' + (t.assignee || 'ยังไม่มอบหมาย') + ' • [' + stLabel + ']' + lateBadge, size: 'xxs', wrap: true, color: t._lateDays > 0 ? '#b91c1c' : '#475569', margin: 'xs' }
+        ]
+      });
+    });
+    if (tasks.length > 10) {
+      bodyContents.push({
+        type: 'text',
+        text: '...และอีก ' + (tasks.length - 10) + ' รายการ (กดเปิดเว็บแอปเพื่อดูทั้งหมด)',
+        size: 'xxs',
+        color: '#64748b',
+        margin: 'md',
+        align: 'center'
+      });
+    }
+  }
+
+  const bubble = {
+    type: 'bubble',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: headerBg,
+      contents: [
+        { type: 'text', text: truncateStr_(title, 38), color: '#ffffff', weight: 'bold', size: 'md', wrap: true },
+        { type: 'text', text: truncateStr_(subtitle, 45), color: '#f8fafc', size: 'xs', margin: 'xs' }
+      ]
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: bodyBg,
+      contents: bodyContents
+    }
+  };
+
+  if (webAppUrl && String(webAppUrl).startsWith('https://')) {
+    bubble.footer = {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: bodyBg,
+      contents: [{
+        type: 'button',
+        style: 'secondary',
+        height: 'sm',
+        action: { type: 'uri', label: '🌐 เปิดดูทั้งหมดในเว็บแอป', uri: webAppUrl }
+      }]
+    };
+  }
+
+  return {
+    type: 'flex',
+    altText: title + ' (' + (tasks ? tasks.length : 0) + ' รายการ)',
+    contents: bubble
+  };
 }
