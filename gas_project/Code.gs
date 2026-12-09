@@ -57,7 +57,7 @@ function setupDatabase() {
     'priority', 'status', 'progress', 'due_date', 'remarks',
     'created_at', 'updated_at', 'scheduled_at', 'notify_lead_type',
     'notified_prejob', 'notified_delay', 'notified_completion',
-    'rework_count', 'initial_photo_url', 'location'
+    'rework_count', 'initial_photo_url', 'location', 'is_hidden'
   ], '#0f766e');
 
   ensureSheet_(ss, SHEETS.TASK_LOGS, [
@@ -505,12 +505,16 @@ function getDashboardData(token) {
     photoCountMap[tid] = (photoCountMap[tid] || 0) + ids.length;
   });
 
-  const enrichedSubTasks = subTasks.map(t => ({
-    ...t,
-    progress: Number(t.progress) || 0,
-    photo_count: photoCountMap[t.task_id] || 0,
-    log_count: logCountMap[t.task_id] || 0
-  }));
+  const enrichedSubTasks = subTasks
+    .map(t => ({
+      ...t,
+      progress: Number(t.progress) || 0,
+      photo_count: photoCountMap[t.task_id] || 0,
+      log_count: logCountMap[t.task_id] || 0,
+      is_hidden: isTrue_(t.is_hidden)
+    }))
+    // เฉพาะ Admin เท่านั้นที่มองเห็นรายการที่ถูกซ่อน (เพื่อกดเปิดดู/เลิกซ่อนได้)
+    .filter(t => user.role === 'ADMIN' || !t.is_hidden);
 
   const staffList = getSheetObjects_(SHEETS.STAFF)
     .filter(s => isTrue_(s.is_active))
@@ -946,6 +950,35 @@ function deleteSubTask(token, taskId) {
     }
   }
   throw new Error('ไม่พบรายการงานที่ต้องการลบ');
+}
+
+/**
+ * ซ่อน / เลิกซ่อนรายการงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin เท่านั้น)
+ */
+function setSubTaskHidden(token, taskId, isHidden) {
+  requireAuth_(token, 'ADMIN');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+
+  // ตรวจสอบว่ามีคอลัมน์ is_hidden แล้วหรือยัง (ถ้ายังไม่มีให้สร้างให้อัตโนมัติ)
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  let hiddenCol = headers.indexOf('is_hidden') + 1;
+  if (hiddenCol === 0) {
+    hiddenCol = sheet.getLastColumn() + 1;
+    sheet.getRange(1, hiddenCol).setValue('is_hidden').setBackground('#0f766e').setFontColor('#ffffff').setFontWeight('bold');
+  }
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(taskId)) {
+      if (isHidden && String(data[i][6]) !== 'เสร็จสิ้น') {
+        throw new Error('สามารถซ่อนได้เฉพาะงานที่มีสถานะ "เสร็จสิ้น" แล้วเท่านั้น');
+      }
+      sheet.getRange(i + 1, hiddenCol).setValue(Boolean(isHidden));
+      return { success: true, is_hidden: Boolean(isHidden) };
+    }
+  }
+  throw new Error('ไม่พบรายการงานที่ต้องการซ่อน/เลิกซ่อน');
 }
 
 // ============================================================================

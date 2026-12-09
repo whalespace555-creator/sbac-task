@@ -351,6 +351,10 @@
               class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition">
               👤 งานฉัน
             </button>
+            <button id="btnShowHidden" onclick="toggleShowHiddenTasks()" title="แสดง/ซ่อนงานที่ Admin ซ่อนไว้"
+              class="hidden px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-slate-50 hover:bg-purple-50 hover:border-purple-400 transition">
+              🙈 งานที่ซ่อน (0)
+            </button>
           </div>
 
           <!-- สลับมุมมอง รายการ / KANBAN / ปฏิทิน -->
@@ -1199,8 +1203,10 @@
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
-      // เฉพาะ Admin เท่านั้นที่เห็นและจัดการเมนู "ตั้งค่า & ทีมงาน" ได้
+      // เฉพาะ Admin เท่านั้นที่เห็นและจัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้
       document.getElementById('btnOpenSettings').classList.toggle('hidden', !isAdmin);
+      document.getElementById('btnShowHidden').classList.toggle('hidden', !isAdmin);
+      STATE.showHiddenTasks = false;
 
       // จำกัดตัวเลือกปิดงาน/ตรวจรับเฉพาะ Admin และหัวหน้างาน
       document.getElementById('optStepVerify').disabled = !isManager;
@@ -1268,7 +1274,15 @@
     }
 
     function renderKPIs() {
-      const subs = STATE.subTasks;
+      const hiddenCount = STATE.subTasks.filter(t => t.is_hidden).length;
+      const hiddenBtn = document.getElementById('btnShowHidden');
+      if (hiddenBtn) {
+        hiddenBtn.textContent = STATE.showHiddenTasks
+          ? `👁️ กำลังแสดงงานที่ซ่อน (${hiddenCount})`
+          : `🙈 งานที่ซ่อน (${hiddenCount})`;
+      }
+
+      const subs = STATE.showHiddenTasks ? STATE.subTasks : STATE.subTasks.filter(t => !t.is_hidden);
       const total = subs.length;
       const countBy = st => subs.filter(t => t.status === st).length;
 
@@ -1307,6 +1321,39 @@
         btn.classList.add('bg-slate-50');
       }
       renderDashboardViews();
+    }
+
+    function toggleShowHiddenTasks() {
+      STATE.showHiddenTasks = !STATE.showHiddenTasks;
+      const btn = document.getElementById('btnShowHidden');
+      if (STATE.showHiddenTasks) {
+        btn.classList.add('bg-purple-700', 'text-white', 'border-purple-700');
+        btn.classList.remove('bg-slate-50');
+      } else {
+        btn.classList.remove('bg-purple-700', 'text-white', 'border-purple-700');
+        btn.classList.add('bg-slate-50');
+      }
+      renderKPIs();
+      renderDashboardViews();
+    }
+
+    async function toggleSubTaskHidden(taskId, isHidden) {
+      try {
+        showLoader(isHidden ? 'กำลังซ่อนรายการงานที่เสร็จสิ้น...' : 'กำลังเลิกซ่อนรายการงาน...');
+        await callServer('setSubTaskHidden', STATE.token, taskId, isHidden);
+        await loadDashboard();
+        Swal.fire({
+          icon: 'success',
+          title: isHidden ? 'ซ่อนรายการงานเรียบร้อย' : 'นำรายการกลับมาแสดงแล้ว',
+          text: isHidden ? 'ข้อมูลยังคงอยู่ในศูนย์รายงาน และ Admin กดดู/เลิกซ่อนได้จากปุ่ม "🙈 งานที่ซ่อน"' : '',
+          timer: 1800,
+          showConfirmButton: false
+        });
+      } catch (err) {
+        Swal.fire('ไม่สามารถทำรายการได้', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     function onDashDatePresetChange() {
@@ -1501,6 +1548,7 @@
       const { start, end } = getDashDateBounds();
 
       return STATE.subTasks.filter(t => {
+        if (!STATE.showHiddenTasks && t.is_hidden) return false;
         if (mtId && t.main_task_id !== mtId) return false;
         if (loc && String(t.location || '').trim() !== loc) return false;
         if (status && t.status !== status) return false;
@@ -1768,7 +1816,10 @@
 
                     <div class="flex items-center justify-between md:justify-end gap-2.5 shrink-0 pl-5 md:pl-0">
                       <div class="flex flex-col items-end gap-1">
-                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stClass}">${escapeHtml(t.status)}</span>
+                        <div class="flex items-center gap-1">
+                          ${t.is_hidden ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">🙈 ซ่อนอยู่</span>' : ''}
+                          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold border ${stClass}">${escapeHtml(t.status)}</span>
+                        </div>
                         <div class="w-20 bg-slate-200 rounded-full h-1.5 overflow-hidden" title="ความคืบหน้า ${t.progress}%">
                           <div class="bg-blue-600 h-1.5" style="width:${t.progress}%"></div>
                         </div>
@@ -1777,6 +1828,13 @@
                         class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-sm transition">
                         📷 อัปเดต / ภาพ
                       </button>
+                      ${STATE.user && STATE.user.role === 'ADMIN' && t.status === 'เสร็จสิ้น' ? (
+                        t.is_hidden
+                          ? `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', false)" title="เลิกซ่อนรายการนี้"
+                              class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition">👁️ เลิกซ่อน</button>`
+                          : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin)"
+                              class="px-2.5 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm transition">🙈 ซ่อน</button>`
+                      ) : ''}
                       ${isAdmin && t.status === 'เสร็จสิ้น' ? `
                         <button onclick="openReworkPrompt('${escapeAttr(t.task_id)}')" title="เรียกงานกลับมาแก้ไข (Rework)"
                           class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition">🔄 งานแก้</button>
