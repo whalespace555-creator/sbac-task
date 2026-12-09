@@ -569,7 +569,7 @@ function handleLinePostback_(channelToken, ev) {
       newProgress = 100;
     } else if (draft.tag === 'เสร็จสิ้น') {
       stepType = 'หลังดำเนินการ';
-      newStatus = (draft.senderRole === 'ADMIN') ? 'เสร็จสิ้น' : 'รอตรวจรับ';
+      newStatus = (draft.senderRole === 'ADMIN' || draft.senderRole === 'SUPERVISOR') ? 'เสร็จสิ้น' : 'รอตรวจรับ';
       newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
     } else if (draft.tag === 'ซื้ออะไหล่') {
       stepType = 'ขออนุมัติซื้ออะไหล่';
@@ -870,7 +870,7 @@ function runPeriodicTaskAlerts() {
 // 7. ADMIN SETUP RPCs (SET LINE WEBHOOK & AUTO TRIGGERS)
 // ============================================================================
 function setLineWebhook(token, webAppUrl) {
-  requireAuth_(token, true);
+  requireAuth_(token, 'ADMIN');
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const url = String(webAppUrl || settings['WEB_APP_URL'] || '').trim();
@@ -893,7 +893,7 @@ function setLineWebhook(token, webAppUrl) {
 }
 
 function setupAutoTriggers(token) {
-  requireAuth_(token, true);
+  requireAuth_(token, 'ADMIN');
   ScriptApp.getProjectTriggers().forEach(tr => {
     const fn = tr.getHandlerFunction();
     if (fn === 'sendDailyScheduleSummary' || fn === 'runPeriodicTaskAlerts') {

@@ -138,8 +138,7 @@
           class="w-full bg-blue-800 hover:bg-blue-900 text-white font-semibold py-3 rounded-xl shadow transition">
           เข้าสู่ระบบ
         </button>
-        <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง หัวหน้างาน (Admin) และ
-          ผู้ปฏิบัติงาน (Staff)</p>
+        <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน</p>
       </form>
     </div>
   </div>
@@ -983,10 +982,11 @@
                 class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">สิทธิ์</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
               <select id="sfRole" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white">
                 <option value="STAFF">ผู้ปฏิบัติงาน</option>
-                <option value="ADMIN">หัวหน้างาน</option>
+                <option value="SUPERVISOR">หัวหน้างาน</option>
+                <option value="ADMIN">Admin (ผู้ดูแลระบบ)</option>
               </select>
             </div>
             <div>
@@ -1122,10 +1122,11 @@
         STATE.orgName = initInfo.orgName;
         document.getElementById('loginOrgName').textContent = 'ระบบบันทึกและติดตาม' + initInfo.orgName;
 
+        const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : 'ผู้ปฏิบัติงาน');
         const sel = document.getElementById('loginStaffSelect');
         sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
           initInfo.staffList.map(s =>
-            `<option value="${escapeAttr(s.staff_id)}">${escapeHtml(s.name)} (${s.role === 'ADMIN' ? 'หัวหน้างาน' : 'ผู้ปฏิบัติงาน'})</option>`
+            `<option value="${escapeAttr(s.staff_id)}">${escapeHtml(s.name)} (${roleName(s.role)})</option>`
           ).join('');
 
         if (STATE.token) {
@@ -1183,19 +1184,27 @@
       showLoginView();
     }
 
+    function canManageTasks() {
+      return STATE.user && (STATE.user.role === 'ADMIN' || STATE.user.role === 'SUPERVISOR');
+    }
+
     async function enterApp() {
       document.getElementById('loginView').classList.add('hidden');
       document.getElementById('appView').classList.remove('hidden');
 
       const isAdmin = STATE.user.role === 'ADMIN';
+      const isManager = canManageTasks();
+      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : '👷 ผู้ปฏิบัติงาน');
+
       document.getElementById('navUserName').textContent = STATE.user.name;
-      document.getElementById('navUserRoleBadge').textContent = isAdmin ? '👑 หัวหน้างาน (Admin)' : '👷 ผู้ปฏิบัติงาน (Staff)';
-      document.getElementById('btnAddMainTask').classList.toggle('hidden', !isAdmin);
+      document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
+      document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
+      // เฉพาะ Admin เท่านั้นที่เห็นและจัดการเมนู "ตั้งค่า & ทีมงาน" ได้
       document.getElementById('btnOpenSettings').classList.toggle('hidden', !isAdmin);
 
-      // จำกัดตัวเลือกสำหรับ Staff ในหน้าอัปเดตงาน
-      document.getElementById('optStepVerify').disabled = !isAdmin;
-      document.getElementById('optStatusDone').disabled = !isAdmin;
+      // จำกัดตัวเลือกปิดงาน/ตรวจรับเฉพาะ Admin และหัวหน้างาน
+      document.getElementById('optStepVerify').disabled = !isManager;
+      document.getElementById('optStatusDone').disabled = !isManager;
 
       await loadDashboard();
     }
@@ -1686,7 +1695,7 @@
 
     function renderTaskGroups(preFilteredSubs) {
       const container = document.getElementById('taskGroupsContainer');
-      const isAdmin = STATE.user.role === 'ADMIN';
+      const isAdmin = canManageTasks();
       const filteredSubs = preFilteredSubs || getFilteredSubTasks();
       const mtFilter = document.getElementById('filterMainTask').value;
       const hasAnyFilter = Boolean(
@@ -1823,7 +1832,7 @@
       document.getElementById('pmPhotoInput').value = '';
       document.getElementById('pmNote').value = '';
       document.getElementById('pmStepType').value = 'ระหว่างดำเนินการ';
-      document.getElementById('pmStatusAfter').value = task.status === 'เสร็จสิ้น' && STATE.user.role !== 'ADMIN' ? 'รอตรวจรับ' : (task.status === 'รอดำเนินการ' ? 'กำลังดำเนินการ' : task.status);
+      document.getElementById('pmStatusAfter').value = task.status === 'เสร็จสิ้น' && !canManageTasks() ? 'รอตรวจรับ' : (task.status === 'รอดำเนินการ' ? 'กำลังดำเนินการ' : task.status);
       document.getElementById('pmProgressRange').value = task.progress || 50;
       document.getElementById('pmProgressVal').textContent = (task.progress || 50) + '%';
 
@@ -1839,7 +1848,7 @@
       else if (step === 'ระหว่างดำเนินการ') { stEl.value = 'กำลังดำเนินการ'; prEl.value = 50; }
       else if (step === 'หลังดำเนินการ') { stEl.value = 'รอตรวจรับ'; prEl.value = 90; }
       else if (step === 'แจ้งปัญหา') { stEl.value = 'ติดปัญหา'; }
-      else if (step === 'ตรวจรับงาน' && STATE.user.role === 'ADMIN') { stEl.value = 'เสร็จสิ้น'; prEl.value = 100; }
+      else if (step === 'ตรวจรับงาน' && canManageTasks()) { stEl.value = 'เสร็จสิ้น'; prEl.value = 100; }
       document.getElementById('pmProgressVal').textContent = prEl.value + '%';
     }
 
@@ -2360,15 +2369,15 @@
       tbody.innerHTML = STATE.adminStaffList.map(s => `
         <tr>
           <td class="px-3 py-2 font-medium">${escapeHtml(s.name)}</td>
-          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">หัวหน้างาน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">ผู้ปฏิบัติงาน</span>'}</td>
+          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">🛡️ Admin</span>' : (s.role === 'SUPERVISOR' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">👑 หัวหน้างาน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">👷 ผู้ปฏิบัติงาน</span>')}</td>
           <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
           <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
           <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
           <td class="px-3 py-2 text-right whitespace-nowrap space-x-2">
             <button onclick="editStaffRow('${escapeAttr(s.staff_id)}')" class="text-xs text-blue-700 hover:underline font-semibold">แก้ไข</button>
             ${STATE.user && String(STATE.user.staff_id) !== String(s.staff_id)
-              ? `<button onclick="confirmDeleteStaff('${escapeAttr(s.staff_id)}')" class="text-xs text-rose-600 hover:underline font-semibold">ลบ</button>`
-              : '<span class="text-[11px] text-slate-400">(คุณ)</span>'}
+          ? `<button onclick="confirmDeleteStaff('${escapeAttr(s.staff_id)}')" class="text-xs text-rose-600 hover:underline font-semibold">ลบ</button>`
+          : '<span class="text-[11px] text-slate-400">(คุณ)</span>'}
           </td>
         </tr>
       `).join('');

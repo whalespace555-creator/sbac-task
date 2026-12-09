@@ -117,10 +117,11 @@ function setupDatabase() {
   const staffSheet = ss.getSheetByName(SHEETS.STAFF);
   if (staffSheet.getLastRow() <= 1) {
     const defaultStaff = [
-      ['STF-001', 'หัวหน้างานอาคารสถานที่', 'ADMIN', '1234', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-002', 'ช่างสมชาย', 'STAFF', '1111', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-003', 'ช่างวิชัย', 'STAFF', '2222', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-004', 'ช่างประสิทธิ์', 'STAFF', '3333', 'งานอาคารสถานที่', '', true, '']
+      ['STF-001', 'Admin ระบบ', 'ADMIN', '9999', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-002', 'หัวหน้างานอาคารสถานที่', 'SUPERVISOR', '1234', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-003', 'ช่างสมชาย', 'STAFF', '1111', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-004', 'ช่างวิชัย', 'STAFF', '2222', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-005', 'ช่างประสิทธิ์', 'STAFF', '3333', 'งานอาคารสถานที่', '', true, '']
     ];
     staffSheet.getRange(2, 1, defaultStaff.length, defaultStaff[0].length).setValues(defaultStaff);
     // ตั้งฟอร์แมตคอลัมน์ PIN และ Telegram Chat ID เป็นข้อความ
@@ -457,13 +458,20 @@ function getSessionUser_(token) {
   }
 }
 
-function requireAuth_(token, requireAdmin) {
+function requireAuth_(token, minRole) {
   const user = getSessionUser_(token);
   if (!user) {
     throw new Error('SESSION_EXPIRED: กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
   }
-  if (requireAdmin && user.role !== 'ADMIN') {
-    throw new Error('FORBIDDEN: เฉพาะหัวหน้างาน (Admin) เท่านั้นที่ทำรายการนี้ได้');
+  const role = String(user.role || '').toUpperCase();
+  if (minRole === 'ADMIN') {
+    if (role !== 'ADMIN') {
+      throw new Error('FORBIDDEN: เฉพาะ Admin (ผู้ดูแลระบบ) เท่านั้นที่ทำรายการนี้ได้');
+    }
+  } else if (minRole === 'SUPERVISOR' || minRole === true) {
+    if (role !== 'ADMIN' && role !== 'SUPERVISOR') {
+      throw new Error('FORBIDDEN: เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่ทำรายการนี้ได้');
+    }
   }
   return user;
 }
@@ -992,8 +1000,8 @@ function addTaskProgress(token, payload) {
     let statusAfter = payload.status_after || taskRow[6];
     let progress = payload.progress !== undefined ? Number(payload.progress) : Number(taskRow[7]);
 
-    // ผู้ปฏิบัติงาน (STAFF) ไม่สามารถปิดงานเป็น "เสร็จสิ้น" เองได้ ต้องส่ง "รอตรวจรับ" ให้หัวหน้างานตรวจ
-    if (user.role !== 'ADMIN' && statusAfter === 'เสร็จสิ้น') {
+    // ผู้ปฏิบัติงาน (STAFF) ไม่สามารถปิดงานเป็น "เสร็จสิ้น" เองได้ ต้องส่ง "รอตรวจรับ" ให้หัวหน้างาน/Admin ตรวจ
+    if (user.role !== 'ADMIN' && user.role !== 'SUPERVISOR' && statusAfter === 'เสร็จสิ้น') {
       statusAfter = 'รอตรวจรับ';
     }
     if (statusAfter === 'เสร็จสิ้น') progress = 100;
@@ -1151,10 +1159,10 @@ function formatFolderName_(seqNo, title) {
 }
 
 // ============================================================================
-// 9. ADMIN MANAGEMENT: STAFF & NOTIFICATION SETTINGS
+// 9. ADMIN MANAGEMENT: STAFF & NOTIFICATION SETTINGS (ADMIN ONLY)
 // ============================================================================
 function getAdminSettingsBundle(token) {
-  requireAuth_(token, true);
+  requireAuth_(token, 'ADMIN');
   return {
     success: true,
     staffList: getSheetObjects_(SHEETS.STAFF),
@@ -1163,7 +1171,7 @@ function getAdminSettingsBundle(token) {
 }
 
 function deleteStaffMember(token, staffId) {
-  const user = requireAuth_(token, true);
+  const user = requireAuth_(token, 'ADMIN');
   if (String(user.staff_id) === String(staffId)) {
     throw new Error('ไม่สามารถลบบัญชีที่กำลังเข้าสู่ระบบอยู่ได้');
   }
@@ -1172,7 +1180,7 @@ function deleteStaffMember(token, staffId) {
   const sheet = ss.getSheetByName(SHEETS.STAFF);
   const data = sheet.getDataRange().getValues();
 
-  // ตรวจสอบว่าต้องเหลือหัวหน้างาน (ADMIN) ที่ใช้งานอยู่อย่างน้อย 1 คน
+  // ตรวจสอบว่าต้องเหลือ Admin ที่ใช้งานอยู่อย่างน้อย 1 คน
   let targetRow = -1;
   let targetRole = '';
   let activeAdminCount = 0;
@@ -1188,7 +1196,7 @@ function deleteStaffMember(token, staffId) {
 
   if (targetRow === -1) throw new Error('ไม่พบรายชื่อที่ต้องการลบ');
   if (targetRole === 'ADMIN' && activeAdminCount <= 1) {
-    throw new Error('ไม่สามารถลบหัวหน้างานคนสุดท้ายในระบบได้');
+    throw new Error('ไม่สามารถลบ Admin คนสุดท้ายในระบบได้');
   }
 
   sheet.deleteRow(targetRow);
@@ -1196,7 +1204,7 @@ function deleteStaffMember(token, staffId) {
 }
 
 function saveStaffMember(token, payload) {
-  requireAuth_(token, true);
+  requireAuth_(token, 'ADMIN');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.STAFF);
   const data = sheet.getDataRange().getValues();
@@ -1239,7 +1247,7 @@ function saveStaffMember(token, payload) {
 }
 
 function saveSystemSettings(token, payload) {
-  requireAuth_(token, true);
+  requireAuth_(token, 'ADMIN');
   const allowedKeys = [
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL',
@@ -1254,7 +1262,7 @@ function saveSystemSettings(token, payload) {
 }
 
 function testNotificationChannel(token, channel) {
-  const user = requireAuth_(token, true);
+  const user = requireAuth_(token, 'ADMIN');
   const settings = getSettingsMap_();
 
   if (channel === 'EMAIL') {
@@ -1372,9 +1380,10 @@ function sendNotification_(info) {
         if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
       }
 
-      // ส่งส่วนตัวถึงหัวหน้างาน (ADMIN) ทุกคนที่มี LINE User ID (ป้องกันหัวหน้างานบางคนตกหล่นไม่ได้รับแจ้งเตือน)
+      // ส่งส่วนตัวถึงหัวหน้างาน (SUPERVISOR) และ Admin ทุกคนที่มี LINE User ID
       activeStaff.forEach(s => {
-        if (String(s.role).toUpperCase() === 'ADMIN') {
+        const r = String(s.role).toUpperCase();
+        if (r === 'ADMIN' || r === 'SUPERVISOR') {
           targetIds.add(String(s.line_user_id).trim());
         }
       });
