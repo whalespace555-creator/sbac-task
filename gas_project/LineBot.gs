@@ -596,6 +596,7 @@ function handleLinePostback_(channelToken, ev) {
     subSheet.getRange(rowIdx, 7).setValue(newStatus);
     subSheet.getRange(rowIdx, 8).setValue(newProgress);
     subSheet.getRange(rowIdx, 12).setValue(now);
+    invalidateStaffWorkloadCache_();
 
     // ตอบกลับด้วย Flex Card สีพื้นหลังตามสถานะงาน
     const replyCard = buildStatusResponseFlex_({
@@ -929,8 +930,9 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
   subSheet.appendRow([
     taskId, state.mainTaskId, subNo, state.description, assigneeName,
     'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
-    now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || ''
+    now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || '', false
   ]);
+  invalidateStaffWorkloadCache_();
 
   if (driveFileId) {
     const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
@@ -1231,18 +1233,36 @@ function normalizeDateInput_(raw) {
 }
 
 function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
-  const buttons = staffList.slice(0, 12).map(s => ({
-    type: 'button',
-    style: 'secondary',
-    height: 'sm',
-    margin: 'xs',
-    action: {
-      type: 'postback',
-      label: '👷 ' + truncateStr_(s.name, 34),
-      displayText: '✔ มอบหมายช่าง: ' + s.name,
-      data: 'NJ_STF|' + draftId + '|' + s.staff_id
-    }
-  }));
+  // ดึงตัวนับงานค้างจาก CacheService (~10ms) เพื่อแสดงภาระงานและเรียงคนว่างขึ้นบนสุด
+  const workloadMap = getStaffWorkloadMap_();
+  const sortedStaff = staffList.slice().sort((a, b) => {
+    const wa = workloadMap[a.name] || 0;
+    const wb = workloadMap[b.name] || 0;
+    if (wa !== wb) return wa - wb; // เรียงคนงานน้อย/ว่างขึ้นก่อน
+    const ra = String(a.role || '').toUpperCase() === 'STAFF' ? 0 : 1;
+    const rb = String(b.role || '').toUpperCase() === 'STAFF' ? 0 : 1;
+    return ra - rb; // ให้ตำแหน่งช่าง (STAFF) ขึ้นก่อนเมื่อจำนวนงานเท่ากัน
+  });
+
+  const buttons = sortedStaff.slice(0, 12).map(s => {
+    const cnt = workloadMap[s.name] || 0;
+    const dot = cnt === 0 ? '🟢' : (cnt <= 3 ? '🟡' : '🔴');
+    const suffix = cnt === 0 ? ' (ว่าง 0 งาน)' : (' (ค้าง ' + cnt + ' งาน)');
+    const maxNameLen = Math.max(10, 38 - dot.length - suffix.length - 1);
+    const btnLabel = dot + ' ' + truncateStr_(s.name, maxNameLen) + suffix;
+    return {
+      type: 'button',
+      style: 'secondary',
+      height: 'sm',
+      margin: 'xs',
+      action: {
+        type: 'postback',
+        label: truncateStr_(btnLabel, 38),
+        displayText: '✔ มอบหมายช่าง: ' + s.name,
+        data: 'NJ_STF|' + draftId + '|' + s.staff_id
+      }
+    };
+  });
   buttons.push({
     type: 'button',
     style: 'link',
@@ -1270,6 +1290,7 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
         spacing: 'xs',
         contents: [
           { type: 'text', text: '📝 ' + truncateStr_(desc, 120), wrap: true, size: 'sm', margin: 'none', color: '#334155' },
+          { type: 'text', text: '🟢 ว่าง (0) • 🟡 ปกติ (1-3) • 🔴 งานแน่น (4+) [เรียงงานน้อยสุดขึ้นก่อน]', size: 'xxs', color: '#64748b', wrap: true, margin: 'xs' },
           { type: 'separator', margin: 'md' },
           ...buttons
         ]

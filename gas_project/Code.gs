@@ -759,6 +759,7 @@ function createSubTask(token, payload) {
 
     if (!row[3]) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
     sheet.appendRow(row);
+    invalidateStaffWorkloadCache_();
 
     const isEmergency = (row[5] === 'ด่วนมาก');
     sendNotification_({
@@ -841,6 +842,7 @@ function updateSubTask(token, payload) {
       }
 
       // แจ้งเตือนหากมีการเปลี่ยนผู้รับผิดชอบ, ยกเลิกงาน, เลื่อนนัด หรือเปลี่ยนสถานะ
+      if (oldAssignee !== newAssignee || oldStatus !== newStatus) invalidateStaffWorkloadCache_();
       const scheduleChanged = String(oldScheduled) !== String(newScheduled);
       if (oldAssignee !== newAssignee || oldStatus !== newStatus || scheduleChanged) {
         const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
@@ -917,6 +919,7 @@ function reopenTaskForRework(token, payload) {
       ]);
 
       const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
+      invalidateStaffWorkloadCache_();
       sendNotification_({
         event: '🔁 แจ้งเตือนงานแก้ / งานเคลม (Rework ครั้งที่ ' + newCount + ')',
         mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : data[i][1],
@@ -946,6 +949,7 @@ function deleteSubTask(token, taskId) {
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(taskId)) {
       sheet.deleteRow(i + 1);
+      invalidateStaffWorkloadCache_();
       return { success: true };
     }
   }
@@ -1091,6 +1095,7 @@ function addTaskProgress(token, payload) {
     subSheet.getRange(rowIdx, 7).setValue(statusAfter);
     subSheet.getRange(rowIdx, 8).setValue(progress);
     subSheet.getRange(rowIdx, 12).setValue(now);
+    invalidateStaffWorkloadCache_();
 
     // ส่งแจ้งเตือน Email / LINE OA (หากหัวหน้าปิดงานเสร็จสิ้น ให้แจ้งเตือนตรงถึงช่างที่รับผิดชอบด้วย)
     const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
@@ -1539,4 +1544,38 @@ function escapeHtml_(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+/**
+ * นับจำนวนงานค้างของช่างแต่ละคนแบบเร็วมาก (อ่านจาก CacheService ~10ms, ถ้าไม่มีแคชอ่านเฉพาะ 3 คอลัมน์ E:G)
+ */
+function getStaffWorkloadMap_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('STAFF_WORKLOAD_CACHE');
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const map = {};
+  if (sheet && sheet.getLastRow() > 1) {
+    // อ่านเฉพาะคอลัมน์ E (ผู้รับผิดชอบ), F (ความเร่งด่วน), G (สถานะ) เพื่อความเร็วสูงสุด
+    const vals = sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      const assignee = String(vals[i][0] || '').trim();
+      const status = String(vals[i][2] || '').trim();
+      if (!assignee) continue;
+      if (status === 'เสร็จสิ้น' || status === 'ยกเลิก') continue;
+      map[assignee] = (map[assignee] || 0) + 1;
+    }
+  }
+  cache.put('STAFF_WORKLOAD_CACHE', JSON.stringify(map), 600); // แคชไว้ 10 นาที
+  return map;
+}
+
+function invalidateStaffWorkloadCache_() {
+  try {
+    CacheService.getScriptCache().remove('STAFF_WORKLOAD_CACHE');
+  } catch (e) {}
 }
