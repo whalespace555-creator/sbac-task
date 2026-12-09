@@ -1659,16 +1659,6 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
     );
   }
 
-  if (webAppUrl && String(webAppUrl).startsWith('https://')) {
-    buttons.push({
-      type: 'button',
-      style: 'link',
-      height: 'sm',
-      margin: 'sm',
-      action: { type: 'uri', label: '🌐 เปิดเว็บแอป (Dashboard / ปฏิทิน)', uri: webAppUrl }
-    });
-  }
-
   return {
     type: 'flex',
     altText: 'เมนูคำสั่งระบบติดตามงานอาคารสถานที่',
@@ -1748,12 +1738,6 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
       },
       body: { type: 'box', layout: 'vertical', backgroundColor: '#eff6ff', contents: bodyRows }
     };
-    if (webAppUrl && webAppUrl.startsWith('https://')) {
-      bubble.footer = {
-        type: 'box', layout: 'vertical', backgroundColor: '#eff6ff',
-        contents: [{ type: 'button', style: 'secondary', height: 'sm', action: { type: 'uri', label: '🌐 เปิดเว็บแอปดูรายละเอียด', uri: webAppUrl } }]
-      };
-    }
     sendLineReply_(channelToken, replyToken, [{ type: 'flex', altText: 'สรุปภาพรวมวันนี้ ' + todayIso, contents: bubble }]);
     return;
   }
@@ -1910,7 +1894,7 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
     if (tasks.length > 10) {
       bodyContents.push({
         type: 'text',
-        text: '...และอีก ' + (tasks.length - 10) + ' รายการ (กดเปิดเว็บแอปเพื่อดูทั้งหมด)',
+        text: '...และอีก ' + (tasks.length - 10) + ' รายการ',
         size: 'xxs',
         color: '#64748b',
         margin: 'md',
@@ -1937,20 +1921,6 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
       contents: bodyContents
     }
   };
-
-  if (webAppUrl && String(webAppUrl).startsWith('https://')) {
-    bubble.footer = {
-      type: 'box',
-      layout: 'vertical',
-      backgroundColor: bodyBg,
-      contents: [{
-        type: 'button',
-        style: 'secondary',
-        height: 'sm',
-        action: { type: 'uri', label: '🌐 เปิดดูทั้งหมดในเว็บแอป', uri: webAppUrl }
-      }]
-    };
-  }
 
   return {
     type: 'flex',
