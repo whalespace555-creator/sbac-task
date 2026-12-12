@@ -90,16 +90,15 @@ function handleLineMessage_(channelToken, ev) {
       if (ocrResult.extracted_note) ocrMetaParts.push('ข้อความ: ' + ocrResult.extracted_note);
       const ocrSummary = ocrMetaParts.length ? '[Gemini OCR] ' + ocrMetaParts.join(' | ') : '';
 
-      const tagLower = String(ocrResult.tag).toLowerCase();
-      if (tagLower.includes('clock in') || tagLower.includes('clockin')) {
-        recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'Clock in', imgMsgId, ocrSummary);
+      const ocrCmd = detectLineCommand_(ocrResult.tag);
+      const senderRole = senderStaff ? String(senderStaff.role || '').toUpperCase() : 'STAFF';
+      const isSupervisorOrAdmin = (senderRole === 'ADMIN' || senderRole === 'SUPERVISOR');
+
+      if (ocrCmd && ocrCmd.type === 'ATTENDANCE') {
+        recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, ocrCmd.action, imgMsgId, ocrSummary);
         return;
       }
-      if (tagLower.includes('clock out') || tagLower.includes('clockout')) {
-        recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'Clock out', imgMsgId, ocrSummary);
-        return;
-      }
-      if (tagLower.includes('newjob') || tagLower.includes('เปิดงานใหม่')) {
+      if (ocrCmd && ocrCmd.type === 'NEW_JOB') {
         const draftId = 'LNJ_' + Date.now();
         cache.put(draftId, JSON.stringify({
           chatId: chatId,
@@ -118,65 +117,59 @@ function handleLineMessage_(channelToken, ev) {
         sendLineReply_(channelToken, replyToken, msgs);
         return;
       }
-
-      // แท็ก กำลังทำงาน / เสร็จแล้วคับ / ปิดงาน / เสร็จสิ้น / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ จาก Gemini OCR
-      const matchedTag = ['กำลังทำงาน', 'เสร็จแล้วคับ', 'ปิดงาน', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ'].find(t => ocrResult.tag.indexOf(t) > -1);
-      if (matchedTag) {
+      if (ocrCmd && ocrCmd.type === 'TASK_TAG') {
+        if (ocrCmd.supervisorOnly && !isSupervisorOrAdmin) {
+          sendLineReply_(channelToken, replyToken, [{
+            type: 'text',
+            text: '⛔ แท็ก "' + ocrCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น\nหากช่างทำเสร็จแล้ว กรุณาเลือกแท็ก "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ',
+            quickReply: { items: buildMainGroupQuickReplies_() }
+          }]);
+          return;
+        }
         const draftId = 'LTG_' + Date.now();
         cache.put(draftId, JSON.stringify({
-          tag: matchedTag,
+          tag: ocrCmd.tag,
+          group: ocrCmd.group || 'PROGRESS',
           chatId: chatId,
           userId: userId,
           senderName: senderName,
-          senderRole: senderStaff ? String(senderStaff.role).toUpperCase() : 'STAFF',
+          senderRole: senderRole,
           photoMsgId: imgMsgId,
           note: ocrSummary
         }), 1800);
 
-        const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
-          .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
-        let candidates = [];
-        if (matchedTag === 'ปิดงาน') {
-          candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
-          if (candidates.length === 0) candidates = allOpen;
-        } else {
-          candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
-          if (candidates.length === 0) candidates = allOpen;
-        }
-        candidates = candidates.slice(0, 15);
-
+        const candidates = getTaskCandidatesForTag_(ocrCmd.tag, senderStaff);
         if (candidates.length > 0) {
-          const flex = buildTaskPickerFlex_(draftId, matchedTag, senderName, candidates, true);
+          const flex = buildTaskPickerFlex_(draftId, ocrCmd.tag, senderName, candidates, true, { allowGeneral: Boolean(ocrCmd.allowGeneral) });
           const msgs = [];
-          if (ocrSummary) msgs.push({ type: 'text', text: '✨ Gemini OCR ตรวจพบแท็ก "' + matchedTag + '"\n' + ocrSummary });
+          if (ocrSummary) msgs.push({ type: 'text', text: '✨ Gemini OCR ตรวจพบแท็ก "' + ocrCmd.tag + '"\n' + ocrSummary });
           msgs.push(flex);
           sendLineReply_(channelToken, replyToken, msgs);
+          return;
+        } else if (ocrCmd.allowGeneral) {
+          finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, {
+            tag: ocrCmd.tag,
+            chatId: chatId,
+            userId: userId,
+            senderName: senderName,
+            senderRole: senderRole,
+            photoMsgId: imgMsgId,
+            note: ocrSummary
+          });
           return;
         }
       }
     }
 
-    // Fallback: ไม่เปิด OCR หรือไม่พบแท็กบนภาพ -> ส่งปุ่ม Quick Reply 9 แท็ก
+    // Fallback: ไม่เปิด OCR หรือไม่พบแท็กบนภาพ -> ส่งปุ่ม Quick Reply 3 กลุ่มหลัก
     const ocrHint = (ocrResult && (ocrResult.timestamp_text || ocrResult.location_text))
       ? '\n🕒 อ่านจากภาพ: ' + [ocrResult.timestamp_text, ocrResult.location_text].filter(Boolean).join(' • ')
       : '';
     const diagHint = ocrDiag ? '\n⚠️ (OCR: ' + ocrDiag + ')' : '';
     sendLineReply_(channelToken, replyToken, [{
       type: 'text',
-      text: '📷 รับรูปภาพจาก ' + senderName + ' แล้วครับ' + ocrHint + diagHint + '\nกรุณากดเลือกแท็กด้านล่าง (หรือพิมพ์ชื่อแท็ก) เพื่อดำเนินการต่อ:',
-      quickReply: {
-        items: [
-          makeQuickReply_('🆕 เปิดงานใหม่', 'เปิดงานใหม่'),
-          makeQuickReply_('🔧 กำลังทำงาน', 'กำลังทำงาน'),
-          makeQuickReply_('☑️ เสร็จแล้วคับ', 'เสร็จแล้วคับ'),
-          makeQuickReply_('🛒 ซื้ออะไหล่', 'ซื้ออะไหล่'),
-          makeQuickReply_('🚨 ปัญหา', 'ปัญหา'),
-          makeQuickReply_('🤔 ตัดสินใจ', 'ตัดสินใจ'),
-          makeQuickReply_('✅ ปิดงาน', 'ปิดงาน'),
-          makeQuickReply_('🟢 Clock in', 'Clock in'),
-          makeQuickReply_('🔴 Clock out', 'Clock out')
-        ]
-      }
+      text: '📷 รับรูปภาพจาก ' + senderName + ' แล้วครับ' + ocrHint + diagHint + '\nกรุณากดเลือกกลุ่มสถานะด้านล่าง:',
+      quickReply: { items: buildMainGroupQuickReplies_() }
     }]);
     return;
   }
@@ -223,26 +216,36 @@ function handleLineMessage_(channelToken, ev) {
         '🤖 คู่มือใช้งาน LINE OA งานอาคารสถานที่ SBAC\n' +
         '━━━━━━━━━━━━━━━\n' +
         '💡 พิมพ์ "เมนู" เพื่อเปิดเมนูปุ่มกดดู งานด่วน / เกินกำหนด / ชื่อช่าง / สรุปวันนี้\n' +
-        '💡 หรือส่งรูปถ่ายหน้างานเข้ามา แล้วกดปุ่มแท็กที่เด้งขึ้นด้านล่างได้เลย!\n\n' +
-        '📌 แท็กที่รองรับ:\n' +
-        '• เปิดงานใหม่ (หรือ newjob) — เปิดงานใหม่จากภาพหน้างาน\n' +
-        '• กำลังทำงาน — อัปเดตภาพระหว่างดำเนินการ\n' +
-        '• เสร็จแล้วคับ — ทำเสร็จแล้ว พร้อมให้หัวหน้าตรวจรับ\n' +
-        '• ซื้ออะไหล่ — ส่งภาพขออนุมัติซื้ออะไหล่\n' +
-        '• ปัญหา — แจ้งงานติดปัญหา\n' +
-        '• ตัดสินใจ — แจ้งงานรอตัดสินใจ\n' +
-        '• ปิดงาน — หัวหน้างานตรวจรับและปิดงานเสร็จสิ้น (100%)\n' +
-        '• Clock in — บันทึกเวลาเริ่มเข้างาน\n' +
-        '• Clock out — บันทึกเวลาเลิกงาน\n' +
-        '• /myid — ดูรหัส LINE User ID / Group ID'
+        '💡 ส่งรูปถ่ายเข้ามา หรือกดปุ่ม 3 กลุ่มสถานะด้านล่าง:\n\n' +
+        '1️⃣ ความก้าวหน้างาน:\n' +
+        '• เปิดงานใหม่, กำลังทำงาน, เสร็จแล้วคับ, รออะไหล่, ติดปัญหา (รอตัดสินใจ)\n' +
+        '• ปิดงาน, ยกเลิกงาน (เฉพาะหัวหน้างาน / Admin)\n\n' +
+        '2️⃣ การมาทำงาน:\n' +
+        '• มา, กลับ, ลาป่วย, ลากิจ, อื่นๆ (ระบุ)\n\n' +
+        '3️⃣ การเบิกเงิน:\n' +
+        '• ขอซื้ออะไหล่, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินมาหน่อย, โอนเงินเรียบร้อย, รับของเรียบร้อย\n\n' +
+        '• พิมพ์ /myid — ดูรหัส LINE User ID / Group ID',
+      quickReply: { items: buildMainGroupQuickReplies_() }
     }]);
     return;
   }
 
+  // กดปุ่มกลับไปเลือก 3 กลุ่มหลัก
+  if (rawText === 'เลือกกลุ่มสถานะ' || lowerText === 'สถานะ') {
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text: '📌 กรุณาเลือกกลุ่มสถานะที่ต้องการดำเนินการ:',
+      quickReply: { items: buildMainGroupQuickReplies_() }
+    }]);
+    return;
+  }
+
+  const detectedCmd = detectLineCommand_(rawText);
+
   // ตรวจสอบว่าผู้ใช้อยู่ระหว่างขั้นตอนกรอกข้อความ (Interactive State) หรือไม่
   const stateKey = 'LINE_STATE_' + chatId + '_' + userId;
   const savedStateRaw = cache.get(stateKey);
-  if (savedStateRaw && !hasAnyTag_(lowerText)) {
+  if (savedStateRaw && !detectedCmd) {
     const state = JSON.parse(savedStateRaw);
     handleLineInteractiveText_(channelToken, replyToken, chatId, userId, senderName, rawText, state, stateKey);
     return;
@@ -251,34 +254,105 @@ function handleLineMessage_(channelToken, ev) {
   // ดึงรูปภาพล่าสุดที่ผู้ใช้เพิ่งส่งมาภายใน 5 นาที (ถ้ามี)
   const photoCacheKey = 'LINE_PHOTO_' + chatId + '_' + userId;
   const recentPhotoMsgId = cache.get(photoCacheKey) || '';
+  const senderRole = senderStaff ? String(senderStaff.role || '').toUpperCase() : 'STAFF';
+  const isSupervisorOrAdmin = (senderRole === 'ADMIN' || senderRole === 'SUPERVISOR');
+
+  if (!detectedCmd) return;
 
   // --------------------------------------------------------------------------
-  // TAG 1 & 2: CLOCK IN / CLOCK OUT
+  // กลุ่มหลักทั้ง 3 กลุ่ม (ความก้าวหน้างาน / การมาทำงาน / การเบิกเงิน)
+  // คงภาพใน cache ไว้เพื่อให้กดปุ่มย่อยต่อแล้วแนบภาพได้ทันที
   // --------------------------------------------------------------------------
-  if (lowerText.includes('clock in') || lowerText.includes('clockin')) {
+  if (detectedCmd.type === 'GROUP') {
+    if (recentPhotoMsgId) cache.put(photoCacheKey, recentPhotoMsgId, 300);
+    const photoNote = recentPhotoMsgId ? ' (📷 แนบภาพไว้แล้ว)' : '';
+
+    if (detectedCmd.group === 'PROGRESS') {
+      const items = [
+        makeQuickReply_('🆕 เปิดงานใหม่', 'เปิดงานใหม่'),
+        makeQuickReply_('🔧 กำลังทำงาน', 'กำลังทำงาน'),
+        makeQuickReply_('☑️ เสร็จแล้วคับ', 'เสร็จแล้วคับ'),
+        makeQuickReply_('🟠 รออะไหล่', 'รออะไหล่'),
+        makeQuickReply_('🚨 ติดปัญหา', 'ติดปัญหา')
+      ];
+      // หัวหน้างาน / Admin เห็นปุ่ม ปิดงาน และ ยกเลิกงาน เพิ่มเติม (ช่างจะไม่เห็น 2 ปุ่มนี้)
+      if (isSupervisorOrAdmin) {
+        items.push(
+          makeQuickReply_('✅ ปิดงาน', 'ปิดงาน'),
+          makeQuickReply_('❌ ยกเลิกงาน', 'ยกเลิกงาน')
+        );
+      }
+      items.push(makeQuickReply_('⬅️ กลับกลุ่มหลัก', 'เลือกกลุ่มสถานะ'));
+
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '📋 กลุ่มที่ 1: ความก้าวหน้างาน' + photoNote + '\nกรุณาเลือกสถานะย่อยด้านล่าง:',
+        quickReply: { items: items }
+      }]);
+      return;
+    }
+
+    if (detectedCmd.group === 'ATTENDANCE') {
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '🕒 กลุ่มที่ 2: การมาทำงาน' + photoNote + '\nกรุณาเลือกสถานะการมาทำงานด้านล่าง:',
+        quickReply: {
+          items: [
+            makeQuickReply_('🟢 มา', 'มา'),
+            makeQuickReply_('🔴 กลับ', 'กลับ'),
+            makeQuickReply_('🤒 ลาป่วย', 'ลาป่วย'),
+            makeQuickReply_('📝 ลากิจ', 'ลากิจ'),
+            makeQuickReply_('✏️ อื่นๆ (ระบุ)', 'อื่นๆ (ระบุ)'),
+            makeQuickReply_('⬅️ กลับกลุ่มหลัก', 'เลือกกลุ่มสถานะ')
+          ]
+        }
+      }]);
+      return;
+    }
+
+    if (detectedCmd.group === 'FINANCE') {
+      const flex = buildFinanceGroupFlex_(Boolean(recentPhotoMsgId));
+      sendLineReply_(channelToken, replyToken, [flex]);
+      return;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // กลุ่มที่ 2: การมาทำงาน (มา / กลับ / ลาป่วย / ลากิจ / อื่นๆ ระบุ)
+  // --------------------------------------------------------------------------
+  if (detectedCmd.type === 'ATTENDANCE') {
     cache.remove(photoCacheKey);
-    recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'Clock in', recentPhotoMsgId, rawText);
+    recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, detectedCmd.action, recentPhotoMsgId, detectedCmd.note || '');
     return;
   }
-  if (lowerText.includes('clock out') || lowerText.includes('clockout')) {
+  if (detectedCmd.type === 'ATTENDANCE_OTHER') {
     cache.remove(photoCacheKey);
-    recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'Clock out', recentPhotoMsgId, rawText);
+    cache.put(stateKey, JSON.stringify({
+      step: 'WAIT_ATTENDANCE_OTHER',
+      chatId: chatId,
+      userId: userId,
+      senderName: senderName,
+      photoMsgId: recentPhotoMsgId
+    }), 1800);
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text: '✏️ กรุณาพิมพ์รายละเอียดการมาทำงาน / การลาเพิ่มเติม (เช่น ลาพักร้อน, ไปหน้างานนอกสถานที่, เข้าสาย ฯลฯ):'
+    }]);
     return;
   }
 
   // --------------------------------------------------------------------------
-  // TAG 3: เปิดงานใหม่ / NEWJOB (เลือกงานหลัก หรือเพิ่มงานหลักใหม่)
+  // กลุ่มที่ 1: เปิดงานใหม่ / NEWJOB
   // --------------------------------------------------------------------------
-  if (lowerText.includes('เปิดงานใหม่') || lowerText.includes('newjob')) {
+  if (detectedCmd.type === 'NEW_JOB') {
     cache.remove(photoCacheKey);
-    const cleanCaption = rawText.replace(/#?(เปิดงานใหม่|newjob)/gi, '').trim();
     const draftId = 'LNJ_' + Date.now();
     cache.put(draftId, JSON.stringify({
       chatId: chatId,
       userId: userId,
       senderName: senderName,
       photoMsgId: recentPhotoMsgId,
-      captionText: cleanCaption
+      captionText: detectedCmd.caption || ''
     }), 1800);
 
     const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
@@ -291,49 +365,43 @@ function handleLineMessage_(channelToken, ev) {
   }
 
   // --------------------------------------------------------------------------
-  // TAG 4–9: กำลังทำงาน / เสร็จแล้วคับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ / ปิดงาน
+  // กลุ่มที่ 1 (สถานะงานย่อย) & กลุ่มที่ 3 (การเบิกเงิน)
   // --------------------------------------------------------------------------
-  let detectedTag = null;
-  if (lowerText.includes('กำลังทำงาน')) detectedTag = 'กำลังทำงาน';
-  else if (lowerText.includes('เสร็จแล้วคับ') || lowerText.includes('เสร็จแล้วครับ')) detectedTag = 'เสร็จแล้วคับ';
-  else if (lowerText.includes('ปิดงาน')) detectedTag = 'ปิดงาน';
-  else if (lowerText.includes('เสร็จสิ้น')) detectedTag = 'เสร็จสิ้น';
-  else if (lowerText.includes('ซื้ออะไหล่')) detectedTag = 'ซื้ออะไหล่';
-  else if (lowerText.includes('ปัญหา')) detectedTag = 'ปัญหา';
-  else if (lowerText.includes('ตัดสินใจ')) detectedTag = 'ตัดสินใจ';
+  if (detectedCmd.type === 'TASK_TAG') {
+    if (detectedCmd.supervisorOnly && !isSupervisorOrAdmin) {
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '⛔ ปุ่ม "' + detectedCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น\nหากช่างทำงานเสร็จแล้ว กรุณากดปุ่ม "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ',
+        quickReply: { items: buildMainGroupQuickReplies_() }
+      }]);
+      return;
+    }
 
-  if (detectedTag) {
     cache.remove(photoCacheKey);
-    const cleanNote = rawText.replace(new RegExp('#?' + detectedTag, 'gi'), '').trim();
-    const draftId = 'LTG_' + Date.now();
-    cache.put(draftId, JSON.stringify({
-      tag: detectedTag,
+    const draftObj = {
+      tag: detectedCmd.tag,
+      group: detectedCmd.group || 'PROGRESS',
       chatId: chatId,
       userId: userId,
       senderName: senderName,
-      senderRole: senderStaff ? String(senderStaff.role).toUpperCase() : 'STAFF',
+      senderRole: senderRole,
       photoMsgId: recentPhotoMsgId,
-      note: cleanNote
-    }), 1800);
+      note: detectedCmd.note || ''
+    };
 
-    const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
-      .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
-    let candidates = [];
-    if (detectedTag === 'ปิดงาน') {
-      candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
-      if (candidates.length === 0) candidates = allOpen;
-    } else {
-      candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
-      if (candidates.length === 0) candidates = allOpen;
-    }
-    candidates = candidates.slice(0, 15);
-
+    const candidates = getTaskCandidatesForTag_(detectedCmd.tag, senderStaff);
     if (candidates.length === 0) {
+      if (detectedCmd.allowGeneral) {
+        finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draftObj);
+        return;
+      }
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: 'ℹ️ ไม่พบรายการงานที่เปิดอยู่ในระบบขณะนี้' }]);
       return;
     }
 
-    const flex = buildTaskPickerFlex_(draftId, detectedTag, senderName, candidates, Boolean(recentPhotoMsgId));
+    const draftId = 'LTG_' + Date.now();
+    cache.put(draftId, JSON.stringify(draftObj), 1800);
+    const flex = buildTaskPickerFlex_(draftId, detectedCmd.tag, senderName, candidates, Boolean(recentPhotoMsgId), { allowGeneral: Boolean(detectedCmd.allowGeneral) });
     sendLineReply_(channelToken, replyToken, [flex]);
   }
 }
@@ -392,7 +460,8 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
     cache.put(draftId, JSON.stringify(state), 1800);
     cache.remove(stateKey);
 
-    const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
+    const staffList = getSheetObjects_(SHEETS.STAFF)
+      .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
     const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, descText, staffList, channelToken);
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
@@ -403,6 +472,13 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
     state.dueDate = normalizeDateInput_(text);
     cache.remove(stateKey);
     finalizeNewJobFromLine_(channelToken, replyToken, state);
+    return;
+  }
+
+  // 3.5 พิมพ์รายละเอียด "อื่นๆ (ระบุ)" ในกลุ่มการมาทำงาน
+  if (state.step === 'WAIT_ATTENDANCE_OTHER') {
+    cache.remove(stateKey);
+    recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, senderName, 'อื่นๆ', state.photoMsgId || '', text);
     return;
   }
 }
@@ -539,7 +615,7 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.4 เลือกงานสำหรับแท็ก: กำลังทำงาน / เสร็จสิ้น / ตรวจรับ / ซื้ออะไหล่ / ปัญหา / ตัดสินใจ (พร้อมระบบกันกดซ้ำ!)
+  // 4.4 เลือกงานสำหรับแท็กกลุ่มที่ 1 (ความก้าวหน้างาน) และกลุ่มที่ 3 (การเบิกเงิน) (พร้อมระบบกันกดซ้ำ!)
   if (action === 'TAG_TASK') {
     const lockKey = 'LOCK_' + parts[1];
     if (cache.get(lockKey)) {
@@ -548,10 +624,23 @@ function handleLinePostback_(channelToken, ev) {
     }
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพ/แท็กใหม่อีกครั้ง' }]); return; }
+
+    // ตรวจสอบสิทธิ์หัวหน้างาน/Admin สำหรับ ปิดงาน และ ยกเลิกงาน
+    const isSup = (draft.senderRole === 'ADMIN' || draft.senderRole === 'SUPERVISOR');
+    if ((draft.tag === 'ปิดงาน' || draft.tag === 'ยกเลิกงาน') && !isSup) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ ปุ่ม "' + draft.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้นครับ' }]);
+      return;
+    }
+
     cache.put(lockKey, '1', 120);
     cache.remove(parts[1]);
 
     const taskId = parts[2];
+    if (taskId === 'GENERAL') {
+      finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft);
+      return;
+    }
+
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
@@ -571,32 +660,53 @@ function handleLinePostback_(channelToken, ev) {
       if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
     }
 
-    let newStatus = taskRow[6], newProgress = Number(taskRow[7]) || 50, stepType = 'ระหว่างดำเนินการ';
+    const curStatus = String(taskRow[6] || 'รอดำเนินการ');
+    let newStatus = curStatus;
+    let newProgress = Number(taskRow[7]) || 0;
+    let stepType = 'ระหว่างดำเนินการ';
+    let notifyAssigneeDirect = false;
+    let triggerPartsApproval = false;
+
     if (draft.tag === 'กำลังทำงาน') {
       stepType = 'ระหว่างดำเนินการ';
       newStatus = 'กำลังดำเนินการ';
-      newProgress = Math.max(Number(taskRow[7]) || 0, 50);
+      newProgress = Math.max(newProgress, 50);
     } else if (draft.tag === 'เสร็จแล้วคับ') {
       stepType = 'หลังดำเนินการ';
       newStatus = 'รอตรวจรับ';
       newProgress = 95;
-    } else if (draft.tag === 'ปิดงาน') {
-      stepType = 'ตรวจรับงาน';
-      newStatus = 'เสร็จสิ้น';
-      newProgress = 100;
-    } else if (draft.tag === 'เสร็จสิ้น') {
-      stepType = 'หลังดำเนินการ';
-      newStatus = (draft.senderRole === 'ADMIN' || draft.senderRole === 'SUPERVISOR') ? 'เสร็จสิ้น' : 'รอตรวจรับ';
-      newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
-    } else if (draft.tag === 'ซื้ออะไหล่') {
-      stepType = 'ขออนุมัติซื้ออะไหล่';
+    } else if (draft.tag === 'รออะไหล่') {
+      stepType = 'รออะไหล่';
       newStatus = 'รออะไหล่';
-    } else if (draft.tag === 'ปัญหา') {
-      stepType = 'แจ้งปัญหา';
-      newStatus = 'ติดปัญหา';
-    } else if (draft.tag === 'ตัดสินใจ') {
-      stepType = 'รอตัดสินใจ';
+    } else if (draft.tag === 'ติดปัญหา' || draft.tag === 'ปัญหา' || draft.tag === 'ตัดสินใจ') {
+      // แท็ก "ติดปัญหา" บน LINE -> แสดงเป็น "รอตัดสินใจ" บน Web App ตามที่กำหนด
+      stepType = 'ติดปัญหา (รอตัดสินใจ)';
       newStatus = 'รอตัดสินใจ';
+    } else if (draft.tag === 'ปิดงาน' || draft.tag === 'เสร็จสิ้น') {
+      stepType = 'ตรวจรับงาน';
+      newStatus = isSup ? 'เสร็จสิ้น' : 'รอตรวจรับ';
+      newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
+      notifyAssigneeDirect = (newStatus === 'เสร็จสิ้น');
+    } else if (draft.tag === 'ยกเลิกงาน') {
+      stepType = 'ยกเลิกงาน';
+      newStatus = 'ยกเลิก';
+      notifyAssigneeDirect = true;
+    } else if (draft.tag === 'ขอซื้ออะไหล่' || draft.tag === 'ซื้ออะไหล่') {
+      stepType = 'ขอซื้ออะไหล่';
+      newStatus = 'รออะไหล่';
+      triggerPartsApproval = true;
+    } else if (draft.tag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+      stepType = 'อนุมัติให้ซื้อของ/เติมน้ำมัน';
+      if (curStatus === 'รออะไหล่' || curStatus === 'รอตัดสินใจ') newStatus = 'กำลังดำเนินการ';
+      notifyAssigneeDirect = true;
+    } else if (draft.tag === 'โอนเงินมาหน่อย') {
+      stepType = 'โอนเงินมาหน่อย';
+    } else if (draft.tag === 'โอนเงินเรียบร้อย') {
+      stepType = 'โอนเงินเรียบร้อย';
+      notifyAssigneeDirect = true;
+    } else if (draft.tag === 'รับของเรียบร้อย') {
+      stepType = 'รับของเรียบร้อย';
+      if (curStatus === 'รออะไหล่') newStatus = 'กำลังดำเนินการ';
     }
 
     const now = formatDateTime_(new Date());
@@ -617,7 +727,7 @@ function handleLinePostback_(channelToken, ev) {
 
     // ตอบกลับด้วย Flex Card สีพื้นหลังตามสถานะงาน
     const replyCard = buildStatusResponseFlex_({
-      title: 'บันทึกแท็ก "' + draft.tag + '" เรียบร้อย',
+      title: 'บันทึก "' + draft.tag + '" เรียบร้อย',
       mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
       taskDesc: taskRow[3],
       location: taskRow[19] || '',
@@ -632,16 +742,20 @@ function handleLinePostback_(channelToken, ev) {
     });
     sendLineReply_(channelToken, replyToken, [replyCard]);
 
-    // กรณีแท็ก "ซื้ออะไหล่" -> ส่ง Flex Card ปุ่มอนุมัติเข้ากลุ่มแอดมิน
+    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่ง Flex Card ปุ่มอนุมัติเข้ากลุ่มแอดมิน
     const settings = getSettingsMap_();
     const adminGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
-    if (draft.tag === 'ซื้ออะไหล่' && adminGroupId) {
+    if (triggerPartsApproval && adminGroupId) {
       const approvalCard = buildPartsApprovalFlex_(taskId, draft.userId || chatId, folderInfo, taskRow[3], draft.senderName, draft.note, driveFileId);
       sendLinePush_(channelToken, adminGroupId, [approvalCard]);
     } else {
-      const isClosedBySupervisor = (draft.tag === 'ปิดงาน' || newStatus === 'เสร็จสิ้น');
+      const isClosedBySupervisor = (newStatus === 'เสร็จสิ้น');
+      const isCancelledBySupervisor = (newStatus === 'ยกเลิก');
+      const eventTitle = isClosedBySupervisor
+        ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย'
+        : (isCancelledBySupervisor ? '❌ หัวหน้างานยกเลิกงาน' : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')'));
       sendNotification_({
-        event: isClosedBySupervisor ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')'),
+        event: eventTitle,
         mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
         taskDesc: taskRow[3],
         location: taskRow[19] || '',
@@ -653,7 +767,7 @@ function handleLinePostback_(channelToken, ev) {
         updatedBy: draft.senderName,
         folderUrl: folderInfo.url,
         photoFileId: driveFileId,
-        notifyAssigneeDirect: isClosedBySupervisor
+        notifyAssigneeDirect: notifyAssigneeDirect
       });
     }
     return;
@@ -725,7 +839,7 @@ function handleLinePostback_(channelToken, ev) {
 }
 
 // ============================================================================
-// 5. CLOCK IN / CLOCK OUT ATTENDANCE
+// 5. ATTENDANCE & GENERAL DISBURSEMENT (มา / กลับ / ลาป่วย / ลากิจ / อื่นๆ & เบิกทั่วไป)
 // ============================================================================
 function recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, staffName, actionType, photoMsgId, note) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -741,17 +855,109 @@ function recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, sta
   }
 
   attSheet.appendRow([
-    'ATT-' + tsCode, staffName, userId, actionType, driveFileId, driveFileUrl, note, now
+    'ATT-' + tsCode, staffName, userId, actionType, driveFileId, driveFileUrl, note || '', now
   ]);
 
-  const icon = actionType === 'Clock in' ? '🟢' : '🔴';
-  const reply = icon + ' บันทึก ' + actionType + ' สำเร็จ\n👷 ชื่อ: ' + staffName + '\n🕒 เวลา: ' + now + (driveFileUrl ? '\n📷 ดูภาพ: ' + driveFileUrl : '');
+  const iconMap = {
+    'มา': '🟢',
+    'Clock in': '🟢',
+    'กลับ': '🔴',
+    'Clock out': '🔴',
+    'ลาป่วย': '🤒',
+    'ลากิจ': '📝',
+    'อื่นๆ': '📌'
+  };
+  const icon = iconMap[actionType] || '🕒';
+  const reply =
+    icon + ' บันทึก "' + actionType + '" สำเร็จ\n' +
+    '👷 ชื่อ: ' + staffName + '\n' +
+    '🕒 เวลา: ' + now +
+    (note ? '\n💬 รายละเอียด: ' + note : '') +
+    (driveFileUrl ? '\n📷 ดูภาพ: ' + driveFileUrl : '');
   sendLineReply_(channelToken, replyToken, [{ type: 'text', text: reply }]);
 
   const settings = getSettingsMap_();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
   if (groupId && groupId !== chatId) {
     sendLinePush_(channelToken, groupId, [{ type: 'text', text: reply }]);
+  }
+}
+
+function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  const now = formatDateTime_(new Date());
+  const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+  const folderInfo = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+
+  let driveFileId = '', driveFileUrl = '';
+  if (draft.photoMsgId) {
+    const saved = saveLinePhotoToDrive_(channelToken, draft.photoMsgId, folderInfo.id, 'FIN_' + draft.tag);
+    if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
+  }
+
+  logSheet.appendRow([
+    'LOG-FIN-' + tsCode, 'FINANCE', 'FINANCE', draft.tag, draft.tag,
+    draft.note || ('บันทึกกลุ่มการเบิกเงิน (ทั่วไป/เติมน้ำมัน) ผ่าน LINE OA: ' + draft.tag),
+    draft.senderName,
+    JSON.stringify(driveFileId ? [driveFileId] : []),
+    JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
+    now
+  ]);
+
+  const theme = getTagHeaderTheme_(draft.tag);
+  const bodyRows = [
+    { type: 'text', text: '💰 หมวด: การเบิกเงิน / จัดซื้อทั่วไป (เติมน้ำมัน)', weight: 'bold', size: 'sm', wrap: true, color: '#0f172a' },
+    { type: 'text', text: '📌 สถานะ: ' + draft.tag, size: 'sm', weight: 'bold', color: theme.bg, margin: 'xs', wrap: true },
+    { type: 'text', text: '👤 ผู้บันทึก: ' + draft.senderName, size: 'xs', color: '#334155', margin: 'xs' },
+    { type: 'text', text: '🕒 เวลา: ' + now, size: 'xs', color: '#64748b', margin: 'xs' }
+  ];
+  if (draft.note) bodyRows.push({ type: 'text', text: '💬 รายละเอียด: ' + draft.note, size: 'xs', wrap: true, color: '#334155', margin: 'xs' });
+  if (driveFileUrl) bodyRows.push({ type: 'text', text: '📷 แนบหลักฐานลง Drive เรียบร้อย', size: 'xs', color: '#1d4ed8', margin: 'xs' });
+
+  const bubble = {
+    type: 'bubble',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.bg,
+      contents: [
+        { type: 'text', text: theme.icon + ' ' + draft.tag, color: '#ffffff', weight: 'bold', size: 'md', wrap: true }
+      ]
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.sub,
+      contents: bodyRows
+    }
+  };
+  if (folderInfo && folderInfo.url) {
+    bubble.footer = {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: theme.sub,
+      contents: [{
+        type: 'button',
+        style: 'secondary',
+        height: 'sm',
+        action: { type: 'uri', label: '📁 เปิดโฟลเดอร์หลักฐานการเบิกเงิน', uri: folderInfo.url }
+      }]
+    };
+  }
+
+  const flexMsg = { type: 'flex', altText: draft.tag + ' โดย ' + draft.senderName, contents: bubble };
+  sendLineReply_(channelToken, replyToken, [flexMsg]);
+
+  const settings = getSettingsMap_();
+  const adminGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
+  if (adminGroupId && adminGroupId !== chatId) {
+    const pushMsgs = [flexMsg];
+    if (driveFileId) {
+      const thumb = 'https://drive.google.com/thumbnail?id=' + driveFileId + '&sz=w1000';
+      pushMsgs.unshift({ type: 'image', originalContentUrl: thumb, previewImageUrl: thumb });
+    }
+    sendLinePush_(channelToken, adminGroupId, pushMsgs);
   }
 }
 
@@ -1018,6 +1224,7 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
 function formatLineStatus_(status) {
   const s = String(status || '').trim();
   if (s === 'รอดำเนินการ') return 'รอเริ่มงาน';
+  if (s === 'รอตัดสินใจ') return 'ติดปัญหา (รอตัดสินใจ)';
   return s || 'รอเริ่มงาน';
 }
 
@@ -1028,7 +1235,10 @@ function getLineStatusTheme_(status, dueDate) {
   const dueIso = dueDate ? String(dueDate).slice(0, 10) : '';
   const isOverdue = Boolean(dueIso && dueIso < todayIso && !raw.includes('เสร็จสิ้น') && !raw.includes('ปิดงาน') && !raw.includes('ยกเลิก'));
 
-  // สีตามสถานะงานที่กำหนด:
+  // สีเทา = ยกเลิกงาน
+  if (raw.includes('ยกเลิก')) {
+    return { headerBg: '#64748b', bodyBg: '#f1f5f9', textColor: '#334155', label: display };
+  }
   // สีแดง = เกินกำหนด / ติดปัญหา
   if (isOverdue || raw.includes('เกินกำหนด') || raw.includes('ติดปัญหา')) {
     return { headerBg: '#dc2626', bodyBg: '#fee2e2', textColor: '#991b1b', label: isOverdue ? (display + ' (เกินกำหนด)') : display };
@@ -1053,7 +1263,7 @@ function getLineStatusTheme_(status, dueDate) {
   if (raw.includes('รอเริ่มงาน') || raw.includes('รอดำเนินการ')) {
     return { headerBg: '#ca8a04', bodyBg: '#fef9c3', textColor: '#854d0e', label: 'รอเริ่มงาน' };
   }
-  // สีม่วง = รอตัดสินใจ
+  // สีม่วงแดง = ติดปัญหา (รอตัดสินใจ)
   if (raw.includes('รอตัดสินใจ')) {
     return { headerBg: '#7c3aed', bodyBg: '#f3e8ff', textColor: '#5b21b6', label: display };
   }
@@ -1519,9 +1729,11 @@ function buildStaffAvatarGridRows_(staffChunk, workloadMap, picMap, buildActionF
 }
 
 function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelToken) {
+  // แสดงเฉพาะช่างที่ผูก line_user_id แล้วเท่านั้น
+  const linkedStaff = (staffList || []).filter(s => String(s.line_user_id || '').trim() !== '');
   // ดึงตัวนับงานค้างจาก CacheService (~10ms) และดึงรูปโปรไฟล์ LINE แบบ Parallel + Cache
   const workloadMap = getStaffWorkloadMap_();
-  const sortedStaff = staffList.slice().sort((a, b) => {
+  const sortedStaff = linkedStaff.slice().sort((a, b) => {
     const wa = workloadMap[a.name] || 0;
     const wb = workloadMap[b.name] || 0;
     if (wa !== wb) return wa - wb; // เรียงคนงานน้อย/ว่างขึ้นก่อน
@@ -1537,16 +1749,26 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelT
 
   for (let p = 0; p < totalPages && p < 10; p++) {
     const chunk = sortedStaff.slice(p * perPage, (p + 1) * perPage);
-    const gridRows = buildStaffAvatarGridRows_(
-      chunk,
-      workloadMap,
-      picMap,
-      s => ({
-        data: 'NJ_STF|' + draftId + '|' + s.staff_id,
-        displayText: '✔ มอบหมายช่าง: ' + s.name
-      }),
-      p * perPage
-    );
+    const gridRows = chunk.length
+      ? buildStaffAvatarGridRows_(
+          chunk,
+          workloadMap,
+          picMap,
+          s => ({
+            data: 'NJ_STF|' + draftId + '|' + s.staff_id,
+            displayText: '✔ มอบหมายช่าง: ' + s.name
+          }),
+          p * perPage
+        )
+      : [{
+          type: 'text',
+          text: '⚠️ ยังไม่มีช่างที่ผูก LINE User ID ในระบบ\n(กดปุ่ม "ยังไม่ระบุช่าง" ด้านล่างเพื่อบันทึกงานต่อได้ครับ)',
+          size: 'xs',
+          color: '#b45309',
+          wrap: true,
+          align: 'center',
+          margin: 'md'
+        }];
 
     const pageTag = totalPages > 1 ? (' (หน้า ' + (p + 1) + '/' + totalPages + ')') : '';
     const bodyContents = [
@@ -1603,16 +1825,24 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelT
 
 function getTagHeaderTheme_(tag) {
   const t = String(tag || '').trim();
+  // กลุ่มที่ 1: ความก้าวหน้างาน
   if (t === 'กำลังทำงาน') return { bg: '#0284c7', sub: '#e0f2fe', icon: '🔧' };
   if (t === 'เสร็จแล้วคับ') return { bg: '#db2777', sub: '#fce7f3', icon: '🩷' };
-  if (t === 'ซื้ออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🛒' };
-  if (t === 'ปัญหา') return { bg: '#dc2626', sub: '#fee2e2', icon: '🚨' };
-  if (t === 'ตัดสินใจ') return { bg: '#7c3aed', sub: '#ede9fe', icon: '🤔' };
-  if (t === 'ปิดงาน') return { bg: '#16a34a', sub: '#dcfce7', icon: '✅' };
+  if (t === 'รออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🟠' };
+  if (t === 'ติดปัญหา' || t === 'ปัญหา' || t === 'ตัดสินใจ') return { bg: '#dc2626', sub: '#fee2e2', icon: '🚨' };
+  if (t === 'ปิดงาน' || t === 'เสร็จสิ้น') return { bg: '#16a34a', sub: '#dcfce7', icon: '✅' };
+  if (t === 'ยกเลิกงาน') return { bg: '#475569', sub: '#f1f5f9', icon: '❌' };
+  // กลุ่มที่ 3: การเบิกเงิน
+  if (t === 'ขอซื้ออะไหล่' || t === 'ซื้ออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🛒' };
+  if (t === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') return { bg: '#059669', sub: '#d1fae5', icon: '✅' };
+  if (t === 'โอนเงินมาหน่อย') return { bg: '#d97706', sub: '#fef3c7', icon: '💸' };
+  if (t === 'โอนเงินเรียบร้อย') return { bg: '#16a34a', sub: '#dcfce7', icon: '🏦' };
+  if (t === 'รับของเรียบร้อย') return { bg: '#0f766e', sub: '#ccfbf1', icon: '📦' };
   return { bg: '#1e3a8a', sub: '#dbeafe', icon: '📌' };
 }
 
-function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
+function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto, options) {
+  const opts = options || {};
   const headerTheme = getTagHeaderTheme_(tag);
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const perPage = 5; // 5 การ์ดใหญ่ต่อหน้า อ่านง่าย กดง่าย ไม่ตัดคำ
@@ -1708,7 +1938,7 @@ function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
     });
 
     const pageTag = totalPages > 1 ? (' (' + (p + 1) + '/' + totalPages + ')') : '';
-    bubbles.push({
+    const bubbleObj = {
       type: 'bubble',
       size: 'mega',
       header: {
@@ -1717,7 +1947,7 @@ function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
         backgroundColor: headerTheme.bg,
         paddingAll: '14px',
         contents: [
-          { type: 'text', text: headerTheme.icon + ' แท็ก "' + tag + '"' + pageTag, color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: headerTheme.icon + ' ' + tag + pageTag, color: '#ffffff', weight: 'bold', size: 'md', wrap: true },
           { type: 'text', text: 'โดย ' + senderName + (hasPhoto ? ' • 📷 แนบภาพแล้ว' : '') + ' • พบ ' + cappedTasks.length + ' งาน', color: headerTheme.sub, size: 'xs', margin: 'xs', wrap: true }
         ]
       },
@@ -1728,18 +1958,180 @@ function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
         paddingAll: '12px',
         spacing: 'sm',
         contents: [
-          { type: 'text', text: '👆 แตะที่การ์ดงานที่ต้องการอัปเดตสถานะ' + (totalPages > 1 ? ' (ปัดซ้ายเพื่อดูหน้าถัดไป)' : ''), size: 'xs', weight: 'bold', color: '#475569', wrap: true },
+          { type: 'text', text: '👆 แตะที่การ์ดงานที่ต้องการบันทึก' + (totalPages > 1 ? ' (ปัดซ้ายเพื่อดูหน้าถัดไป)' : ''), size: 'xs', weight: 'bold', color: '#475569', wrap: true },
           ...cards
         ]
       }
-    });
+    };
+
+    if (opts.allowGeneral) {
+      bubbleObj.footer = {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingAll: '10px',
+        contents: [{
+          type: 'button',
+          style: 'primary',
+          color: '#0f766e',
+          height: 'sm',
+          action: {
+            type: 'postback',
+            label: '⛽ เบิกทั่วไป / เติมน้ำมัน (ไม่ผูกงาน)',
+            displayText: '✔ เบิกทั่วไป / เติมน้ำมัน',
+            data: 'TAG_TASK|' + draftId + '|GENERAL'
+          }
+        }]
+      };
+    }
+
+    bubbles.push(bubbleObj);
   }
 
   return {
     type: 'flex',
-    altText: 'เลือกรายการงานสำหรับแท็ก ' + tag,
+    altText: 'เลือกรายการงานสำหรับ ' + tag,
     contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
   };
+}
+
+function buildMainGroupQuickReplies_() {
+  return [
+    makeQuickReply_('📋 ความก้าวหน้างาน', 'ความก้าวหน้างาน'),
+    makeQuickReply_('🕒 การมาทำงาน', 'การมาทำงาน'),
+    makeQuickReply_('💰 การเบิกเงิน', 'การเบิกเงิน')
+  ];
+}
+
+function buildFinanceGroupFlex_(hasPhoto) {
+  const mkBtn = (label, text, bgColor) => ({
+    type: 'button',
+    style: 'primary',
+    color: bgColor,
+    height: 'sm',
+    margin: 'xs',
+    action: { type: 'message', label: label, text: text }
+  });
+
+  return {
+    type: 'flex',
+    altText: 'กลุ่มที่ 3: การเบิกเงิน',
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#b45309',
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: '💰 กลุ่มที่ 3: การเบิกเงิน', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: (hasPhoto ? '📷 แนบภาพไว้แล้ว • ' : '') + 'เลือกประเภทรายการด้านล่าง', color: '#fef3c7', size: 'xs', margin: 'xs' }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        paddingAll: '12px',
+        contents: [
+          mkBtn('🛒 ขอซื้ออะไหล่', 'ขอซื้ออะไหล่', '#ea580c'),
+          mkBtn('✅ อนุมัติให้ซื้อของ/เติมน้ำมัน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', '#059669'),
+          mkBtn('💸 โอนเงินมาหน่อย', 'โอนเงินมาหน่อย', '#d97706'),
+          mkBtn('🏦 โอนเงินเรียบร้อย', 'โอนเงินเรียบร้อย', '#16a34a'),
+          mkBtn('📦 รับของเรียบร้อย', 'รับของเรียบร้อย', '#0f766e')
+        ]
+      }
+    },
+    quickReply: {
+      items: [makeQuickReply_('⬅️ กลับกลุ่มหลัก', 'เลือกกลุ่มสถานะ')]
+    }
+  };
+}
+
+function detectLineCommand_(rawText) {
+  const s = String(rawText || '').trim();
+  if (!s) return null;
+  const clean = s.replace(/^#/, '').trim();
+  const lower = clean.toLowerCase();
+
+  // 3 กลุ่มหลัก
+  if (clean === 'ความก้าวหน้างาน' || clean === 'กลุ่มความก้าวหน้างาน') return { type: 'GROUP', group: 'PROGRESS' };
+  if (clean === 'การมาทำงาน' || clean === 'กลุ่มการมาทำงาน') return { type: 'GROUP', group: 'ATTENDANCE' };
+  if (clean === 'การเบิกเงิน' || clean === 'กลุ่มการเบิกเงิน') return { type: 'GROUP', group: 'FINANCE' };
+
+  // กลุ่มที่ 2: การมาทำงาน (ใช้ exact/prefix เพื่อไม่ให้ชนคำว่า "มา/กลับ" ในประโยคทั่วไป)
+  if (/^มา(\s+.*)?$/.test(clean) || lower.includes('clock in') || lower.includes('clockin')) {
+    return { type: 'ATTENDANCE', action: 'มา', note: clean.replace(/^(มา|clock\s*in)\s*/i, '').trim() };
+  }
+  if (/^กลับ(\s+.*)?$/.test(clean) || lower.includes('clock out') || lower.includes('clockout')) {
+    return { type: 'ATTENDANCE', action: 'กลับ', note: clean.replace(/^(กลับ|clock\s*out)\s*/i, '').trim() };
+  }
+  if (/^ลาป่วย(\s+.*)?$/.test(clean)) {
+    return { type: 'ATTENDANCE', action: 'ลาป่วย', note: clean.replace(/^ลาป่วย\s*/, '').trim() };
+  }
+  if (/^ลากิจ(\s+.*)?$/.test(clean)) {
+    return { type: 'ATTENDANCE', action: 'ลากิจ', note: clean.replace(/^ลากิจ\s*/, '').trim() };
+  }
+  if (clean === 'อื่นๆ (ระบุ)' || clean === 'การมาทำงานอื่นๆ') {
+    return { type: 'ATTENDANCE_OTHER' };
+  }
+
+  // กลุ่มที่ 1: ความก้าวหน้างาน
+  if (lower.includes('เปิดงานใหม่') || lower.includes('newjob')) {
+    return { type: 'NEW_JOB', caption: clean.replace(/(เปิดงานใหม่|newjob)/gi, '').trim() };
+  }
+  if (clean.indexOf('กำลังทำงาน') > -1) return { type: 'TASK_TAG', tag: 'กำลังทำงาน', group: 'PROGRESS', note: clean.replace(/กำลังทำงาน/g, '').trim() };
+  if (clean.indexOf('เสร็จแล้วคับ') > -1 || clean.indexOf('เสร็จแล้วครับ') > -1) return { type: 'TASK_TAG', tag: 'เสร็จแล้วคับ', group: 'PROGRESS', note: clean.replace(/เสร็จแล้ว(คับ|ครับ)/g, '').trim() };
+  if (clean.indexOf('รออะไหล่') > -1) return { type: 'TASK_TAG', tag: 'รออะไหล่', group: 'PROGRESS', note: clean.replace(/รออะไหล่/g, '').trim() };
+  if (clean.indexOf('ติดปัญหา') > -1 || /^ปัญหา(\s+.*)?$/.test(clean) || /^ตัดสินใจ(\s+.*)?$/.test(clean)) {
+    return { type: 'TASK_TAG', tag: 'ติดปัญหา', group: 'PROGRESS', note: clean.replace(/^(ติดปัญหา|ปัญหา|ตัดสินใจ)\s*/, '').trim() };
+  }
+  if (clean.indexOf('ปิดงาน') > -1 || /^เสร็จสิ้น(\s+.*)?$/.test(clean)) {
+    return { type: 'TASK_TAG', tag: 'ปิดงาน', group: 'PROGRESS', supervisorOnly: true, note: clean.replace(/(ปิดงาน|เสร็จสิ้น)/g, '').trim() };
+  }
+  if (clean.indexOf('ยกเลิกงาน') > -1) {
+    return { type: 'TASK_TAG', tag: 'ยกเลิกงาน', group: 'PROGRESS', supervisorOnly: true, note: clean.replace(/ยกเลิกงาน/g, '').trim() };
+  }
+
+  // กลุ่มที่ 3: การเบิกเงิน
+  if (clean.indexOf('ขอซื้ออะไหล่') > -1 || /^ซื้ออะไหล่(\s+.*)?$/.test(clean)) {
+    return { type: 'TASK_TAG', tag: 'ขอซื้ออะไหล่', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(ขอซื้ออะไหล่|ซื้ออะไหล่)/g, '').trim() };
+  }
+  if (clean.indexOf('อนุมัติให้ซื้อของ') > -1 || clean.indexOf('อนุมัติซื้อ') > -1) {
+    return { type: 'TASK_TAG', tag: 'อนุมัติให้ซื้อของ/เติมน้ำมัน', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(อนุมัติให้ซื้อของ\/เติมน้ำมัน|อนุมัติให้ซื้อของ|อนุมัติซื้อ\/น้ำมัน|อนุมัติซื้อ)/g, '').trim() };
+  }
+  if (clean.indexOf('โอนเงินมาหน่อย') > -1) {
+    return { type: 'TASK_TAG', tag: 'โอนเงินมาหน่อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/โอนเงินมาหน่อย/g, '').trim() };
+  }
+  if (clean.indexOf('โอนเงินเรียบร้อย') > -1) {
+    return { type: 'TASK_TAG', tag: 'โอนเงินเรียบร้อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/โอนเงินเรียบร้อย/g, '').trim() };
+  }
+  if (clean.indexOf('รับของเรียบร้อย') > -1) {
+    return { type: 'TASK_TAG', tag: 'รับของเรียบร้อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/รับของเรียบร้อย/g, '').trim() };
+  }
+
+  return null;
+}
+
+function getTaskCandidatesForTag_(tag, senderStaff) {
+  const allOpen = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+  let candidates = [];
+  if (tag === 'ปิดงาน') {
+    candidates = allOpen.filter(t => t.status === 'รอตรวจรับ');
+    if (candidates.length === 0) candidates = allOpen;
+  } else if (tag === 'ยกเลิกงาน') {
+    candidates = allOpen;
+  } else if (tag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || tag === 'โอนเงินมาหน่อย' || tag === 'โอนเงินเรียบร้อย' || tag === 'รับของเรียบร้อย') {
+    const priorityTasks = allOpen.filter(t => t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ');
+    const otherTasks = allOpen.filter(t => t.status !== 'รออะไหล่' && t.status !== 'รอตัดสินใจ');
+    candidates = priorityTasks.concat(otherTasks);
+  } else {
+    candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
+    if (candidates.length === 0) candidates = allOpen;
+  }
+  return candidates.slice(0, 15);
 }
 
 function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, senderName, note, driveFileId) {
@@ -1893,9 +2285,8 @@ function showLineLoading_(channelToken, userId, seconds) {
   } catch (e) {}
 }
 
-function hasAnyTag_(lowerText) {
-  return ['เปิดงานใหม่', 'newjob', 'กำลังทำงาน', 'เสร็จแล้วคับ', 'เสร็จแล้วครับ', 'ปิดงาน', 'เสร็จสิ้น', 'ซื้ออะไหล่', 'ปัญหา', 'ตัดสินใจ', 'clock in', 'clock out', 'clockin', 'clockout']
-    .some(tag => lowerText.includes(tag));
+function hasAnyTag_(rawText) {
+  return Boolean(detectLineCommand_(rawText));
 }
 
 function truncateStr_(str, maxLen) {
@@ -1940,7 +2331,7 @@ function runGeminiOcrOnLinePhoto_(channelToken, messageId, settings) {
       'จงอ่านข้อความทั้งหมดบนภาพ โดยเฉพาะกรอบแท็ก/หมายเหตุมุมซ้ายล่าง และลายน้ำวันเวลา/สถานที่ ' +
       'แล้วคืนค่าเป็น JSON เท่านั้นตามโครงสร้างนี้:\n' +
       '{\n' +
-      '  "tag": "เลือก 1 ค่าจาก [เปิดงานใหม่, newjob, กำลังทำงาน, เสร็จแล้วคับ, ซื้ออะไหล่, ปัญหา, ตัดสินใจ, ปิดงาน, เสร็จสิ้น, Clock in, Clock out, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
+      '  "tag": "เลือก 1 ค่าจาก [เปิดงานใหม่, newjob, กำลังทำงาน, เสร็จแล้วคับ, รออะไหล่, ติดปัญหา, ปิดงาน, ยกเลิกงาน, มา, กลับ, ลาป่วย, ลากิจ, Clock in, Clock out, ขอซื้ออะไหล่, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินมาหน่อย, โอนเงินเรียบร้อย, รับของเรียบร้อย, NONE] โดยดูจากคำที่ปรากฏบนภาพหรือในกรอบหมายเหตุ (ไม่สนใจตัวพิมพ์เล็กใหญ่และเครื่องหมาย #)",\n' +
       '  "timestamp_text": "วันและเวลาที่ปรากฏบนลายน้ำ Timestamp (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "location_text": "สถานที่หรือพิกัดที่ปรากฏบนภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)",\n' +
       '  "extracted_note": "ข้อความอื่น ๆ รายการอะไหล่ ราคา หรือหมายเหตุเพิ่มเติมที่อ่านได้จากภาพ (ถ้าไม่มีให้ใส่ค่าว่าง)"\n' +
@@ -2044,7 +2435,8 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
         spacing: 'xs',
         contents: buttons
       }
-    }
+    },
+    quickReply: { items: buildMainGroupQuickReplies_() }
   };
 }
 
@@ -2076,10 +2468,19 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
     const issueCount = openTasks.filter(t => t.status === 'ติดปัญหา' || t.status === 'รอตัดสินใจ').length;
     const inProgCount = openTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
 
-    // เช็กรายชื่อช่างที่ Clock in วันนี้
-    const todayAtt = getSheetObjects_(SHEETS.ATTENDANCE)
-      .filter(a => String(a.timestamp || '').startsWith(todayIso) && String(a.action || '').toLowerCase().includes('in'));
-    const clockedInNames = Array.from(new Set(todayAtt.map(a => a.staff_name).filter(Boolean)));
+    // เช็กรายชื่อช่างที่ลงเวลาเข้างาน / ลางาน วันนี้
+    const todayAllAtt = getSheetObjects_(SHEETS.ATTENDANCE)
+      .filter(a => String(a.timestamp || '').startsWith(todayIso));
+    const todayIn = todayAllAtt.filter(a => {
+      const act = String(a.action || '').trim().toLowerCase();
+      return act === 'มา' || act.includes('in');
+    });
+    const todayLeave = todayAllAtt.filter(a => {
+      const act = String(a.action || '').trim();
+      return act === 'ลาป่วย' || act === 'ลากิจ' || act === 'อื่นๆ';
+    });
+    const clockedInNames = Array.from(new Set(todayIn.map(a => a.staff_name).filter(Boolean)));
+    const leaveLabels = Array.from(new Set(todayLeave.map(a => a.staff_name + ' (' + a.action + (a.note ? ': ' + truncateStr_(a.note, 20) : '') + ')').filter(Boolean)));
 
     const bodyRows = [
       { type: 'text', text: '📌 งานค้างทั้งหมด: ' + openTasks.length + ' รายการ', weight: 'bold', size: 'sm', color: '#0f172a' },
@@ -2088,8 +2489,14 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
       { type: 'text', text: '🟠 รออะไหล่: ' + partsCount + '  |  🚨 ปัญหา/ตัดสินใจ: ' + issueCount, size: 'xs', color: '#334155', margin: 'xs' },
       { type: 'separator', margin: 'md' },
       { type: 'text', text: '🟢 ช่างที่ลงเวลาเข้างานวันนี้ (' + clockedInNames.length + ' คน):', weight: 'bold', size: 'xs', color: '#166534', margin: 'md' },
-      { type: 'text', text: clockedInNames.length ? clockedInNames.join(', ') : 'ยังไม่มีการ Clock in วันนี้', size: 'xs', color: '#334155', wrap: true, margin: 'xs' }
+      { type: 'text', text: clockedInNames.length ? clockedInNames.join(', ') : 'ยังไม่มีการลงเวลาเข้างานวันนี้', size: 'xs', color: '#334155', wrap: true, margin: 'xs' }
     ];
+    if (leaveLabels.length) {
+      bodyRows.push(
+        { type: 'text', text: '📝 ลางาน / อื่นๆ วันนี้ (' + leaveLabels.length + ' รายการ):', weight: 'bold', size: 'xs', color: '#b45309', margin: 'sm' },
+        { type: 'text', text: leaveLabels.join(', '), size: 'xs', color: '#334155', wrap: true, margin: 'xs' }
+      );
+    }
 
     const bubble = {
       type: 'bubble',
@@ -2153,7 +2560,16 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
 }
 
 function replyMenuStaffPicker_(channelToken, replyToken) {
-  const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
+  // แสดงเฉพาะช่างที่ผูก line_user_id แล้วเท่านั้น
+  const staffList = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
+  if (!staffList.length) {
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text: '⚠️ ยังไม่มีรายชื่อช่างที่ผูก LINE User ID ในระบบ\n(Admin สามารถเพิ่ม LINE User ID ได้ที่หน้า "ตั้งค่า & ทีมงาน" ในเว็บแอปครับ)'
+    }]);
+    return;
+  }
   const workloadMap = getStaffWorkloadMap_();
   const sorted = staffList.slice().sort((a, b) => (workloadMap[b.name] || 0) - (workloadMap[a.name] || 0)); // เรียงคนงานเยอะสุดขึ้นบนเพื่อตามงานง่าย
   const picMap = getLineProfilePictureMap_(channelToken, sorted);
