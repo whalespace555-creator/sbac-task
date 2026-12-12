@@ -119,9 +119,10 @@ function handleLineMessage_(channelToken, ev) {
       }
       if (ocrCmd && ocrCmd.type === 'TASK_TAG') {
         if (ocrCmd.supervisorOnly && !isSupervisorOrAdmin) {
+          const hint = ocrCmd.group === 'FINANCE' ? '' : '\nหากช่างทำเสร็จแล้ว กรุณาเลือกแท็ก "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ';
           sendLineReply_(channelToken, replyToken, [{
             type: 'text',
-            text: '⛔ แท็ก "' + ocrCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น\nหากช่างทำเสร็จแล้ว กรุณาเลือกแท็ก "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ',
+            text: '⛔ แท็ก "' + ocrCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น' + hint,
             quickReply: { items: buildMainGroupQuickReplies_() }
           }]);
           return;
@@ -223,7 +224,8 @@ function handleLineMessage_(channelToken, ev) {
         '2️⃣ การมาทำงาน:\n' +
         '• มา, กลับ, ลาป่วย, ลากิจ, อื่นๆ (ระบุ)\n\n' +
         '3️⃣ การเบิกเงิน:\n' +
-        '• ขอซื้ออะไหล่, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินมาหน่อย, โอนเงินเรียบร้อย, รับของเรียบร้อย\n\n' +
+        '• ขอซื้ออะไหล่, โอนเงินมาหน่อย, รับของเรียบร้อย\n' +
+        '• อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินเรียบร้อย (เฉพาะหัวหน้างาน / Admin)\n\n' +
         '• พิมพ์ /myid — ดูรหัส LINE User ID / Group ID',
       quickReply: { items: buildMainGroupQuickReplies_() }
     }]);
@@ -311,7 +313,7 @@ function handleLineMessage_(channelToken, ev) {
     }
 
     if (detectedCmd.group === 'FINANCE') {
-      const flex = buildFinanceGroupFlex_(Boolean(recentPhotoMsgId));
+      const flex = buildFinanceGroupFlex_(Boolean(recentPhotoMsgId), isSupervisorOrAdmin);
       sendLineReply_(channelToken, replyToken, [flex]);
       return;
     }
@@ -369,9 +371,10 @@ function handleLineMessage_(channelToken, ev) {
   // --------------------------------------------------------------------------
   if (detectedCmd.type === 'TASK_TAG') {
     if (detectedCmd.supervisorOnly && !isSupervisorOrAdmin) {
+      const hint = detectedCmd.group === 'FINANCE' ? '' : '\nหากช่างทำงานเสร็จแล้ว กรุณากดปุ่ม "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ';
       sendLineReply_(channelToken, replyToken, [{
         type: 'text',
-        text: '⛔ ปุ่ม "' + detectedCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น\nหากช่างทำงานเสร็จแล้ว กรุณากดปุ่ม "เสร็จแล้วคับ" เพื่อส่งหัวหน้าตรวจรับครับ',
+        text: '⛔ ปุ่ม "' + detectedCmd.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้น' + hint,
         quickReply: { items: buildMainGroupQuickReplies_() }
       }]);
       return;
@@ -625,9 +628,10 @@ function handleLinePostback_(channelToken, ev) {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพ/แท็กใหม่อีกครั้ง' }]); return; }
 
-    // ตรวจสอบสิทธิ์หัวหน้างาน/Admin สำหรับ ปิดงาน และ ยกเลิกงาน
+    // ตรวจสอบสิทธิ์หัวหน้างาน/Admin สำหรับ ปิดงาน, ยกเลิกงาน, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินเรียบร้อย
     const isSup = (draft.senderRole === 'ADMIN' || draft.senderRole === 'SUPERVISOR');
-    if ((draft.tag === 'ปิดงาน' || draft.tag === 'ยกเลิกงาน') && !isSup) {
+    const supOnlyTags = ['ปิดงาน', 'ยกเลิกงาน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินเรียบร้อย'];
+    if (supOnlyTags.indexOf(draft.tag) > -1 && !isSup) {
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ ปุ่ม "' + draft.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้นครับ' }]);
       return;
     }
@@ -2003,7 +2007,7 @@ function buildMainGroupQuickReplies_() {
   ];
 }
 
-function buildFinanceGroupFlex_(hasPhoto) {
+function buildFinanceGroupFlex_(hasPhoto, isSupervisorOrAdmin) {
   const mkBtn = (label, text, bgColor) => ({
     type: 'button',
     style: 'primary',
@@ -2012,6 +2016,19 @@ function buildFinanceGroupFlex_(hasPhoto) {
     margin: 'xs',
     action: { type: 'message', label: label, text: text }
   });
+
+  // หัวหน้างาน / Admin เห็นครบ 5 ปุ่ม | ช่างเห็นเฉพาะ ขอซื้ออะไหล่, โอนเงินมาหน่อย, รับของเรียบร้อย
+  const buttons = [
+    mkBtn('🛒 ขอซื้ออะไหล่', 'ขอซื้ออะไหล่', '#ea580c')
+  ];
+  if (isSupervisorOrAdmin) {
+    buttons.push(mkBtn('✅ อนุมัติให้ซื้อของ/เติมน้ำมัน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', '#059669'));
+  }
+  buttons.push(mkBtn('💸 โอนเงินมาหน่อย', 'โอนเงินมาหน่อย', '#d97706'));
+  if (isSupervisorOrAdmin) {
+    buttons.push(mkBtn('🏦 โอนเงินเรียบร้อย', 'โอนเงินเรียบร้อย', '#16a34a'));
+  }
+  buttons.push(mkBtn('📦 รับของเรียบร้อย', 'รับของเรียบร้อย', '#0f766e'));
 
   return {
     type: 'flex',
@@ -2034,13 +2051,7 @@ function buildFinanceGroupFlex_(hasPhoto) {
         layout: 'vertical',
         spacing: 'xs',
         paddingAll: '12px',
-        contents: [
-          mkBtn('🛒 ขอซื้ออะไหล่', 'ขอซื้ออะไหล่', '#ea580c'),
-          mkBtn('✅ อนุมัติให้ซื้อของ/เติมน้ำมัน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', '#059669'),
-          mkBtn('💸 โอนเงินมาหน่อย', 'โอนเงินมาหน่อย', '#d97706'),
-          mkBtn('🏦 โอนเงินเรียบร้อย', 'โอนเงินเรียบร้อย', '#16a34a'),
-          mkBtn('📦 รับของเรียบร้อย', 'รับของเรียบร้อย', '#0f766e')
-        ]
+        contents: buttons
       }
     },
     quickReply: {
@@ -2099,13 +2110,13 @@ function detectLineCommand_(rawText) {
     return { type: 'TASK_TAG', tag: 'ขอซื้ออะไหล่', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(ขอซื้ออะไหล่|ซื้ออะไหล่)/g, '').trim() };
   }
   if (clean.indexOf('อนุมัติให้ซื้อของ') > -1 || clean.indexOf('อนุมัติซื้อ') > -1) {
-    return { type: 'TASK_TAG', tag: 'อนุมัติให้ซื้อของ/เติมน้ำมัน', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(อนุมัติให้ซื้อของ\/เติมน้ำมัน|อนุมัติให้ซื้อของ|อนุมัติซื้อ\/น้ำมัน|อนุมัติซื้อ)/g, '').trim() };
+    return { type: 'TASK_TAG', tag: 'อนุมัติให้ซื้อของ/เติมน้ำมัน', group: 'FINANCE', supervisorOnly: true, allowGeneral: true, note: clean.replace(/(อนุมัติให้ซื้อของ\/เติมน้ำมัน|อนุมัติให้ซื้อของ|อนุมัติซื้อ\/น้ำมัน|อนุมัติซื้อ)/g, '').trim() };
   }
   if (clean.indexOf('โอนเงินมาหน่อย') > -1) {
     return { type: 'TASK_TAG', tag: 'โอนเงินมาหน่อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/โอนเงินมาหน่อย/g, '').trim() };
   }
   if (clean.indexOf('โอนเงินเรียบร้อย') > -1) {
-    return { type: 'TASK_TAG', tag: 'โอนเงินเรียบร้อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/โอนเงินเรียบร้อย/g, '').trim() };
+    return { type: 'TASK_TAG', tag: 'โอนเงินเรียบร้อย', group: 'FINANCE', supervisorOnly: true, allowGeneral: true, note: clean.replace(/โอนเงินเรียบร้อย/g, '').trim() };
   }
   if (clean.indexOf('รับของเรียบร้อย') > -1) {
     return { type: 'TASK_TAG', tag: 'รับของเรียบร้อย', group: 'FINANCE', allowGeneral: true, note: clean.replace(/รับของเรียบร้อย/g, '').trim() };
