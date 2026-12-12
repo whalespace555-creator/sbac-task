@@ -655,7 +655,8 @@
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">อัปเดตสถานะเป็น</label>
               <select id="pmStatusAfter" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
-                <option value="รอดำเนินการ">รอดำเนินการ</option>
+                <option value="รออนุมัติแผน">รออนุมัติแผน</option>
+              <option value="รอดำเนินการ">รอดำเนินการ</option>
                 <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
                 <option value="รออะไหล่">รออะไหล่</option>
                 <option value="รอตัดสินใจ">รอตัดสินใจ</option>
@@ -800,6 +801,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-600 mb-1">สถานะ</label>
             <select id="stStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              <option value="รออนุมัติแผน">รออนุมัติแผน</option>
               <option value="รอดำเนินการ">รอดำเนินการ</option>
               <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
               <option value="รออะไหล่">รออะไหล่</option>
@@ -811,9 +813,16 @@
             </select>
           </div>
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดเสร็จ (ไม่บังคับ)</label>
-          <input id="stDueDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">กำหนดเสร็จ (ไม่บังคับ)</label>
+            <input id="stDueDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ รหัสงานสั้น (เว้นว่าง=สร้างอัตโนมัติ)</label>
+            <input id="stJobCode" type="text" placeholder="เช่น J01, A101"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
+          </div>
         </div>
         <!-- เลือกสถานที่ 10 แห่ง + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
@@ -939,6 +948,16 @@
                 <input id="setLineLiffId" type="text" placeholder="เช่น 200xxxxxxx-xxxxxxxx"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
                 <p class="text-[11px] text-slate-500 mt-0.5">ตั้ง Endpoint URL ใน LINE Login Channel เป็น <code>WebAppURL?mode=liff</code></p>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">⏰ เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (หาก Admin ยังไม่กดอนุมัติ)</label>
+                <input id="setPlanAutoTime" type="time" value="21:00"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+              </div>
+              <div class="flex items-end text-[11px] text-slate-500 pb-2">
+                เมื่อถึงเวลาที่กำหนด ระบบจะส่งแผนงานที่ค้างสถานะ "รออนุมัติแผน" เข้า LINE ช่างทุกคนโดยอัตโนมัติ
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -1137,6 +1156,7 @@
     }
 
     const STATUS_STYLES = {
+      'รออนุมัติแผน': 'bg-indigo-100 text-indigo-800 border-indigo-300',
       'รอดำเนินการ': 'bg-slate-100 text-slate-700 border-slate-300',
       'กำลังดำเนินการ': 'bg-blue-100 text-blue-800 border-blue-300',
       'รออะไหล่': 'bg-orange-100 text-orange-800 border-orange-300',
@@ -1633,7 +1653,7 @@
         }
         if (q) {
           const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
-          const hay = `${t.description} ${t.assignee} ${t.remarks} ${t.location || ''} ${mt ? mt.title : ''}`.toLowerCase();
+          const hay = `${t.job_code || ''} ${t.description} ${t.assignee} ${t.remarks} ${t.location || ''} ${mt ? mt.title : ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1869,7 +1889,7 @@
                       <div class="flex items-start gap-2">
                         <span class="text-xs font-bold text-slate-400 mt-0.5 shrink-0">${t.sub_no}.</span>
                         <div class="min-w-0">
-                          <p class="text-sm text-slate-800 font-medium leading-snug">${escapeHtml(t.description)}</p>
+                          <p class="text-sm text-slate-800 font-medium leading-snug">${t.job_code ? `<span class="inline-block px-1.5 py-0.5 mr-1.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-mono font-bold">🏷️ ${escapeHtml(t.job_code)}</span>` : ''}${escapeHtml(t.description)}</p>
                           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-slate-500">
                             <span>👷 ${t.assignee ? `<b class="text-slate-700">${escapeHtml(t.assignee)}</b>` : '<span class="italic text-slate-400">ยังไม่มอบหมาย</span>'}</span>
                             ${t.location ? `<span class="text-sky-700 font-semibold">📍 ${escapeHtml(t.location)}</span>` : ''}
@@ -2197,6 +2217,7 @@
         document.getElementById('stPriority').value = t.priority || 'ปกติ';
         document.getElementById('stStatus').value = t.status || 'รอดำเนินการ';
         document.getElementById('stDueDate').value = t.due_date ? String(t.due_date).slice(0, 10) : '';
+        document.getElementById('stJobCode').value = t.job_code || '';
         document.getElementById('stScheduledAt').value = t.scheduled_at ? String(t.scheduled_at).replace(' ', 'T').slice(0, 16) : '';
         document.getElementById('stNotifyLeadType').value = t.notify_lead_type || 'NONE';
         document.getElementById('stRemarks').value = t.remarks || '';
@@ -2215,6 +2236,7 @@
         document.getElementById('stPriority').value = 'ปกติ';
         document.getElementById('stStatus').value = 'รอดำเนินการ';
         document.getElementById('stDueDate').value = '';
+        document.getElementById('stJobCode').value = '';
         document.getElementById('stScheduledAt').value = '';
         document.getElementById('stNotifyLeadType').value = 'NONE';
         document.getElementById('stRemarks').value = '';
@@ -2359,6 +2381,7 @@
         priority: document.getElementById('stPriority').value,
         status: document.getElementById('stStatus').value,
         due_date: document.getElementById('stDueDate').value,
+        job_code: document.getElementById('stJobCode').value.trim(),
         location: getSelectedLocationValue(),
         scheduled_at: schedVal ? schedVal.replace('T', ' ') : '',
         notify_lead_type: document.getElementById('stNotifyLeadType').value,
@@ -2466,6 +2489,7 @@
         document.getElementById('setLineGroupId').value = s.LINE_GROUP_ID || '';
         document.getElementById('setWebAppUrl').value = s.WEB_APP_URL || '';
         document.getElementById('setLineLiffId').value = s.LINE_LIFF_ID || '';
+        document.getElementById('setPlanAutoTime').value = s.PLAN_AUTO_APPROVE_TIME || '21:00';
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
         document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
@@ -2610,6 +2634,7 @@
           LINE_GROUP_ID: document.getElementById('setLineGroupId').value.trim(),
           WEB_APP_URL: document.getElementById('setWebAppUrl').value.trim(),
           LINE_LIFF_ID: document.getElementById('setLineLiffId').value.trim(),
+          PLAN_AUTO_APPROVE_TIME: document.getElementById('setPlanAutoTime').value || '21:00',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
           GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
