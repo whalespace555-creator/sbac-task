@@ -143,7 +143,7 @@ function handleLineMessage_(channelToken, ev) {
           candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
           if (candidates.length === 0) candidates = allOpen;
         }
-        candidates = candidates.slice(0, 12);
+        candidates = candidates.slice(0, 15);
 
         if (candidates.length > 0) {
           const flex = buildTaskPickerFlex_(draftId, matchedTag, senderName, candidates, true);
@@ -326,7 +326,7 @@ function handleLineMessage_(channelToken, ev) {
       candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
       if (candidates.length === 0) candidates = allOpen;
     }
-    candidates = candidates.slice(0, 12);
+    candidates = candidates.slice(0, 15);
 
     if (candidates.length === 0) {
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: 'ℹ️ ไม่พบรายการงานที่เปิดอยู่ในระบบขณะนี้' }]);
@@ -393,7 +393,7 @@ function handleLineInteractiveText_(channelToken, replyToken, chatId, userId, se
     cache.remove(stateKey);
 
     const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
-    const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, descText, staffList);
+    const flex = buildStaffPickerFlex_(draftId, state.mainTaskTitle, descText, staffList, channelToken);
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
@@ -1269,8 +1269,257 @@ function normalizeDateInput_(raw) {
   return s;
 }
 
-function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
-  // ดึงตัวนับงานค้างจาก CacheService (~10ms) เพื่อแสดงภาระงานและเรียงคนว่างขึ้นบนสุด
+function getLineProfilePictureMap_(channelToken, staffList) {
+  const picMap = {};
+  if (!staffList || !staffList.length) return picMap;
+
+  const token = String(channelToken || '').trim() || String(getSettingsMap_()['LINE_CHANNEL_TOKEN'] || '').trim();
+  const uids = Array.from(new Set(
+    staffList
+      .map(s => String(s.line_user_id || '').trim())
+      .filter(uid => uid && uid.indexOf('U') === 0)
+  ));
+  if (!uids.length) return picMap;
+
+  const cache = CacheService.getScriptCache();
+  const keys = uids.map(uid => 'LINE_PIC_' + uid);
+  let cached = {};
+  try {
+    cached = cache.getAll(keys) || {};
+  } catch (e) {}
+
+  const missingUids = [];
+  uids.forEach(uid => {
+    const k = 'LINE_PIC_' + uid;
+    if (Object.prototype.hasOwnProperty.call(cached, k)) {
+      if (cached[k]) picMap[uid] = cached[k];
+    } else {
+      missingUids.push(uid);
+    }
+  });
+
+  if (missingUids.length && token) {
+    try {
+      const reqs = missingUids.map(uid => ({
+        url: 'https://api.line.me/v2/bot/profile/' + encodeURIComponent(uid),
+        method: 'get',
+        headers: { Authorization: 'Bearer ' + token },
+        muteHttpExceptions: true
+      }));
+      const responses = UrlFetchApp.fetchAll(reqs);
+      const okToCache = {};
+      const emptyToCache = {};
+      responses.forEach((res, idx) => {
+        const uid = missingUids[idx];
+        let picUrl = '';
+        try {
+          if (res.getResponseCode() === 200) {
+            const json = JSON.parse(res.getContentText());
+            if (json.pictureUrl && String(json.pictureUrl).indexOf('https://') === 0) {
+              picUrl = String(json.pictureUrl);
+            }
+          }
+        } catch (parseErr) {}
+        if (picUrl) {
+          picMap[uid] = picUrl;
+          okToCache['LINE_PIC_' + uid] = picUrl;
+        } else {
+          emptyToCache['LINE_PIC_' + uid] = '';
+        }
+      });
+      try {
+        if (Object.keys(okToCache).length) cache.putAll(okToCache, 21600); // แคชรูปโปรไฟล์ 6 ชม.
+        if (Object.keys(emptyToCache).length) cache.putAll(emptyToCache, 3600); // แคชผลว่าง 1 ชม. กันยิงซ้ำ
+      } catch (cacheErr) {}
+    } catch (fetchErr) {
+      Logger.log('getLineProfilePictureMap_ error: ' + fetchErr.message);
+    }
+  }
+  return picMap;
+}
+
+function getStaffInitials_(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return 'ช';
+  const stripped = raw
+    .replace(/^(ช่าง|นาย|นางสาว|นาง|คุณ|หัวหน้า|พี่)\s*/i, '')
+    .trim() || raw;
+  const stripMarks = s => s.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '');
+  const words = stripped.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const a = stripMarks(words[0]).charAt(0) || words[0].charAt(0);
+    const b = stripMarks(words[1]).charAt(0) || words[1].charAt(0);
+    return (a + b).toUpperCase();
+  }
+  const base = stripMarks(stripped);
+  return (base.slice(0, 2) || stripped.slice(0, 2) || 'ช').toUpperCase();
+}
+
+function buildStaffAvatarCard_(staff, workloadCount, picUrl, postbackData, displayText, colorIndex) {
+  const cnt = Number(workloadCount) || 0;
+  let cardBg = '#eff6ff';
+  let cardBorder = '#60a5fa';
+  let ringColor = '#22c55e';
+  let pillBg = '#dcfce7';
+  let pillTextColor = '#166534';
+  let pillLabel = '🟢 ว่าง';
+
+  if (cnt > 0 && cnt <= 3) {
+    cardBg = '#f8fafc';
+    cardBorder = '#93c5fd';
+    ringColor = '#f59e0b';
+    pillBg = '#fef3c7';
+    pillTextColor = '#92400e';
+    pillLabel = '🟡 ค้าง ' + cnt;
+  } else if (cnt >= 4) {
+    cardBg = '#fef2f2';
+    cardBorder = '#fca5a5';
+    ringColor = '#ef4444';
+    pillBg = '#fee2e2';
+    pillTextColor = '#991b1b';
+    pillLabel = '🔴 ค้าง ' + cnt;
+  }
+
+  const fallbackPalettes = [
+    { bg: '#dbeafe', fg: '#1d4ed8' },
+    { bg: '#e0e7ff', fg: '#4338ca' },
+    { bg: '#ccfbf1', fg: '#0f766e' },
+    { bg: '#fce7f3', fg: '#be185d' },
+    { bg: '#fef3c7', fg: '#b45309' },
+    { bg: '#e0f2fe', fg: '#0369a1' }
+  ];
+  const pal = fallbackPalettes[(colorIndex || 0) % fallbackPalettes.length];
+
+  const hasPhoto = Boolean(picUrl && String(picUrl).indexOf('https://') === 0);
+  const avatarBox = hasPhoto
+    ? {
+        type: 'box',
+        layout: 'vertical',
+        width: '48px',
+        height: '48px',
+        cornerRadius: '24px',
+        borderWidth: '2px',
+        borderColor: ringColor,
+        backgroundColor: '#e2e8f0',
+        contents: [
+          {
+            type: 'image',
+            url: picUrl,
+            size: 'full',
+            aspectMode: 'cover',
+            aspectRatio: '1:1'
+          }
+        ]
+      }
+    : {
+        type: 'box',
+        layout: 'vertical',
+        width: '48px',
+        height: '48px',
+        cornerRadius: '24px',
+        borderWidth: '2px',
+        borderColor: ringColor,
+        backgroundColor: pal.bg,
+        justifyContent: 'center',
+        alignItems: 'center',
+        contents: [
+          {
+            type: 'text',
+            text: getStaffInitials_(staff.name),
+            size: 'md',
+            weight: 'bold',
+            color: pal.fg,
+            align: 'center'
+          }
+        ]
+      };
+
+  return {
+    type: 'box',
+    layout: 'vertical',
+    flex: 1,
+    backgroundColor: cardBg,
+    borderColor: cardBorder,
+    borderWidth: '1px',
+    cornerRadius: '14px',
+    paddingAll: '8px',
+    alignItems: 'center',
+    action: {
+      type: 'postback',
+      data: postbackData,
+      displayText: displayText
+    },
+    contents: [
+      avatarBox,
+      {
+        type: 'text',
+        text: truncateStr_(staff.name || 'ไม่ระบุชื่อ', 16),
+        size: 'xs',
+        weight: 'bold',
+        color: '#0f172a',
+        align: 'center',
+        wrap: true,
+        maxLines: 2,
+        margin: 'sm'
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: pillBg,
+        cornerRadius: '10px',
+        paddingStart: '6px',
+        paddingEnd: '6px',
+        paddingTop: '2px',
+        paddingBottom: '2px',
+        margin: 'xs',
+        contents: [
+          {
+            type: 'text',
+            text: pillLabel,
+            size: 'xxs',
+            weight: 'bold',
+            color: pillTextColor,
+            align: 'center'
+          }
+        ]
+      }
+    ]
+  };
+}
+
+function buildStaffAvatarGridRows_(staffChunk, workloadMap, picMap, buildActionFn, baseOffset) {
+  const rows = [];
+  const cols = 3;
+  for (let i = 0; i < staffChunk.length; i += cols) {
+    const slice = staffChunk.slice(i, i + cols);
+    const rowItems = slice.map((s, idx) => {
+      const uid = String(s.line_user_id || '').trim();
+      const act = buildActionFn(s);
+      return buildStaffAvatarCard_(
+        s,
+        workloadMap[s.name] || 0,
+        picMap[uid] || '',
+        act.data,
+        act.displayText,
+        (baseOffset || 0) + i + idx
+      );
+    });
+    while (rowItems.length < cols) {
+      rowItems.push({ type: 'box', layout: 'vertical', flex: 1, contents: [] });
+    }
+    rows.push({
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      margin: i === 0 ? 'sm' : 'sm',
+      contents: rowItems
+    });
+  }
+  return rows;
+}
+
+function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelToken) {
+  // ดึงตัวนับงานค้างจาก CacheService (~10ms) และดึงรูปโปรไฟล์ LINE แบบ Parallel + Cache
   const workloadMap = getStaffWorkloadMap_();
   const sortedStaff = staffList.slice().sort((a, b) => {
     const wa = workloadMap[a.name] || 0;
@@ -1281,99 +1530,215 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList) {
     return ra - rb; // ให้ตำแหน่งช่าง (STAFF) ขึ้นก่อนเมื่อจำนวนงานเท่ากัน
   });
 
-  const buttons = sortedStaff.slice(0, 12).map(s => {
-    const cnt = workloadMap[s.name] || 0;
-    const dot = cnt === 0 ? '🟢' : (cnt <= 3 ? '🟡' : '🔴');
-    const suffix = cnt === 0 ? ' (ว่าง 0 งาน)' : (' (ค้าง ' + cnt + ' งาน)');
-    const maxNameLen = Math.max(10, 38 - dot.length - suffix.length - 1);
-    const btnLabel = dot + ' ' + truncateStr_(s.name, maxNameLen) + suffix;
-    return {
-      type: 'button',
-      style: 'secondary',
-      height: 'sm',
-      margin: 'xs',
-      action: {
-        type: 'postback',
-        label: truncateStr_(btnLabel, 38),
-        displayText: '✔ มอบหมายช่าง: ' + s.name,
-        data: 'NJ_STF|' + draftId + '|' + s.staff_id
-      }
-    };
-  });
-  buttons.push({
-    type: 'button',
-    style: 'link',
-    height: 'sm',
-    action: { type: 'postback', label: '⏳ ยังไม่ระบุช่าง', displayText: '✔ ยังไม่ระบุช่าง', data: 'NJ_STF|' + draftId + '|NONE' }
-  });
+  const picMap = getLineProfilePictureMap_(channelToken, sortedStaff);
+  const perPage = 9; // 3 คอลัมน์ x 3 แถว ต่อ 1 การ์ด
+  const totalPages = Math.max(1, Math.ceil(sortedStaff.length / perPage));
+  const bubbles = [];
 
-  return {
-    type: 'flex',
-    altText: 'เลือกช่างผู้รับผิดชอบ',
-    contents: {
+  for (let p = 0; p < totalPages && p < 10; p++) {
+    const chunk = sortedStaff.slice(p * perPage, (p + 1) * perPage);
+    const gridRows = buildStaffAvatarGridRows_(
+      chunk,
+      workloadMap,
+      picMap,
+      s => ({
+        data: 'NJ_STF|' + draftId + '|' + s.staff_id,
+        displayText: '✔ มอบหมายช่าง: ' + s.name
+      }),
+      p * perPage
+    );
+
+    const pageTag = totalPages > 1 ? (' (หน้า ' + (p + 1) + '/' + totalPages + ')') : '';
+    const bodyContents = [
+      { type: 'text', text: '📝 ' + truncateStr_(desc, 100), wrap: true, size: 'xs', weight: 'bold', color: '#0f172a' },
+      { type: 'text', text: 'แตะที่รูปโปรไฟล์เพื่อเลือกช่าง • 🟢 ว่าง • 🟡 1-3 งาน • 🔴 4+ งาน', size: 'xxs', color: '#64748b', wrap: true, margin: 'xs' },
+      { type: 'separator', margin: 'sm', color: '#e2e8f0' },
+      ...gridRows
+    ];
+
+    bubbles.push({
       type: 'bubble',
+      size: 'mega',
       header: {
         type: 'box',
         layout: 'vertical',
         backgroundColor: '#0f766e',
+        paddingAll: '14px',
         contents: [
-          { type: 'text', text: '👷 เลือกช่างผู้รับผิดชอบ', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: truncateStr_(mainTaskTitle, 40), color: '#ccfbf1', size: 'xs', margin: 'xs' }
+          { type: 'text', text: '👷 เลือกช่างผู้รับผิดชอบ' + pageTag, color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: truncateStr_(mainTaskTitle || 'งานหลัก', 42), color: '#ccfbf1', size: 'xs', margin: 'xs' }
         ]
       },
       body: {
         type: 'box',
         layout: 'vertical',
-        spacing: 'xs',
+        backgroundColor: '#ffffff',
+        paddingAll: '12px',
+        contents: bodyContents
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '10px',
+        backgroundColor: '#f8fafc',
         contents: [
-          { type: 'text', text: '📝 ' + truncateStr_(desc, 120), wrap: true, size: 'sm', margin: 'none', color: '#334155' },
-          { type: 'text', text: '🟢 ว่าง (0) • 🟡 ปกติ (1-3) • 🔴 งานแน่น (4+) [เรียงงานน้อยสุดขึ้นก่อน]', size: 'xxs', color: '#64748b', wrap: true, margin: 'xs' },
-          { type: 'separator', margin: 'md' },
-          ...buttons
+          {
+            type: 'button',
+            style: 'primary',
+            color: '#475569',
+            height: 'sm',
+            action: { type: 'postback', label: '⏳ ยังไม่ระบุช่าง (มอบหมายภายหลัง)', displayText: '✔ ยังไม่ระบุช่าง', data: 'NJ_STF|' + draftId + '|NONE' }
+          }
         ]
       }
-    }
+    });
+  }
+
+  return {
+    type: 'flex',
+    altText: 'เลือกช่างผู้รับผิดชอบ',
+    contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
   };
 }
 
+function getTagHeaderTheme_(tag) {
+  const t = String(tag || '').trim();
+  if (t === 'กำลังทำงาน') return { bg: '#0284c7', sub: '#e0f2fe', icon: '🔧' };
+  if (t === 'เสร็จแล้วคับ') return { bg: '#db2777', sub: '#fce7f3', icon: '🩷' };
+  if (t === 'ซื้ออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🛒' };
+  if (t === 'ปัญหา') return { bg: '#dc2626', sub: '#fee2e2', icon: '🚨' };
+  if (t === 'ตัดสินใจ') return { bg: '#7c3aed', sub: '#ede9fe', icon: '🤔' };
+  if (t === 'ปิดงาน') return { bg: '#16a34a', sub: '#dcfce7', icon: '✅' };
+  return { bg: '#1e3a8a', sub: '#dbeafe', icon: '📌' };
+}
+
 function buildTaskPickerFlex_(draftId, tag, senderName, tasks, hasPhoto) {
-  const buttons = tasks.slice(0, 12).map(t => ({
-    type: 'button',
-    style: 'secondary',
-    height: 'sm',
-    margin: 'xs',
-    action: {
-      type: 'postback',
-      label: truncateStr_('[' + formatLineStatus_(t.status) + '] ' + t.description, 38),
-      displayText: '✔ เลือกงาน: ' + truncateStr_(t.description, 36),
-      data: 'TAG_TASK|' + draftId + '|' + t.task_id
-    }
-  }));
+  const headerTheme = getTagHeaderTheme_(tag);
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const perPage = 5; // 5 การ์ดใหญ่ต่อหน้า อ่านง่าย กดง่าย ไม่ตัดคำ
+  const cappedTasks = (tasks || []).slice(0, 15);
+  const totalPages = Math.max(1, Math.ceil(cappedTasks.length / perPage));
+  const bubbles = [];
+
+  for (let p = 0; p < totalPages; p++) {
+    const chunk = cappedTasks.slice(p * perPage, (p + 1) * perPage);
+    const cards = chunk.map((t, idx) => {
+      const globalIdx = p * perPage + idx + 1;
+      const stTheme = getLineStatusTheme_(t.status, t.due_date);
+      const dueStr = t.due_date ? String(t.due_date).slice(0, 10) : '';
+      const isOverdue = Boolean(dueStr && dueStr < todayIso && !String(t.status || '').includes('เสร็จสิ้น') && !String(t.status || '').includes('ปิดงาน'));
+
+      const metaParts = [];
+      if (t.location) metaParts.push('📍 ' + t.location);
+      metaParts.push('👷 ' + (t.assignee || 'ยังไม่ระบุช่าง'));
+      if (dueStr) metaParts.push((isOverdue ? '⚠️ เลยกำหนด ' : '📅 ') + dueStr);
+
+      return {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#ffffff',
+        borderColor: isOverdue ? '#fca5a5' : '#cbd5e1',
+        borderWidth: '1px',
+        cornerRadius: '12px',
+        paddingAll: '12px',
+        action: {
+          type: 'postback',
+          data: 'TAG_TASK|' + draftId + '|' + t.task_id,
+          displayText: '✔ เลือกงาน: ' + truncateStr_(t.description, 36)
+        },
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            contents: [
+              {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: stTheme.bodyBg,
+                borderColor: stTheme.headerBg,
+                borderWidth: '1px',
+                cornerRadius: '8px',
+                paddingStart: '8px',
+                paddingEnd: '8px',
+                paddingTop: '2px',
+                paddingBottom: '2px',
+                flex: 0,
+                contents: [
+                  {
+                    type: 'text',
+                    text: stTheme.label,
+                    size: 'xxs',
+                    weight: 'bold',
+                    color: stTheme.textColor
+                  }
+                ]
+              },
+              {
+                type: 'text',
+                text: 'เลือกงาน ›',
+                size: 'xs',
+                weight: 'bold',
+                color: '#2563eb',
+                align: 'end',
+                flex: 0
+              }
+            ]
+          },
+          {
+            type: 'text',
+            text: globalIdx + '. ' + truncateStr_(t.description, 110),
+            size: 'sm',
+            weight: 'bold',
+            color: '#0f172a',
+            wrap: true,
+            margin: 'sm'
+          },
+          {
+            type: 'text',
+            text: metaParts.join('  •  '),
+            size: 'xxs',
+            color: isOverdue ? '#b91c1c' : '#475569',
+            wrap: true,
+            margin: 'xs'
+          }
+        ]
+      };
+    });
+
+    const pageTag = totalPages > 1 ? (' (' + (p + 1) + '/' + totalPages + ')') : '';
+    bubbles.push({
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: headerTheme.bg,
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: headerTheme.icon + ' แท็ก "' + tag + '"' + pageTag, color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: 'โดย ' + senderName + (hasPhoto ? ' • 📷 แนบภาพแล้ว' : '') + ' • พบ ' + cappedTasks.length + ' งาน', color: headerTheme.sub, size: 'xs', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f1f5f9',
+        paddingAll: '12px',
+        spacing: 'sm',
+        contents: [
+          { type: 'text', text: '👆 แตะที่การ์ดงานที่ต้องการอัปเดตสถานะ' + (totalPages > 1 ? ' (ปัดซ้ายเพื่อดูหน้าถัดไป)' : ''), size: 'xs', weight: 'bold', color: '#475569', wrap: true },
+          ...cards
+        ]
+      }
+    });
+  }
 
   return {
     type: 'flex',
     altText: 'เลือกรายการงานสำหรับแท็ก ' + tag,
-    contents: {
-      type: 'bubble',
-      header: {
-        type: 'box',
-        layout: 'vertical',
-        backgroundColor: '#4338ca',
-        contents: [
-          { type: 'text', text: '📌 แท็ก "' + tag + '"', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: 'โดย ' + senderName + (hasPhoto ? ' • 📷 แนบภาพแล้ว' : ''), color: '#e0e7ff', size: 'xs', margin: 'xs' }
-        ]
-      },
-      body: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'xs',
-        contents: [
-          { type: 'text', text: 'กรุณาเลือกรายการงานที่ต้องการอัปเดต:', size: 'xs', color: '#64748b' },
-          ...buttons
-        ]
-      }
-    }
+    contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
   };
 }
 
@@ -1791,42 +2156,57 @@ function replyMenuStaffPicker_(channelToken, replyToken) {
   const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
   const workloadMap = getStaffWorkloadMap_();
   const sorted = staffList.slice().sort((a, b) => (workloadMap[b.name] || 0) - (workloadMap[a.name] || 0)); // เรียงคนงานเยอะสุดขึ้นบนเพื่อตามงานง่าย
+  const picMap = getLineProfilePictureMap_(channelToken, sorted);
 
-  const buttons = sorted.slice(0, 12).map(s => {
-    const cnt = workloadMap[s.name] || 0;
-    const dot = cnt === 0 ? '🟢' : (cnt <= 3 ? '🟡' : '🔴');
-    const suffix = ' (' + cnt + ' งาน)';
-    const label = dot + ' ' + truncateStr_(s.name, Math.max(10, 38 - dot.length - suffix.length - 1)) + suffix;
-    return {
-      type: 'button',
-      style: 'secondary',
-      height: 'sm',
-      margin: 'xs',
-      action: {
-        type: 'postback',
-        label: truncateStr_(label, 38),
-        displayText: '✔ ดูงานของ: ' + s.name,
-        data: 'MENU_STAFF|' + s.staff_id
-      }
-    };
-  });
+  const perPage = 9;
+  const totalPages = Math.max(1, Math.ceil(sorted.length / perPage));
+  const bubbles = [];
 
-  sendLineReply_(channelToken, replyToken, [{
-    type: 'flex',
-    altText: 'เลือกชื่อช่างเพื่อดูรายการงานค้าง',
-    contents: {
+  for (let p = 0; p < totalPages && p < 10; p++) {
+    const chunk = sorted.slice(p * perPage, (p + 1) * perPage);
+    const gridRows = buildStaffAvatarGridRows_(
+      chunk,
+      workloadMap,
+      picMap,
+      s => ({
+        data: 'MENU_STAFF|' + s.staff_id,
+        displayText: '✔ ดูงานของ: ' + s.name
+      }),
+      p * perPage
+    );
+
+    const pageTag = totalPages > 1 ? (' (หน้า ' + (p + 1) + '/' + totalPages + ')') : '';
+    bubbles.push({
       type: 'bubble',
+      size: 'mega',
       header: {
         type: 'box',
         layout: 'vertical',
         backgroundColor: '#0f766e',
+        paddingAll: '14px',
         contents: [
-          { type: 'text', text: '👷 ดูงานตามชื่อช่าง', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: 'กดเลือกชื่อช่างเพื่อดูคิวงานค้างทั้งหมด', color: '#ccfbf1', size: 'xs', margin: 'xs' }
+          { type: 'text', text: '👷 ดูงานตามชื่อช่าง' + pageTag, color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: 'แตะที่รูปโปรไฟล์ช่างเพื่อดูคิวงานค้างทั้งหมด', color: '#ccfbf1', size: 'xs', margin: 'xs' }
         ]
       },
-      body: { type: 'box', layout: 'vertical', spacing: 'xs', contents: buttons }
-    }
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#ffffff',
+        paddingAll: '12px',
+        contents: [
+          { type: 'text', text: '🟢 ว่าง • 🟡 ค้าง 1-3 งาน • 🔴 ค้าง 4+ งาน [เรียงค้างเยอะขึ้นก่อน]', size: 'xxs', color: '#64748b', wrap: true },
+          { type: 'separator', margin: 'sm', color: '#e2e8f0' },
+          ...gridRows
+        ]
+      }
+    });
+  }
+
+  sendLineReply_(channelToken, replyToken, [{
+    type: 'flex',
+    altText: 'เลือกชื่อช่างเพื่อดูรายการงานค้าง',
+    contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles }
   }]);
 }
 
