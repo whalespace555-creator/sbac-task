@@ -982,7 +982,7 @@
             <input type="hidden" id="sfStaffId">
             <div class="sm:col-span-2">
               <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-สกุล / ชื่อช่าง</label>
-              <input id="sfName" type="text" required placeholder="เช่น ช่างสมศักดิ์"
+              <input id="sfName" type="text" required placeholder="เช่น ช่างคนที่ 1"
                 class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
             </div>
             <div>
@@ -1128,16 +1128,16 @@
           const mtId = 'MT-' + pad(seq, 3);
           mainTasks.push({ main_task_id: mtId, seq_no: seq, title, department: 'งานอาคารสถานที่', drive_folder_id: 'demo-' + mtId, drive_folder_url: 'https://drive.google.com', is_active: true, created_at: nowStr() });
           items.forEach(([desc, remarks], idx) => {
-            subTasks.push({ task_id: 'T-' + pad(seq, 3) + '-' + pad(idx + 1, 2), main_task_id: mtId, sub_no: idx + 1, description: desc, assignee: idx === 0 && seq <= 3 ? 'ช่างสมชาย' : '', priority: seq === 3 && idx === 2 ? 'ด่วนมาก' : 'ปกติ', status: 'รอดำเนินการ', progress: 0, due_date: '', remarks, created_at: nowStr(), updated_at: nowStr() });
+            subTasks.push({ task_id: 'T-' + pad(seq, 3) + '-' + pad(idx + 1, 2), main_task_id: mtId, sub_no: idx + 1, description: desc, assignee: idx === 0 && seq <= 3 ? 'ช่างคนที่ 1' : '', priority: seq === 3 && idx === 2 ? 'ด่วนมาก' : 'ปกติ', status: 'รอดำเนินการ', progress: 0, due_date: '', remarks, created_at: nowStr(), updated_at: nowStr() });
           });
         });
         return {
           settings: { ORG_NAME: 'งานอาคารสถานที่ SBAC (โหมดทดลอง)', ROOT_FOLDER_URL: 'https://drive.google.com', EMAIL_ENABLED: 'FALSE', EMAIL_RECIPIENTS: '', LINE_ENABLED: 'FALSE', LINE_CHANNEL_TOKEN: '', LINE_GROUP_ID: '' },
           staff: [
-            { staff_id: 'STF-000', name: 'Admin ระบบ', role: 'ADMIN', pin: '9999', department: 'งานอาคารสถานที่', is_active: true },
-            { staff_id: 'STF-001', name: 'หัวหน้างานอาคารสถานที่', role: 'SUPERVISOR', pin: '1234', department: 'งานอาคารสถานที่', is_active: true },
-            { staff_id: 'STF-002', name: 'ช่างสมชาย', role: 'STAFF', pin: '1111', department: 'งานอาคารสถานที่', is_active: true },
-            { staff_id: 'STF-003', name: 'ช่างวิชัย', role: 'STAFF', pin: '2222', department: 'งานอาคารสถานที่', is_active: true }
+            { staff_id: 'STF-000', name: 'Admin ระบบ', role: 'ADMIN', pin: '0000', department: 'งานอาคารสถานที่', is_active: true },
+            { staff_id: 'STF-001', name: 'หัวหน้างานอาคารสถานที่', role: 'SUPERVISOR', pin: '0001', department: 'งานอาคารสถานที่', is_active: true },
+            { staff_id: 'STF-002', name: 'ช่างคนที่ 1', role: 'STAFF', pin: '0002', department: 'งานอาคารสถานที่', is_active: true },
+            { staff_id: 'STF-003', name: 'ช่างคนที่ 2', role: 'STAFF', pin: '0003', department: 'งานอาคารสถานที่', is_active: true }
           ],
           mainTasks, subTasks, logs: [], sessions: {}
         };
@@ -1156,7 +1156,7 @@
         loginWithPin(staffId, pin) {
           const db = loadDB();
           const u = db.staff.find(s => s.staff_id === staffId && s.is_active);
-          if (!u || String(u.pin) !== String(pin)) return { success: false, message: 'รหัส PIN ไม่ถูกต้อง (ทดลองใช้ 1234 สำหรับหัวหน้างาน หรือ 1111 สำหรับช่างสมชาย)' };
+          if (!u || String(u.pin) !== String(pin)) return { success: false, message: 'รหัส PIN ไม่ถูกต้อง (ทดลองใช้ 0000 สำหรับ Admin หรือ 0001 สำหรับหัวหน้างาน)' };
           const token = 'DEMO-' + Date.now();
           const user = { staff_id: u.staff_id, name: u.name, role: u.role, department: u.department };
           db.sessions[token] = user;
@@ -1182,7 +1182,7 @@
         getReportData(token) {
           const db = loadDB();
           if (!db.sessions[token]) throw new Error('SESSION_EXPIRED');
-          return { success: true, orgName: db.settings.ORG_NAME, rootFolderUrl: db.settings.ROOT_FOLDER_URL, mainTasks: db.mainTasks.filter(m => m.is_active).sort((a,b) => a.seq_no - b.seq_no), subTasks: db.subTasks, logs: db.logs, attendance: db.attendance || [{ att_id: 'ATT-1', staff_name: 'ช่างสมชาย', action: 'Clock in', note: '[Gemini OCR] เวลาบนภาพ: 08:02 | อาคารปิยะ', timestamp: nowStr().slice(0,10) + ' 08:02:15', thumbUrl: '', viewUrl: '' }, { att_id: 'ATT-2', staff_name: 'ช่างวิชัย', action: 'Clock in', note: 'Clock in หน้าโรงเรียน', timestamp: nowStr().slice(0,10) + ' 08:10:00', thumbUrl: '', viewUrl: '' }, { att_id: 'ATT-3', staff_name: 'ช่างสมชาย', action: 'Clock out', note: 'Clock out', timestamp: nowStr().slice(0,10) + ' 17:05:00', thumbUrl: '', viewUrl: '' }], staffList: db.staff.filter(s => s.is_active) };
+          return { success: true, orgName: db.settings.ORG_NAME, rootFolderUrl: db.settings.ROOT_FOLDER_URL, mainTasks: db.mainTasks.filter(m => m.is_active).sort((a,b) => a.seq_no - b.seq_no), subTasks: db.subTasks, logs: db.logs, attendance: db.attendance || [{ att_id: 'ATT-1', staff_name: 'ช่างคนที่ 1', action: 'Clock in', note: '[Gemini OCR] เวลาบนภาพ: 08:02 | อาคารปิยะ', timestamp: nowStr().slice(0,10) + ' 08:02:15', thumbUrl: '', viewUrl: '' }, { att_id: 'ATT-2', staff_name: 'ช่างคนที่ 2', action: 'Clock in', note: 'Clock in หน้าโรงเรียน', timestamp: nowStr().slice(0,10) + ' 08:10:00', thumbUrl: '', viewUrl: '' }, { att_id: 'ATT-3', staff_name: 'ช่างคนที่ 1', action: 'Clock out', note: 'Clock out', timestamp: nowStr().slice(0,10) + ' 17:05:00', thumbUrl: '', viewUrl: '' }], staffList: db.staff.filter(s => s.is_active) };
         },
         createMainTask(token, p) {
           const db = loadDB();

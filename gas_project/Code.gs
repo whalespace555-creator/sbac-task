@@ -113,15 +113,14 @@ function setupDatabase() {
   ];
   seedSettingsIfMissing_(defaultSettings);
 
-  // 2.4 เพิ่มผู้ใช้งานตั้งต้น (หากชีต Staff ยังว่าง)
+  // 2.4 เพิ่มผู้ใช้งานตั้งต้น (หากชีต Staff ยังว่าง — ควรเปลี่ยนรหัส PIN ทันทีหลังเข้าสู่ระบบครั้งแรก)
   const staffSheet = ss.getSheetByName(SHEETS.STAFF);
   if (staffSheet.getLastRow() <= 1) {
     const defaultStaff = [
-      ['STF-001', 'Admin ระบบ', 'ADMIN', '9999', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-002', 'หัวหน้างานอาคารสถานที่', 'SUPERVISOR', '1234', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-003', 'ช่างสมชาย', 'STAFF', '1111', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-004', 'ช่างวิชัย', 'STAFF', '2222', 'งานอาคารสถานที่', '', true, ''],
-      ['STF-005', 'ช่างประสิทธิ์', 'STAFF', '3333', 'งานอาคารสถานที่', '', true, '']
+      ['STF-001', 'Admin ระบบ', 'ADMIN', '0000', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-002', 'หัวหน้างาน', 'SUPERVISOR', '0001', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-003', 'ช่างคนที่ 1', 'STAFF', '0002', 'งานอาคารสถานที่', '', true, ''],
+      ['STF-004', 'ช่างคนที่ 2', 'STAFF', '0003', 'งานอาคารสถานที่', '', true, '']
     ];
     staffSheet.getRange(2, 1, defaultStaff.length, defaultStaff[0].length).setValues(defaultStaff);
     // ตั้งฟอร์แมตคอลัมน์ PIN และ Telegram Chat ID เป็นข้อความ
