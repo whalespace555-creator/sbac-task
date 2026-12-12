@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>เลือกทีมช่าง (LINE LIFF)</title>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding-bottom: 96px;
+    }
+    .topbar {
+      background: linear-gradient(135deg, #1e3a8a, #0f766e);
+      color: #fff;
+      padding: 16px 16px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+    }
+    .topbar.swap-mode {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+    }
+    .topbar-title { font-size: 17px; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 6px; }
+    .topbar-sub { font-size: 12px; color: #dbeafe; margin-top: 3px; line-height: 1.4; }
+    .container { max-width: 540px; margin: 0 auto; padding: 12px 14px; }
+
+    .job-card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    .job-mt { font-size: 12px; color: #0369a1; font-weight: 700; }
+    .job-desc { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 3px; line-height: 1.4; }
+    .job-meta { font-size: 11px; color: #64748b; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .search-wrap {
+      position: relative;
+      margin-bottom: 12px;
+    }
+    .search-input {
+      width: 100%;
+      padding: 10px 14px 10px 36px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #fff;
+      font-size: 14px;
+      outline: none;
+    }
+    .search-input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; color: #64748b; }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      margin: 10px 0 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .section-hint { font-size: 11px; font-weight: 500; color: #64748b; }
+
+    .presets-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 10px;
+      scrollbar-width: none;
+    }
+    .presets-row::-webkit-scrollbar { display: none; }
+    .preset-btn {
+      flex: 0 0 auto;
+      background: #fff;
+      border: 1.5px solid #0f766e;
+      color: #0f766e;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preset-btn:active, .preset-btn.active {
+      background: #0f766e;
+      color: #fff;
+    }
+
+    .selected-box {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-radius: 12px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .selected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .sel-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #1d4ed8;
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sel-chip.lead { background: #0f766e; }
+    .sel-chip .rm {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.22);
+      font-size: 11px;
+      line-height: 1;
+    }
+
+    .diff-box {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      margin-bottom: 10px;
+      line-height: 1.5;
+    }
+    .diff-add { color: #15803d; font-weight: 700; }
+    .diff-rm { color: #dc2626; font-weight: 700; }
+
+    /* 3-Column Avatar Grid matching reference mockup */
+    .avatar-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .staff-card {
+      position: relative;
+      background: #fff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px 6px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+    }
+    .staff-card.selected {
+      background: #dbeafe;
+      border-color: #2563eb;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.18);
+    }
+    .check-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #1e3a8a;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .staff-card.selected .check-badge { display: flex; }
+    .lead-star {
+      position: absolute;
+      top: 5px;
+      right: 6px;
+      font-size: 13px;
+      display: none;
+    }
+    .staff-card.is-lead .lead-star { display: block; }
+
+    .avatar-ring {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      padding: 2px;
+      background: #22c55e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .avatar-ring.mid { background: #f59e0b; }
+    .avatar-ring.busy { background: #ef4444; }
+    .avatar-img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #e2e8f0;
+    }
+    .avatar-init {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-weight: 800;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .staff-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-top: 6px;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 30px;
+    }
+    .wl-pill {
+      margin-top: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .wl-pill.mid { background: #fef3c7; color: #92400e; }
+    .wl-pill.busy { background: #fee2e2; color: #991b1b; }
+    .chk-box {
+      margin-top: 6px;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      border: 1.5px solid #94a3b8;
+      background: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 900;
+      color: #fff;
+    }
+    .staff-card.selected .chk-box {
+      background: #2563eb;
+      border-color: #2563eb;
+    }
+
+    .due-card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      margin-top: 14px;
+    }
+    .due-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .due-chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+    }
+    .due-chip.active {
+      background: #4338ca;
+      border-color: #4338ca;
+      color: #fff;
+    }
+    .due-date-input {
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      font-size: 13px;
+    }
+
+    .footer-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid #cbd5e1;
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      z-index: 30;
+    }
+    .footer-inner { max-width: 540px; margin: 0 auto; }
+    .btn-primary {
+      width: 100%;
+      padding: 13px 16px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+    .btn-primary.swap {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .state-screen {
+      max-width: 440px;
+      margin: 48px auto;
+      background: #fff;
+      border-radius: 18px;
+      padding: 28px 20px;
+      text-align: center;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 4px solid #e2e8f0;
+      border-top-color: #2563eb;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="topbar" class="topbar">
+    <div id="topbarTitle" class="topbar-title">👥 เลือกทีมช่างผู้รับผิดชอบ</div>
+    <div id="topbarSub" class="topbar-sub">กำลังโหลดข้อมูล...</div>
+  </div>
+
+  <!-- Loading / Error / Success Screens -->
+  <div id="loadingScreen" class="container">
+    <div class="state-screen">
+      <div class="spinner"></div>
+      <div style="font-weight:700;font-size:15px;">กำลังโหลดรายชื่อช่างและรูปโปรไฟล์...</div>
+      <div style="font-size:12px;color:#64748b;margin-top:4px;">โปรดรอสักครู่</div>
+    </div>
+  </div>
+
+  <div id="errorScreen" class="container hidden">
+    <div class="state-screen">
+      <div style="font-size:40px;margin-bottom:8px;">⚠️</div>
+      <div id="errorMsg" style="font-weight:700;font-size:15px;color:#b91c1c;line-height:1.5;"></div>
+      <button onclick="closeLiffWindow()" class="btn-primary" style="margin-top:16px;background:#475569;">ปิดหน้าต่าง</button>
+    </div>
+  </div>
+
+  <div id="successScreen" class="container hidden">
+    <div class="state-screen">
+      <div style="font-size:48px;margin-bottom:8px;">✅</div>
+      <div id="successTitle" style="font-weight:800;font-size:17px;color:#15803d;"></div>
+      <div id="successDetail" style="font-size:13px;color:#334155;margin-top:8px;line-height:1.5;"></div>
+      <button onclick="closeLiffWindow()" class="btn-primary" style="margin-top:18px;background:#16a34a;">กลับเข้าแชท LINE</button>
+    </div>
+  </div>
+
+  <!-- Main Interactive Picker -->
+  <div id="mainContent" class="container hidden">
+    <div class="job-card">
+      <div id="jobMainTitle" class="job-mt"></div>
+      <div id="jobDesc" class="job-desc"></div>
+      <div id="jobMeta" class="job-meta"></div>
+    </div>
+
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input id="searchInput" type="text" class="search-input" placeholder="ค้นหาชื่อช่าง..." oninput="renderGrid()">
+    </div>
+
+    <div id="presetsWrap" class="hidden">
+      <div class="section-label">
+        <span>🤝 เลือกจากทีมประจำ (1 คลิก)</span>
+        <span class="section-hint">เลือกแล้วปรับเพิ่ม/ลดคนได้</span>
+      </div>
+      <div id="presetsRow" class="presets-row"></div>
+    </div>
+
+    <div class="selected-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12px;font-weight:800;color:#1e3a8a;">เลือกแล้ว <span id="selCount">0</span> คน</span>
+        <span style="font-size:11px;color:#475569;">แตะชื่อเพื่อตั้งเป็น ⭐ หัวหน้าชุด</span>
+      </div>
+      <div id="selectedChips" class="selected-chips"></div>
+    </div>
+
+    <div id="diffBox" class="diff-box hidden"></div>
+
+    <div class="section-label">
+      <span>👷 รายชื่อช่างที่ผูก LINE แล้ว (<span id="totalStaffCount">0</span> คน)</span>
+      <span class="section-hint">🟢 ว่าง • 🟡 1-3 • 🔴 4+</span>
+    </div>
+    <div id="avatarGrid" class="avatar-grid"></div>
+
+    <!-- Due Date Section (ASSIGN mode only) -->
+    <div id="dueSection" class="due-card hidden">
+      <div style="font-size:13px;font-weight:800;color:#1e293b;">📅 กำหนดเสร็จของงาน (ไม่บังคับ)</div>
+      <div class="due-chips">
+        <button type="button" class="due-chip" data-days="0" onclick="pickDueDays(0)">🔥 วันนี้</button>
+        <button type="button" class="due-chip" data-days="1" onclick="pickDueDays(1)">📅 พรุ่งนี้</button>
+        <button type="button" class="due-chip" data-days="3" onclick="pickDueDays(3)">+3 วัน</button>
+        <button type="button" class="due-chip" data-days="7" onclick="pickDueDays(7)">+7 วัน</button>
+        <button type="button" class="due-chip active" data-days="NONE" onclick="pickDueDays('NONE')">ไม่ระบุ</button>
+      </div>
+      <input id="dueDateInput" type="date" class="due-date-input" onchange="onManualDateChange()">
+    </div>
+  </div>
+
+  <div id="footerBar" class="footer-bar hidden">
+    <div class="footer-inner">
+      <button id="submitBtn" class="btn-primary" onclick="submitSelection()">✅ ยืนยันและมอบหมายงาน</button>
+    </div>
+  </div>
+
+  <script>
+    const INIT = <?!= initJson ?>;
+    const APP = {
+      mode: 'ASSIGN',
+      draftId: INIT.draftId || '',
+      swapToken: INIT.swapToken || '',
+      staffList: [],
+      teams: [],
+      originalAssignees: [],
+      selected: [],
+      dueDate: '',
+      liffReady: false
+    };
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function initLiffSdk() {
+      if (INIT.liffId && typeof liff !== 'undefined') {
+        try {
+          liff.init({ liffId: INIT.liffId }).then(() => {
+            APP.liffReady = true;
+          }).catch(() => {});
+        } catch (e) {}
+      }
+    }
+
+    function closeLiffWindow() {
+      try {
+        if (typeof liff !== 'undefined' && liff.isInClient && liff.isInClient()) {
+          liff.closeWindow();
+          return;
+        }
+      } catch (e) {}
+      window.close();
+    }
+
+    function showError(msg) {
+      document.getElementById('loadingScreen').classList.add('hidden');
+      document.getElementById('mainContent').classList.add('hidden');
+      document.getElementById('footerBar').classList.add('hidden');
+      document.getElementById('errorMsg').textContent = msg;
+      document.getElementById('errorScreen').classList.remove('hidden');
+    }
+
+    function bootstrap() {
+      initLiffSdk();
+      // อ่าน query params เผื่อกรณี browser ส่งตรงมาทาง URL
+      const usp = new URLSearchParams(window.location.search);
+      if (!APP.draftId && usp.get('draftId')) APP.draftId = usp.get('draftId');
+      if (!APP.swapToken && usp.get('swapToken')) APP.swapToken = usp.get('swapToken');
+
+      google.script.run
+        .withSuccessHandler(onDataLoaded)
+        .withFailureHandler(err => showError(err.message || 'โหลดข้อมูลไม่สำเร็จ'))
+        .getLiffPickerData({ draftId: APP.draftId, swapToken: APP.swapToken });
+    }
+
+    function onDataLoaded(res) {
+      if (!res || !res.ok) {
+        showError((res && res.error) || 'ไม่พบข้อมูลรายการงาน');
+        return;
+      }
+      APP.mode = res.mode;
+      APP.staffList = res.staffList || [];
+      APP.teams = res.teams || [];
+      APP.originalAssignees = (res.currentAssignees || []).slice();
+      APP.selected = (res.currentAssignees || []).slice();
+
+      const topbar = document.getElementById('topbar');
+      const titleEl = document.getElementById('topbarTitle');
+      const subEl = document.getElementById('topbarSub');
+      const btn = document.getElementById('submitBtn');
+
+      if (APP.mode === 'SWAP') {
+        topbar.classList.add('swap-mode');
+        titleEl.textContent = '🔄 ปรับ / สลับตัวทีมช่าง';
+        subEl.textContent = (res.orgName || '') + ' • แตะเพื่อเอาออกหรือเพิ่มช่างแทน';
+        btn.classList.add('swap');
+        document.getElementById('dueSection').classList.add('hidden');
+      } else {
+        titleEl.textContent = '👥 มอบหมายทีมช่าง';
+        subEl.textContent = (res.orgName || '') + ' • เลือกได้ 1 คน หรือหลายคนพร้อมกัน';
+        document.getElementById('dueSection').classList.remove('hidden');
+      }
+
+      const info = res.jobInfo || {};
+      document.getElementById('jobMainTitle').textContent = '📂 ' + (info.mainTaskTitle || 'งานหลัก');
+      document.getElementById('jobDesc').textContent = '📝 ' + (info.description || '-');
+      const metas = [];
+      if (info.location) metas.push('📍 ' + info.location);
+      if (info.status) metas.push('📊 ' + info.status);
+      if (info.dueDate) metas.push('📅 ' + info.dueDate);
+      document.getElementById('jobMeta').innerHTML = metas.map(m => '<span>' + escapeHtml(m) + '</span>').join('');
+
+      document.getElementById('totalStaffCount').textContent = APP.staffList.length;
+
+      // Render Standing Team Presets
+      if (APP.teams.length > 0) {
+        document.getElementById('presetsWrap').classList.remove('hidden');
+        document.getElementById('presetsRow').innerHTML = APP.teams.map(tm =>
+          `<button type="button" class="preset-btn" onclick="applyTeamPreset('${escapeHtml(tm.team_id)}')">🤝 ${escapeHtml(tm.name)} (${tm.members.length})</button>`
+        ).join('');
+      }
+
+      document.getElementById('loadingScreen').classList.add('hidden');
+      document.getElementById('mainContent').classList.remove('hidden');
+      document.getElementById('footerBar').classList.remove('hidden');
+
+      renderSelectedBar();
+      renderGrid();
+    }
+
+    function applyTeamPreset(teamId) {
+      const tm = APP.teams.find(t => t.team_id === teamId);
+      if (!tm) return;
+      APP.selected = tm.members.slice();
+      renderSelectedBar();
+      renderGrid();
+    }
+
+    function toggleStaff(name) {
+      const idx = APP.selected.indexOf(name);
+      if (idx > -1) APP.selected.splice(idx, 1);
+      else APP.selected.push(name);
+      renderSelectedBar();
+      renderGrid();
+    }
+
+    function setAsLead(name) {
+      const idx = APP.selected.indexOf(name);
+      if (idx <= 0) return;
+      APP.selected.splice(idx, 1);
+      APP.selected.unshift(name);
+      renderSelectedBar();
+      renderGrid();
+    }
+
+    function removeStaff(ev, name) {
+      ev.stopPropagation();
+      const idx = APP.selected.indexOf(name);
+      if (idx > -1) APP.selected.splice(idx, 1);
+      renderSelectedBar();
+      renderGrid();
+    }
+
+    function renderSelectedBar() {
+      document.getElementById('selCount').textContent = APP.selected.length;
+      const chipsEl = document.getElementById('selectedChips');
+      if (APP.selected.length === 0) {
+        chipsEl.innerHTML = '<span style="font-size:12px;color:#64748b;">ยังไม่ได้เลือกช่าง (แตะการ์ดด้านล่างเพื่อเลือก)</span>';
+      } else {
+        chipsEl.innerHTML = APP.selected.map((name, i) => `
+          <span class="sel-chip ${i === 0 ? 'lead' : ''}" onclick="setAsLead('${escapeHtml(name)}')" title="แตะเพื่อตั้งเป็นหัวหน้าชุด">
+            ${i === 0 ? '⭐ ' : ''}${escapeHtml(name)}
+            <span class="rm" onclick="removeStaff(event, '${escapeHtml(name)}')">×</span>
+          </span>
+        `).join('');
+      }
+
+      // Live Diff preview in SWAP mode
+      const diffBox = document.getElementById('diffBox');
+      if (APP.mode === 'SWAP') {
+        const added = APP.selected.filter(n => !APP.originalAssignees.includes(n));
+        const removed = APP.originalAssignees.filter(n => !APP.selected.includes(n));
+        const orderChanged = (APP.selected.join(',') !== APP.originalAssignees.join(','));
+        if (added.length || removed.length || orderChanged) {
+          const lines = [];
+          if (added.length) lines.push('<div class="diff-add">➕ เพิ่มเข้าทีม: ' + escapeHtml(added.join(', ')) + ' (จะได้รับแจ้งเตือนงานเต็ม)</div>');
+          if (removed.length) lines.push('<div class="diff-rm">➖ ถอดออกจากทีม: ' + escapeHtml(removed.join(', ')) + ' (จะได้รับแจ้งยกเลิกมอบหมาย)</div>');
+          if (!added.length && !removed.length && orderChanged) lines.push('<div>⭐ เปลี่ยนลำดับหัวหน้าชุดเป็น: <b>' + escapeHtml(APP.selected[0] || '-') + '</b></div>');
+          diffBox.innerHTML = lines.join('');
+          diffBox.classList.remove('hidden');
+        } else {
+          diffBox.classList.add('hidden');
+        }
+      }
+
+      const btn = document.getElementById('submitBtn');
+      if (APP.mode === 'SWAP') {
+        btn.textContent = APP.selected.length > 0
+          ? '🔄 บันทึกการปรับทีม (' + APP.selected.length + ' คน)'
+          : '🔄 บันทึก (ถอดผู้รับผิดชอบออกทั้งหมด)';
+      } else {
+        btn.textContent = APP.selected.length > 0
+          ? '✅ ยืนยันและมอบหมายงาน (' + APP.selected.length + ' คน)'
+          : '⏳ บันทึกงาน (ยังไม่ระบุช่าง)';
+      }
+    }
+
+    function renderGrid() {
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const filtered = APP.staffList.filter(s => !q || s.name.toLowerCase().includes(q));
+      const grid = document.getElementById('avatarGrid');
+
+      if (!filtered.length) {
+        grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:#64748b;font-size:13px;">ไม่พบรายชื่อช่างที่ค้นหา</div>';
+        return;
+      }
+
+      grid.innerHTML = filtered.map(s => {
+        const selIdx = APP.selected.indexOf(s.name);
+        const isSel = selIdx > -1;
+        const isLead = selIdx === 0;
+        const wlClass = s.workload === 0 ? '' : (s.workload <= 3 ? 'mid' : 'busy');
+        const wlText = s.workload === 0 ? '🟢 ว่าง' : (s.workload <= 3 ? '🟡 ค้าง ' + s.workload : '🔴 ค้าง ' + s.workload);
+        const avatarHtml = s.pictureUrl
+          ? `<img class="avatar-img" src="${escapeHtml(s.pictureUrl)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="avatar-init" style="display:none;">${escapeHtml(s.initials)}</div>`
+          : `<div class="avatar-init">${escapeHtml(s.initials)}</div>`;
+
+        return `
+          <div class="staff-card ${isSel ? 'selected' : ''} ${isLead ? 'is-lead' : ''}" onclick="toggleStaff('${escapeHtml(s.name)}')">
+            <div class="check-badge">✓</div>
+            <div class="lead-star">⭐</div>
+            <div class="avatar-ring ${wlClass}">${avatarHtml}</div>
+            <div class="staff-name">${escapeHtml(s.name)}</div>
+            <div class="wl-pill ${wlClass}">${wlText}</div>
+            <div class="chk-box">${isSel ? '✓' : ''}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function pickDueDays(days) {
+      document.querySelectorAll('.due-chip').forEach(b => b.classList.toggle('active', String(b.dataset.days) === String(days)));
+      const inp = document.getElementById('dueDateInput');
+      if (days === 'NONE') {
+        APP.dueDate = '';
+        inp.value = '';
+        return;
+      }
+      const d = new Date();
+      d.setDate(d.getDate() + Number(days));
+      const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      APP.dueDate = iso;
+      inp.value = iso;
+    }
+
+    function onManualDateChange() {
+      APP.dueDate = document.getElementById('dueDateInput').value || '';
+      document.querySelectorAll('.due-chip').forEach(b => b.classList.remove('active'));
+    }
+
+    function submitSelection() {
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.textContent = '⏳ กำลังบันทึกและส่งแจ้งเตือน...';
+
+      if (APP.mode === 'SWAP') {
+        google.script.run
+          .withSuccessHandler(res => {
+            document.getElementById('mainContent').classList.add('hidden');
+            document.getElementById('footerBar').classList.add('hidden');
+            document.getElementById('successTitle').textContent = 'ปรับเปลี่ยนทีมช่างเรียบร้อย!';
+            document.getElementById('successDetail').innerHTML =
+              '🤝 <b>ทีมปัจจุบัน:</b> ' + escapeHtml(res.assigneeDisplay || 'ยังไม่ระบุ') +
+              '<br><span style="color:#64748b;font-size:12px;">ระบบได้ส่งแจ้งเตือนแยกตามรายบุคคลเข้า LINE แล้วครับ</span>';
+            document.getElementById('successScreen').classList.remove('hidden');
+            setTimeout(closeLiffWindow, 1400);
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            renderSelectedBar();
+            alert('เกิดข้อผิดพลาด: ' + (err.message || err));
+          })
+          .submitLiffTeamSwap({ swapToken: APP.swapToken, assignees: APP.selected });
+      } else {
+        google.script.run
+          .withSuccessHandler(res => {
+            document.getElementById('mainContent').classList.add('hidden');
+            document.getElementById('footerBar').classList.add('hidden');
+            document.getElementById('successTitle').textContent = 'มอบหมายงานเรียบร้อย!';
+            document.getElementById('successDetail').innerHTML =
+              '👷 <b>ผู้รับผิดชอบ:</b> ' + escapeHtml(res.assigneeDisplay || 'ยังไม่ระบุ') +
+              '<br><span style="color:#64748b;font-size:12px;">ระบบได้ส่งการ์ดงานแจ้งเตือนเข้า LINE ทุกคนในทีมแล้วครับ</span>';
+            document.getElementById('successScreen').classList.remove('hidden');
+            setTimeout(closeLiffWindow, 1400);
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false;
+            renderSelectedBar();
+            alert('เกิดข้อผิดพลาด: ' + (err.message || err));
+          })
+          .submitLiffAssignment({ draftId: APP.draftId, assignees: APP.selected, dueDate: APP.dueDate });
+      }
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>

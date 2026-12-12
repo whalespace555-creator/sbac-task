@@ -11,7 +11,8 @@ const SHEETS = {
   TASK_LOGS: 'TaskLogs',
   STAFF: 'Staff',
   SETTINGS: 'Settings',
-  ATTENDANCE: 'Attendance'
+  ATTENDANCE: 'Attendance',
+  TEAMS: 'Teams'
 };
 
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
@@ -30,9 +31,46 @@ const PRESET_LOCATIONS = [
 ];
 
 // ============================================================================
-// 1. WEB APP ENTRY POINT
+// 1. WEB APP ENTRY POINT (รองรับทั้ง Web App ปกติ และ LINE LIFF Picker)
 // ============================================================================
 function doGet(e) {
+  const params = (e && e.parameter) ? e.parameter : {};
+  let draftId = String(params.draftId || '').trim();
+  let swapToken = String(params.swapToken || '').trim();
+  let mode = String(params.mode || '').trim().toLowerCase();
+
+  // กรณีเปิดผ่าน https://liff.line.me/<LIFF_ID>?draftId=... LINE อาจส่งพารามิเตอร์มาใน liff.state
+  const liffState = String(params['liff.state'] || '').trim();
+  if (liffState) {
+    const qStr = liffState.replace(/^\?/, '');
+    qStr.split('&').forEach(pair => {
+      const idx = pair.indexOf('=');
+      if (idx > -1) {
+        const k = decodeURIComponent(pair.slice(0, idx));
+        const v = decodeURIComponent(pair.slice(idx + 1));
+        if (k === 'draftId' && !draftId) draftId = v;
+        if (k === 'swapToken' && !swapToken) swapToken = v;
+        if (k === 'mode' && !mode) mode = v.toLowerCase();
+      }
+    });
+  }
+
+  const isLiff = (mode === 'liff') || Boolean(draftId) || Boolean(swapToken) || Boolean(liffState);
+  if (isLiff) {
+    const settings = getSettingsMap_();
+    const tpl = HtmlService.createTemplateFromFile('LiffPicker');
+    tpl.initJson = JSON.stringify({
+      liffId: String(settings['LINE_LIFF_ID'] || '').trim(),
+      orgName: String(settings['ORG_NAME'] || 'งานอาคารสถานที่'),
+      draftId: draftId,
+      swapToken: swapToken
+    });
+    return tpl.evaluate()
+      .setTitle('เลือกทีมช่าง — ' + (settings['ORG_NAME'] || 'งานอาคารสถานที่'))
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
     .setTitle('ระบบบันทึกและติดตามงานอาคารสถานที่')
@@ -78,6 +116,10 @@ function setupDatabase() {
     'photo_url', 'note', 'timestamp'
   ], '#0369a1');
 
+  ensureSheet_(ss, SHEETS.TEAMS, [
+    'team_id', 'name', 'members', 'is_active', 'created_at'
+  ], '#0f766e');
+
   // 2.2 สร้างโฟลเดอร์หลักบน Google Drive (หากยังไม่มี)
   const settingsMap = getSettingsMap_();
   let rootFolderId = settingsMap['ROOT_FOLDER_ID'];
@@ -107,6 +149,7 @@ function setupDatabase() {
     ['LINE_CHANNEL_TOKEN', '', 'LINE Channel Access Token (Long-lived)'],
     ['LINE_GROUP_ID', '', 'LINE Group ID กลุ่มหัวหน้างาน/ทีมช่าง (พิมพ์ /myid ในกลุ่ม)'],
     ['WEB_APP_URL', '', 'URL ของ Web App หลัง Deploy (ใช้ตั้งค่า LINE Webhook)'],
+    ['LINE_LIFF_ID', '', 'LINE LIFF ID สำหรับเปิดหน้าต่างเลือกทีมช่างหลายคนบน LINE (เช่น 200xxxxxxx-xxxxxxxx)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
     ['GEMINI_MODEL', 'gemini-3.5-flash-lite', 'ชื่อโมเดล Gemini สำหรับ OCR (ค่าเริ่มต้น gemini-3.5-flash-lite)']
@@ -532,7 +575,8 @@ function getDashboardData(token) {
     presetLocations: PRESET_LOCATIONS,
     mainTasks: mainTasks,
     subTasks: enrichedSubTasks,
-    staffList: staffList
+    staffList: staffList,
+    teams: getActiveTeamsList_()
   };
 }
 
@@ -840,20 +884,45 @@ function updateSubTask(token, payload) {
         sheet.getRange(i + 1, 16).setValue(false);
       }
 
-      // แจ้งเตือนหากมีการเปลี่ยนผู้รับผิดชอบ, ยกเลิกงาน, เลื่อนนัด หรือเปลี่ยนสถานะ
-      if (oldAssignee !== newAssignee || oldStatus !== newStatus) invalidateStaffWorkloadCache_();
+      // แจ้งเตือนหากมีการเปลี่ยนผู้รับผิดชอบ (Smart Diff), ยกเลิกงาน, เลื่อนนัด หรือเปลี่ยนสถานะ
+      const oldList = parseAssignees_(oldAssignee);
+      const newList = parseAssignees_(newAssignee);
+      const teamChanged = (oldList.join(',') !== newList.join(','));
+      if (teamChanged || oldStatus !== newStatus) invalidateStaffWorkloadCache_();
       const scheduleChanged = String(oldScheduled) !== String(newScheduled);
-      if (oldAssignee !== newAssignee || oldStatus !== newStatus || scheduleChanged) {
-        const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
+      const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === newMainTaskId);
+      const mtTitle = mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : newMainTaskId;
+
+      if (teamChanged) {
+        notifyTeamChange_({
+          taskId: payload.task_id,
+          mainTaskId: newMainTaskId,
+          mainTaskTitle: mtTitle,
+          taskDesc: payload.description || data[i][3],
+          location: payload.location !== undefined ? String(payload.location || '').trim() : (data[i][19] || ''),
+          dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
+          status: newStatus,
+          priority: payload.priority || data[i][5],
+          scheduledAt: newScheduled,
+          note: payload.remarks || '',
+          updatedBy: user.name,
+          folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+          oldAssignee: oldAssignee,
+          newAssignee: newAssignee
+        });
+      }
+
+      if (oldStatus !== newStatus || scheduleChanged) {
         let evTitle = 'แก้ไขข้อมูลงาน';
         if (newStatus === 'ยกเลิก') evTitle = '❌ แจ้งยกเลิกงานด่วน';
         else if (scheduleChanged) evTitle = '📅 แจ้งเลื่อนวัน-เวลานัดหมายงาน';
-        else if (oldAssignee !== newAssignee) evTitle = '👷 มอบหมาย/เปลี่ยนผู้รับผิดชอบ';
 
         sendNotification_({
           event: evTitle,
-          mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : data[i][1],
+          mainTaskTitle: mtTitle,
           taskDesc: payload.description || data[i][3],
+          location: payload.location !== undefined ? String(payload.location || '').trim() : (data[i][19] || ''),
+          dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
           assignee: newAssignee || 'ยังไม่ระบุ',
           status: newStatus,
           priority: payload.priority || data[i][5],
@@ -1203,8 +1272,77 @@ function getAdminSettingsBundle(token) {
   return {
     success: true,
     staffList: getSheetObjects_(SHEETS.STAFF),
+    teams: getAllTeamsList_(),
     settings: getSettingsMap_()
   };
+}
+
+function ensureTeamsSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ensureSheet_(ss, SHEETS.TEAMS, [
+    'team_id', 'name', 'members', 'is_active', 'created_at'
+  ], '#0f766e');
+}
+
+function getAllTeamsList_() {
+  ensureTeamsSheet_();
+  return getSheetObjects_(SHEETS.TEAMS).map(t => ({
+    team_id: t.team_id,
+    name: String(t.name || '').trim(),
+    members: parseAssignees_(t.members),
+    members_text: formatAssignees_(parseAssignees_(t.members)),
+    is_active: isTrue_(t.is_active),
+    created_at: t.created_at || ''
+  }));
+}
+
+function getActiveTeamsList_() {
+  return getAllTeamsList_().filter(t => t.is_active && t.name);
+}
+
+function saveTeamPreset(token, payload) {
+  requireAuth_(token, 'ADMIN');
+  const sheet = ensureTeamsSheet_();
+  const data = sheet.getDataRange().getValues();
+  const name = String(payload.name || '').trim();
+  const membersList = Array.isArray(payload.members) ? parseAssignees_(payload.members.join(',')) : parseAssignees_(payload.members);
+  if (!name) throw new Error('กรุณาระบุชื่อทีมช่าง');
+  if (!membersList.length) throw new Error('กรุณาเลือกสมาชิกในทีมอย่างน้อย 1 คน');
+  const membersStr = formatAssignees_(membersList);
+  const now = formatDateTime_(new Date());
+
+  if (payload.team_id) {
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(payload.team_id)) {
+        sheet.getRange(i + 1, 2).setValue(name);
+        sheet.getRange(i + 1, 3).setValue(membersStr);
+        sheet.getRange(i + 1, 4).setValue(payload.is_active !== false);
+        return { success: true, team_id: payload.team_id };
+      }
+    }
+  }
+
+  let maxNum = 0;
+  for (let i = 1; i < data.length; i++) {
+    const m = String(data[i][0] || '').match(/(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  const newId = 'TM-' + padZero_(maxNum + 1, 3);
+  sheet.appendRow([newId, name, membersStr, true, now]);
+  return { success: true, team_id: newId };
+}
+
+function deleteTeamPreset(token, teamId) {
+  requireAuth_(token, 'ADMIN');
+  const sheet = ensureTeamsSheet_();
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(teamId)) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบทีมที่ต้องการลบ');
 }
 
 function deleteStaffMember(token, staffId) {
@@ -1287,7 +1425,7 @@ function saveSystemSettings(token, payload) {
   requireAuth_(token, 'ADMIN');
   const allowedKeys = [
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
-    'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL',
+    'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {
@@ -1411,10 +1549,13 @@ function sendNotification_(info) {
 
       const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
 
-      // ส่งส่วนตัวถึงช่างที่รับผิดชอบงานนั้น
+      // ส่งส่วนตัวถึงช่างทุกคนที่รับผิดชอบงานนั้น (รองรับทั้ง 1 คน และทีมหลายคน)
       if (info.notifyAssigneeDirect && info.assignee) {
-        const staffMatch = activeStaff.find(s => s.name === info.assignee);
-        if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
+        const assigneeNames = parseAssignees_(info.assignee);
+        assigneeNames.forEach(aName => {
+          const staffMatch = activeStaff.find(s => s.name === aName);
+          if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
+        });
       }
 
       // ส่งส่วนตัวถึงหัวหน้างาน (SUPERVISOR) และ Admin ทุกคนที่มี LINE User ID
@@ -1546,7 +1687,7 @@ function escapeHtml_(str) {
 }
 
 /**
- * นับจำนวนงานค้างของช่างแต่ละคนแบบเร็วมาก (อ่านจาก CacheService ~10ms, ถ้าไม่มีแคชอ่านเฉพาะ 3 คอลัมน์ E:G)
+ * นับจำนวนงานค้างของช่างแต่ละคนแบบเร็วมาก (รองรับงานทีมหลายคน นับให้สมาชิกทุกคนในทีม)
  */
 function getStaffWorkloadMap_() {
   const cache = CacheService.getScriptCache();
@@ -1562,11 +1703,12 @@ function getStaffWorkloadMap_() {
     // อ่านเฉพาะคอลัมน์ E (ผู้รับผิดชอบ), F (ความเร่งด่วน), G (สถานะ) เพื่อความเร็วสูงสุด
     const vals = sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).getValues();
     for (let i = 0; i < vals.length; i++) {
-      const assignee = String(vals[i][0] || '').trim();
       const status = String(vals[i][2] || '').trim();
-      if (!assignee) continue;
       if (status === 'เสร็จสิ้น' || status === 'ยกเลิก') continue;
-      map[assignee] = (map[assignee] || 0) + 1;
+      const names = parseAssignees_(vals[i][0]);
+      for (let k = 0; k < names.length; k++) {
+        map[names[k]] = (map[names[k]] || 0) + 1;
+      }
     }
   }
   cache.put('STAFF_WORKLOAD_CACHE', JSON.stringify(map), 600); // แคชไว้ 10 นาที
@@ -1577,4 +1719,382 @@ function invalidateStaffWorkloadCache_() {
   try {
     CacheService.getScriptCache().remove('STAFF_WORKLOAD_CACHE');
   } catch (e) {}
+}
+
+// ============================================================================
+// 12. MULTI-ASSIGNEE HELPERS & SMART DIFF TEAM NOTIFICATIONS
+// ============================================================================
+function parseAssignees_(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : String(raw).split(/[,，、\n]+/);
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const clean = String(arr[i] || '').replace(/^⭐\s*/, '').trim();
+    if (!clean || clean === 'ยังไม่ระบุ' || clean === 'ยังไม่ระบุผู้รับผิดชอบ' || clean === 'ยังไม่มอบหมาย') continue;
+    if (!seen[clean]) {
+      seen[clean] = true;
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function formatAssignees_(arr) {
+  return parseAssignees_(arr).join(', ');
+}
+
+function isAssignedTo_(rawAssignee, staffName) {
+  if (!staffName) return false;
+  return parseAssignees_(rawAssignee).indexOf(String(staffName).trim()) > -1;
+}
+
+function formatAssigneesDisplay_(rawAssignee) {
+  const list = parseAssignees_(rawAssignee);
+  if (!list.length) return 'ยังไม่ระบุ';
+  if (list.length === 1) return list[0];
+  return '⭐ ' + list[0] + ', ' + list.slice(1).join(', ') + ' (ทีม ' + list.length + ' คน)';
+}
+
+/**
+ * แจ้งเตือนแบบ Smart Diff เมื่อมีการเพิ่ม/ถอด/สลับตัวช่างในทีม + ลงประวัติใน TaskLogs
+ */
+function notifyTeamChange_(info) {
+  try {
+    const oldList = parseAssignees_(info.oldAssignee);
+    const newList = parseAssignees_(info.newAssignee);
+    const removed = oldList.filter(n => newList.indexOf(n) === -1);
+    const added = newList.filter(n => oldList.indexOf(n) === -1);
+    const stayed = newList.filter(n => oldList.indexOf(n) > -1);
+
+    // 1) บันทึกประวัติการเปลี่ยนทีมใน TaskLogs
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+    const now = formatDateTime_(new Date());
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    const diffParts = [];
+    if (added.length) diffParts.push('เพิ่ม: ' + added.join(', '));
+    if (removed.length) diffParts.push('ถอดออก: ' + removed.join(', '));
+    const logNote = 'ปรับทีมผู้รับผิดชอบ [' + (oldList.join(', ') || 'ยังไม่ระบุ') + '] → [' + (newList.join(', ') || 'ยังไม่ระบุ') + ']' +
+      (diffParts.length ? ' (' + diffParts.join(' | ') + ')' : '');
+
+    if (logSheet && info.taskId) {
+      logSheet.appendRow([
+        'LOG-TM-' + tsCode, info.taskId, info.mainTaskId || '',
+        'ปรับทีมผู้รับผิดชอบ', info.status || 'กำลังดำเนินการ',
+        logNote, info.updatedBy || 'หัวหน้างาน', '[]', '[]', now
+      ]);
+    }
+
+    // 2) ส่ง LINE Smart Diff Notification
+    const settings = getSettingsMap_();
+    if (!isTrue_(settings['LINE_ENABLED']) || !settings['LINE_CHANNEL_TOKEN']) return { added: added, removed: removed, stayed: stayed };
+    const channelToken = settings['LINE_CHANNEL_TOKEN'];
+    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
+    const staffLineMap = {};
+    activeStaff.forEach(s => { staffLineMap[s.name] = String(s.line_user_id).trim(); });
+
+    const newTeamDisp = formatAssigneesDisplay_(newList);
+
+    // A) แจ้งช่างที่ถูกถอดออก (เพื่อไม่ให้ไปทำซ้ำ)
+    removed.forEach(name => {
+      const uid = staffLineMap[name];
+      if (!uid) return;
+      try {
+        sendLinePush_(channelToken, uid, [{
+          type: 'text',
+          text:
+            'ℹ️ แจ้งปรับทีมงาน (ถอดรายชื่อออก)\n' +
+            '━━━━━━━━━━━━━━━\n' +
+            '📂 งานหลัก: ' + (info.mainTaskTitle || '-') + '\n' +
+            '📝 รายการ: ' + (info.taskDesc || '-') + '\n' +
+            '👷 ทีมปัจจุบัน: ' + newTeamDisp + '\n' +
+            '👤 ปรับโดย: ' + (info.updatedBy || 'หัวหน้างาน') + '\n' +
+            'คุณไม่ต้องเข้าปฏิบัติงานรายการนี้แล้วครับ'
+        }]);
+      } catch (e) {}
+    });
+
+    // B) แจ้งช่างที่ถูกเพิ่มเข้ามาใหม่ (ส่งการ์ดงานเต็มรูปแบบ!)
+    if (added.length) {
+      const addedCard = buildStatusResponseFlex_({
+        title: '🆕 คุณถูกเพิ่มเข้าทีมรับผิดชอบงาน',
+        mainTaskTitle: info.mainTaskTitle || '-',
+        taskDesc: info.taskDesc || '-',
+        location: info.location || '',
+        dueDate: info.dueDate || '',
+        scheduledAt: info.scheduledAt || '',
+        assignee: newTeamDisp,
+        status: info.status || 'รอดำเนินการ',
+        note: (diffParts.length ? '[' + diffParts.join(' | ') + '] ' : '') + (info.note || ''),
+        updatedBy: info.updatedBy || 'หัวหน้างาน',
+        folderUrl: info.folderUrl || ''
+      });
+      added.forEach(name => {
+        const uid = staffLineMap[name];
+        if (!uid) return;
+        try { sendLinePush_(channelToken, uid, [addedCard]); } catch (e) {}
+      });
+    }
+
+    // C) แจ้งเพื่อนร่วมทีมเดิมที่ยังอยู่ (ให้รู้ว่ามีการสลับตัวเพื่อนร่วมทีม)
+    if (stayed.length && (added.length || removed.length)) {
+      const stayText =
+        '🔄 อัปเดตเพื่อนร่วมทีมสำหรับงานนี้\n' +
+        '━━━━━━━━━━━━━━━\n' +
+        '📂 งานหลัก: ' + (info.mainTaskTitle || '-') + '\n' +
+        '📝 รายการ: ' + (info.taskDesc || '-') + '\n' +
+        (added.length ? '➕ เพิ่มเข้าทีม: ' + added.join(', ') + '\n' : '') +
+        (removed.length ? '➖ ถอดออกจากทีม: ' + removed.join(', ') + '\n' : '') +
+        '🤝 ทีมปัจจุบัน: ' + newTeamDisp + '\n' +
+        '👤 ปรับโดย: ' + (info.updatedBy || 'หัวหน้างาน');
+      stayed.forEach(name => {
+        const uid = staffLineMap[name];
+        if (!uid) return;
+        try { sendLinePush_(channelToken, uid, [{ type: 'text', text: stayText }]); } catch (e) {}
+      });
+    }
+
+    // D) แจ้งกลุ่มหัวหน้างาน/Admin
+    const adminIds = new Set();
+    if (settings['LINE_GROUP_ID']) adminIds.add(String(settings['LINE_GROUP_ID']).trim());
+    activeStaff.forEach(s => {
+      const r = String(s.role || '').toUpperCase();
+      if (r === 'ADMIN' || r === 'SUPERVISOR') adminIds.add(String(s.line_user_id).trim());
+    });
+    // ไม่ส่งซ้ำให้คนที่ได้การ์ดข้างบนไปแล้ว
+    const alreadyNotified = new Set([...removed, ...added, ...stayed].map(n => staffLineMap[n]).filter(Boolean));
+    const summaryCard = buildStatusResponseFlex_({
+      title: '🔄 ปรับเปลี่ยนทีมผู้รับผิดชอบ',
+      mainTaskTitle: info.mainTaskTitle || '-',
+      taskDesc: info.taskDesc || '-',
+      location: info.location || '',
+      dueDate: info.dueDate || '',
+      assignee: newTeamDisp,
+      status: info.status || 'กำลังดำเนินการ',
+      note: diffParts.join(' | ') || 'ปรับลำดับหัวหน้าชุด (Lead)',
+      updatedBy: info.updatedBy || 'หัวหน้างาน',
+      folderUrl: info.folderUrl || ''
+    });
+    adminIds.forEach(toId => {
+      if (alreadyNotified.has(toId)) return;
+      try { sendLinePush_(channelToken, toId, [summaryCard]); } catch (e) {}
+    });
+
+    return { added: added, removed: removed, stayed: stayed };
+  } catch (err) {
+    Logger.log('notifyTeamChange_ error: ' + err.message);
+    return { added: [], removed: [], stayed: [] };
+  }
+}
+
+// ============================================================================
+// 13. LINE LIFF MULTI-SELECT TEAM PICKER RPCs
+// ============================================================================
+function getLiffPickerData(params) {
+  const p = params || {};
+  const cache = CacheService.getScriptCache();
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+
+  // แสดงเฉพาะช่างที่ active และผูก line_user_id แล้วเท่านั้น
+  const linkedStaff = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
+  const workloadMap = getStaffWorkloadMap_();
+  const picMap = getLineProfilePictureMap_(channelToken, linkedStaff);
+  const teams = getActiveTeamsList_().map(t => ({
+    team_id: t.team_id,
+    name: t.name,
+    // กรองเฉพาะสมาชิกที่ยังมีตัวตนและผูก LINE แล้ว
+    members: t.members.filter(m => linkedStaff.some(s => s.name === m))
+  })).filter(t => t.members.length > 0);
+
+  const staffCards = linkedStaff.map(s => {
+    const uid = String(s.line_user_id || '').trim();
+    return {
+      staff_id: s.staff_id,
+      name: s.name,
+      role: String(s.role || 'STAFF').toUpperCase(),
+      workload: workloadMap[s.name] || 0,
+      pictureUrl: picMap[uid] || '',
+      initials: getStaffInitials_(s.name)
+    };
+  }).sort((a, b) => {
+    if (a.workload !== b.workload) return a.workload - b.workload;
+    const ra = a.role === 'STAFF' ? 0 : 1;
+    const rb = b.role === 'STAFF' ? 0 : 1;
+    return ra - rb;
+  });
+
+  // โหมด 1: ปรับ / สลับตัวทีมช่างในงานที่มีอยู่แล้ว (SWAP)
+  if (p.swapToken) {
+    const raw = cache.get(String(p.swapToken).trim());
+    if (!raw) return { ok: false, error: 'ลิงก์ปรับทีมหมดอายุแล้ว กรุณาพิมพ์ "เปลี่ยนทีม" ใน LINE เพื่อเปิดใหม่อีกครั้ง' };
+    const swapMeta = JSON.parse(raw);
+    const task = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === String(swapMeta.taskId));
+    if (!task) return { ok: false, error: 'ไม่พบรายการงานที่ต้องการปรับทีม' };
+    const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === task.main_task_id);
+    const currentAssignees = parseAssignees_(task.assignee);
+
+    return {
+      ok: true,
+      mode: 'SWAP',
+      swapToken: p.swapToken,
+      orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+      jobInfo: {
+        taskId: task.task_id,
+        mainTaskTitle: mt ? (mt.seq_no + '. ' + mt.title) : task.main_task_id,
+        description: task.description,
+        location: task.location || '',
+        dueDate: task.due_date ? String(task.due_date).slice(0, 10) : '',
+        status: formatLineStatus_(task.status)
+      },
+      currentAssignees: currentAssignees,
+      staffList: staffCards,
+      teams: teams
+    };
+  }
+
+  // โหมด 2: มอบหมายงานใหม่หลายคนพร้อมกัน (ASSIGN)
+  if (p.draftId) {
+    const raw = cache.get(String(p.draftId).trim());
+    if (!raw) return { ok: false, error: 'คำสั่งเปิดงานใหม่หมดอายุแล้ว กรุณาส่งภาพ/แท็ก "เปิดงานใหม่" ใน LINE อีกครั้ง' };
+    const state = JSON.parse(raw);
+    return {
+      ok: true,
+      mode: 'ASSIGN',
+      draftId: p.draftId,
+      orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+      jobInfo: {
+        mainTaskTitle: state.mainTaskTitle || '',
+        description: state.description || '',
+        location: state.location || '',
+        dueDate: state.dueDate || ''
+      },
+      currentAssignees: [],
+      staffList: staffCards,
+      teams: teams
+    };
+  }
+
+  return { ok: false, error: 'ไม่พบรหัสงาน (กรุณาเปิดหน้าต่างนี้จากปุ่มใน LINE OA)' };
+}
+
+function submitLiffAssignment(payload) {
+  const p = payload || {};
+  const draftId = String(p.draftId || '').trim();
+  if (!draftId) throw new Error('ไม่พบรหัสคำสั่งเปิดงาน');
+
+  const cache = CacheService.getScriptCache();
+  const lockKey = 'LOCK_' + draftId;
+  if (cache.get(lockKey)) throw new Error('งานนี้ถูกบันทึกไปแล้ว กรุณาปิดหน้าต่างนี้ครับ');
+
+  const raw = cache.get(draftId);
+  if (!raw) throw new Error('คำสั่งหมดอายุแล้ว กรุณาเปิดงานใหม่จาก LINE อีกครั้ง');
+
+  cache.put(lockKey, '1', 120);
+  cache.remove(draftId);
+
+  const state = JSON.parse(raw);
+  const assignees = parseAssignees_(p.assignees || []);
+  state.assigneeName = formatAssignees_(assignees);
+  state.dueDate = normalizeDateInput_(p.dueDate || '');
+
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  finalizeNewJobFromLine_(channelToken, '', state);
+
+  return {
+    ok: true,
+    assigneeDisplay: formatAssigneesDisplay_(assignees),
+    count: assignees.length
+  };
+}
+
+function submitLiffTeamSwap(payload) {
+  const p = payload || {};
+  const swapToken = String(p.swapToken || '').trim();
+  if (!swapToken) throw new Error('ไม่พบรหัสคำสั่งปรับทีม');
+
+  const cache = CacheService.getScriptCache();
+  const lockKey = 'LOCK_' + swapToken;
+  if (cache.get(lockKey)) throw new Error('บันทึกการปรับทีมไปแล้ว กรุณาปิดหน้าต่างนี้ครับ');
+
+  const raw = cache.get(swapToken);
+  if (!raw) throw new Error('ลิงก์ปรับทีมหมดอายุแล้ว กรุณาพิมพ์ "เปลี่ยนทีม" ใน LINE ใหม่อีกครั้ง');
+
+  const swapMeta = JSON.parse(raw);
+  if (swapMeta.actorRole !== 'ADMIN' && swapMeta.actorRole !== 'SUPERVISOR') {
+    throw new Error('เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่ปรับเปลี่ยนทีมช่างได้');
+  }
+
+  cache.put(lockKey, '1', 120);
+  cache.remove(swapToken);
+
+  const newAssignees = parseAssignees_(p.assignees || []);
+  const newAssigneeStr = formatAssignees_(newAssignees);
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const data = subSheet.getDataRange().getValues();
+  let rowIdx = -1, taskRow = null;
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(swapMeta.taskId)) { rowIdx = i + 1; taskRow = data[i]; break; }
+  }
+  if (rowIdx === -1) throw new Error('ไม่พบรายการงานในระบบ');
+
+  const oldAssigneeStr = String(taskRow[4] || '');
+  const now = formatDateTime_(new Date());
+  subSheet.getRange(rowIdx, 5).setValue(newAssigneeStr);
+  subSheet.getRange(rowIdx, 12).setValue(now);
+  invalidateStaffWorkloadCache_();
+
+  const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === taskRow[1]);
+  const mtTitle = mt ? (mt.seq_no + '. ' + mt.title) : taskRow[1];
+
+  const diff = notifyTeamChange_({
+    taskId: taskRow[0],
+    mainTaskId: taskRow[1],
+    mainTaskTitle: mtTitle,
+    taskDesc: taskRow[3],
+    location: taskRow[19] || '',
+    dueDate: taskRow[8] || '',
+    status: taskRow[6] || 'กำลังดำเนินการ',
+    priority: taskRow[5] || 'ปกติ',
+    scheduledAt: taskRow[12] || '',
+    note: p.note || '',
+    updatedBy: swapMeta.actorName || 'หัวหน้างาน',
+    folderUrl: mt ? (mt.drive_folder_url || '') : '',
+    oldAssignee: oldAssigneeStr,
+    newAssignee: newAssigneeStr
+  });
+
+  // ส่งการ์ดยืนยันกลับไปยังห้องแชทของหัวหน้างานที่กดเปิด LIFF
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (channelToken && swapMeta.chatId) {
+    const diffSummary = [];
+    if (diff.added && diff.added.length) diffSummary.push('➕ เพิ่ม: ' + diff.added.join(', '));
+    if (diff.removed && diff.removed.length) diffSummary.push('➖ ออก: ' + diff.removed.join(', '));
+    const confirmCard = buildStatusResponseFlex_({
+      title: '✅ ปรับเปลี่ยนทีมช่างเรียบร้อย',
+      mainTaskTitle: mtTitle,
+      taskDesc: taskRow[3],
+      location: taskRow[19] || '',
+      dueDate: taskRow[8] || '',
+      assignee: formatAssigneesDisplay_(newAssignees),
+      status: taskRow[6] || 'กำลังดำเนินการ',
+      note: diffSummary.join(' | ') || 'ปรับลำดับหัวหน้าชุด (Lead)',
+      updatedBy: swapMeta.actorName || 'หัวหน้างาน',
+      folderUrl: mt ? (mt.drive_folder_url || '') : ''
+    });
+    try { sendLinePush_(channelToken, swapMeta.chatId, [confirmCard]); } catch (e) {}
+  }
+
+  return {
+    ok: true,
+    added: diff.added || [],
+    removed: diff.removed || [],
+    assigneeDisplay: formatAssigneesDisplay_(newAssignees)
+  };
 }

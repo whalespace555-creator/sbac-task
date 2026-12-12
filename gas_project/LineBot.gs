@@ -220,7 +220,7 @@ function handleLineMessage_(channelToken, ev) {
         '💡 ส่งรูปถ่ายเข้ามา หรือกดปุ่ม 3 กลุ่มสถานะด้านล่าง:\n\n' +
         '1️⃣ ความก้าวหน้างาน:\n' +
         '• เปิดงานใหม่, กำลังทำงาน, เสร็จแล้วคับ, รออะไหล่, ติดปัญหา (รอตัดสินใจ)\n' +
-        '• ปิดงาน, ยกเลิกงาน (เฉพาะหัวหน้างาน / Admin)\n\n' +
+        '• ปิดงาน, ยกเลิกงาน, เปลี่ยนทีม (เฉพาะหัวหน้างาน / Admin)\n\n' +
         '2️⃣ การมาทำงาน:\n' +
         '• มา, กลับ, ลาป่วย, ลากิจ, อื่นๆ (ระบุ)\n\n' +
         '3️⃣ การเบิกเงิน:\n' +
@@ -277,11 +277,12 @@ function handleLineMessage_(channelToken, ev) {
         makeQuickReply_('🟠 รออะไหล่', 'รออะไหล่'),
         makeQuickReply_('🚨 ติดปัญหา', 'ติดปัญหา')
       ];
-      // หัวหน้างาน / Admin เห็นปุ่ม ปิดงาน และ ยกเลิกงาน เพิ่มเติม (ช่างจะไม่เห็น 2 ปุ่มนี้)
+      // หัวหน้างาน / Admin เห็นปุ่ม ปิดงาน, ยกเลิกงาน และ เปลี่ยนทีม เพิ่มเติม (ช่างจะไม่เห็นปุ่มเหล่านี้)
       if (isSupervisorOrAdmin) {
         items.push(
           makeQuickReply_('✅ ปิดงาน', 'ปิดงาน'),
-          makeQuickReply_('❌ ยกเลิกงาน', 'ยกเลิกงาน')
+          makeQuickReply_('❌ ยกเลิกงาน', 'ยกเลิกงาน'),
+          makeQuickReply_('🔄 เปลี่ยนทีม', 'เปลี่ยนทีม')
         );
       }
       items.push(makeQuickReply_('⬅️ กลับกลุ่มหลัก', 'เลือกกลุ่มสถานะ'));
@@ -362,6 +363,39 @@ function handleLineMessage_(channelToken, ev) {
       .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
 
     const flex = buildMainTaskPickerFlex_(draftId, mainTasks, Boolean(recentPhotoMsgId));
+    sendLineReply_(channelToken, replyToken, [flex]);
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // ปรับ / สลับตัวทีมช่างในงานที่มอบหมายไปแล้ว (เฉพาะหัวหน้างาน / Admin -> เปิด LINE LIFF)
+  // --------------------------------------------------------------------------
+  if (detectedCmd.type === 'SWAP_TEAM') {
+    if (!isSupervisorOrAdmin) {
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '⛔ คำสั่ง "เปลี่ยนทีม / สลับช่าง" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้นครับ',
+        quickReply: { items: buildMainGroupQuickReplies_() }
+      }]);
+      return;
+    }
+    const openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+      .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
+      .slice(0, 15);
+    if (!openTasks.length) {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: 'ℹ️ ขณะนี้ไม่มีงานที่เปิดอยู่ให้ปรับเปลี่ยนทีมช่างครับ' }]);
+      return;
+    }
+    const draftId = 'LTG_' + Date.now();
+    cache.put(draftId, JSON.stringify({
+      mode: 'SWAP_PICK',
+      tag: 'เปลี่ยนทีม / สลับช่าง',
+      chatId: chatId,
+      userId: userId,
+      senderName: senderName,
+      senderRole: senderRole
+    }), 1800);
+    const flex = buildTaskPickerFlex_(draftId, 'เปลี่ยนทีม / สลับช่าง', senderName, openTasks, false);
     sendLineReply_(channelToken, replyToken, [flex]);
     return;
   }
@@ -628,9 +662,9 @@ function handleLinePostback_(channelToken, ev) {
     const draft = JSON.parse(cache.get(parts[1]) || 'null');
     if (!draft) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ คำสั่งหมดอายุ กรุณาส่งภาพ/แท็กใหม่อีกครั้ง' }]); return; }
 
-    // ตรวจสอบสิทธิ์หัวหน้างาน/Admin สำหรับ ปิดงาน, ยกเลิกงาน, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินเรียบร้อย
+    // ตรวจสอบสิทธิ์หัวหน้างาน/Admin สำหรับ ปิดงาน, ยกเลิกงาน, เปลี่ยนทีม, อนุมัติให้ซื้อของ/เติมน้ำมัน, โอนเงินเรียบร้อย
     const isSup = (draft.senderRole === 'ADMIN' || draft.senderRole === 'SUPERVISOR');
-    const supOnlyTags = ['ปิดงาน', 'ยกเลิกงาน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินเรียบร้อย'];
+    const supOnlyTags = ['ปิดงาน', 'ยกเลิกงาน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินเรียบร้อย', 'เปลี่ยนทีม / สลับช่าง'];
     if (supOnlyTags.indexOf(draft.tag) > -1 && !isSup) {
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ ปุ่ม "' + draft.tag + '" ใช้ได้เฉพาะหัวหน้างาน / Admin เท่านั้นครับ' }]);
       return;
@@ -640,6 +674,71 @@ function handleLinePostback_(channelToken, ev) {
     cache.remove(parts[1]);
 
     const taskId = parts[2];
+
+    // กรณีเลือกงานเพื่อเปิดหน้าต่าง LINE LIFF ปรับ/สลับตัวทีมช่าง
+    if (draft.mode === 'SWAP_PICK') {
+      const taskObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === String(taskId));
+      if (!taskObj) { sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ไม่พบรายการงานนี้ในระบบ' }]); return; }
+      const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === taskObj.main_task_id);
+      const swapToken = 'LSWAP_' + Date.now();
+      cache.put(swapToken, JSON.stringify({
+        taskId: taskObj.task_id,
+        chatId: chatId,
+        actorName: draft.senderName,
+        actorRole: draft.senderRole
+      }), 1800);
+      const swapUrl = buildLiffPickerUrl_('swapToken=' + encodeURIComponent(swapToken));
+      if (!swapUrl) {
+        sendLineReply_(channelToken, replyToken, [{
+          type: 'text',
+          text: '⚠️ ยังไม่ได้ตั้งค่า LINE LIFF ID หรือ Web App URL ในหน้า "ตั้งค่า & ทีมงาน" กรุณาตั้งค่าก่อนใช้งานปุ่มปรับทีมผ่าน LINE ครับ'
+        }]);
+        return;
+      }
+      const curTeamDisp = formatAssigneesDisplay_(taskObj.assignee);
+      const swapCard = {
+        type: 'flex',
+        altText: 'เปิดหน้าต่างปรับ/สลับทีมช่าง: ' + taskObj.description,
+        contents: {
+          type: 'bubble',
+          size: 'mega',
+          header: {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#6d28d9',
+            paddingAll: '14px',
+            contents: [
+              { type: 'text', text: '🔄 ปรับ / สลับตัวทีมช่าง', color: '#ffffff', weight: 'bold', size: 'md' },
+              { type: 'text', text: mt ? (mt.seq_no + '. ' + mt.title) : taskObj.main_task_id, color: '#ede9fe', size: 'xs', margin: 'xs', wrap: true }
+            ]
+          },
+          body: {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'xs',
+            contents: [
+              { type: 'text', text: '📝 ' + truncateStr_(taskObj.description, 120), size: 'sm', weight: 'bold', color: '#0f172a', wrap: true },
+              { type: 'text', text: '🤝 ทีมปัจจุบัน: ' + curTeamDisp, size: 'xs', color: '#1d4ed8', weight: 'bold', wrap: true, margin: 'sm' },
+              { type: 'text', text: 'กดปุ่มด้านล่างเพื่อเปิดหน้าต่างเลือก/ถอด/สลับตัวช่าง (ระบบจะแจ้งเตือนเฉพาะคนที่เกี่ยวข้องให้อัตโนมัติ)', size: 'xxs', color: '#64748b', wrap: true, margin: 'sm' }
+            ]
+          },
+          footer: {
+            type: 'box',
+            layout: 'vertical',
+            contents: [{
+              type: 'button',
+              style: 'primary',
+              color: '#6d28d9',
+              height: 'sm',
+              action: { type: 'uri', label: '👥 เปิดหน้าต่างปรับ/สลับทีม (LIFF)', uri: swapUrl }
+            }]
+          }
+        }
+      };
+      sendLineReply_(channelToken, replyToken, [swapCard]);
+      return;
+    }
+
     if (taskId === 'GENERAL') {
       finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft);
       return;
@@ -979,10 +1078,10 @@ function sendDailyScheduleSummary() {
     .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
   const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
 
-  // ส่งตารางงานส่วนตัวให้ช่างแต่ละคนที่มี LINE User ID
+  // ส่งตารางงานส่วนตัวให้ช่างแต่ละคนที่มี LINE User ID (รวมงานที่ทำเป็นทีมด้วย)
   staffList.forEach(st => {
     if (!st.line_user_id) return;
-    const myTasks = openTasks.filter(t => t.assignee === st.name);
+    const myTasks = openTasks.filter(t => isAssignedTo_(t.assignee, st.name));
     if (myTasks.length === 0) return;
 
     let msg = '🌅 ตารางงานประจำวัน (' + today + ')\n👷 ช่าง: ' + st.name + '\n━━━━━━━━━━━━━━━\n';
@@ -1053,7 +1152,7 @@ function runPeriodicTaskAlerts() {
     const notifiedComp = isTrue_(row[16]);
     const mt = mainMap[row[1]];
     const mtTitle = mt ? (mt.seq_no + '. ' + mt.title) : row[1];
-    const techLineId = assignee ? staffMap[assignee] : '';
+    const techLineIds = parseAssignees_(assignee).map(n => staffMap[n]).filter(Boolean);
 
     if (!scheduledRaw) continue;
     const schedDate = new Date(String(scheduledRaw).replace(' ', 'T'));
@@ -1061,7 +1160,7 @@ function runPeriodicTaskAlerts() {
 
     const diffMins = (schedDate.getTime() - now.getTime()) / 60000;
 
-    // A) แจ้งเตือนงานล่วงหน้า (Pre-Job Reminder)
+    // A) แจ้งเตือนงานล่วงหน้า (Pre-Job Reminder) — ส่งครบทุกคนในทีม
     if (!notifiedPre && leadType !== 'NONE') {
       let shouldNotify = false;
       if (leadType === '1_HOUR' && diffMins <= 60 && diffMins > 0) shouldNotify = true;
@@ -1078,13 +1177,17 @@ function runPeriodicTaskAlerts() {
           '━━━━━━━━━━━━━━━\n' +
           '📂 งานหลัก: ' + mtTitle + '\n' +
           '📝 รายการ: ' + taskDesc + '\n' +
-          '👷 ผู้รับผิดชอบ: ' + (assignee || 'ยังไม่ระบุ') + '\n' +
+          '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(assignee) + '\n' +
           '⏰ เวลานัดหมาย: ' + String(scheduledRaw) + '\n' +
           (remarks ? '💬 หมายเหตุ: ' + remarks + '\n' : '') +
           (mt && mt.drive_folder_url ? '📁 โฟลเดอร์รูป: ' + mt.drive_folder_url : '');
 
-        if (techLineId) sendLinePush_(channelToken, techLineId, [{ type: 'text', text: preMsg }]);
-        if (groupId && groupId !== techLineId) sendLinePush_(channelToken, groupId, [{ type: 'text', text: preMsg }]);
+        techLineIds.forEach(uid => {
+          try { sendLinePush_(channelToken, uid, [{ type: 'text', text: preMsg }]); } catch (e) {}
+        });
+        if (groupId && techLineIds.indexOf(groupId) === -1) {
+          try { sendLinePush_(channelToken, groupId, [{ type: 'text', text: preMsg }]); } catch (e) {}
+        }
         subSheet.getRange(i + 1, 15).setValue(true);
       }
     }
@@ -1094,7 +1197,7 @@ function runPeriodicTaskAlerts() {
       const delayMsg =
         '⚠️ แจ้งเตือนงานล่าช้า (Delay Alert)\n' +
         '📝 งาน: ' + taskDesc + '\n' +
-        '👷 ช่าง: ' + (assignee || 'ยังไม่ระบุ') + '\n' +
+        '👷 ช่าง: ' + formatAssigneesDisplay_(assignee) + '\n' +
         '⏰ เลยเวลานัดหมาย (' + String(scheduledRaw) + ') เกิน 15 นาทีแล้วยังไม่เริ่มดำเนินการ';
       if (groupId) sendLinePush_(channelToken, groupId, [{ type: 'text', text: delayMsg }]);
       subSheet.getRange(i + 1, 16).setValue(true);
@@ -1105,10 +1208,15 @@ function runPeriodicTaskAlerts() {
       const compMsg =
         '📷 เตือนปิดงานและส่งภาพหลักฐาน (Job Completion Reminder)\n' +
         '📝 งาน: ' + taskDesc + '\n' +
-        '👷 ช่าง: ' + (assignee || 'ยังไม่ระบุ') + '\n' +
-        'หากดำเนินการเสร็จแล้ว กรุณาส่งภาพถ่ายหลังทำเข้ามาใน LINE นี้แล้วกดปุ่ม "เสร็จสิ้น" ครับ';
-      if (techLineId) sendLinePush_(channelToken, techLineId, [{ type: 'text', text: compMsg }]);
-      else if (groupId) sendLinePush_(channelToken, groupId, [{ type: 'text', text: compMsg }]);
+        '👷 ช่าง: ' + formatAssigneesDisplay_(assignee) + '\n' +
+        'หากดำเนินการเสร็จแล้ว กรุณาส่งภาพถ่ายหลังทำเข้ามาใน LINE นี้แล้วกดปุ่ม "เสร็จแล้วคับ" ครับ';
+      if (techLineIds.length) {
+        techLineIds.forEach(uid => {
+          try { sendLinePush_(channelToken, uid, [{ type: 'text', text: compMsg }]); } catch (e) {}
+        });
+      } else if (groupId) {
+        sendLinePush_(channelToken, groupId, [{ type: 'text', text: compMsg }]);
+      }
       subSheet.getRange(i + 1, 17).setValue(true);
     }
   }
@@ -1190,14 +1298,14 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     ]);
   }
 
-  // ตอบกลับด้วย Flex Card สีเหลือง (รอเริ่มงาน)
+  // ตอบกลับด้วย Flex Card สีเหลือง (รอเริ่มงาน) — รองรับทั้ง replyToken และ Push จาก LINE LIFF
   const replyCard = buildStatusResponseFlex_({
     title: '✅ เพิ่มงานใหม่เข้าระบบเรียบร้อย',
     mainTaskTitle: state.mainTaskTitle,
     taskDesc: subNo + '. ' + state.description,
     location: state.location || '',
     dueDate: state.dueDate || '',
-    assignee: assigneeName || 'ยังไม่ระบุ',
+    assignee: formatAssigneesDisplay_(assigneeName),
     status: 'รอเริ่มงาน',
     progress: 0,
     note: '',
@@ -1205,7 +1313,11 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     folderUrl: folderInfo.url,
     photoUploaded: Boolean(driveFileUrl)
   });
-  sendLineReply_(channelToken, replyToken, [replyCard]);
+  if (replyToken) {
+    sendLineReply_(channelToken, replyToken, [replyCard]);
+  } else if (channelToken && state.chatId) {
+    try { sendLinePush_(channelToken, state.chatId, [replyCard]); } catch (e) {}
+  }
 
   // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างาน (พร้อมภาพหน้างาน)
   sendNotification_({
@@ -1281,7 +1393,7 @@ function buildStatusResponseFlex_(info) {
     { type: 'text', text: '📝 รายการ: ' + info.taskDesc, size: 'sm', wrap: true, margin: 'xs', color: '#1e293b' }
   ];
   if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: '#0369a1' });
-  bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + (info.assignee || 'ยังไม่ระบุ'), size: 'xs', wrap: true, margin: 'xs', color: '#334155' });
+  bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee), size: 'xs', wrap: true, margin: 'xs', color: '#334155' });
   bodyRows.push({ type: 'text', text: '📊 สถานะ: ' + theme.label + (info.progress !== undefined ? ' (' + info.progress + '%)' : ''), weight: 'bold', size: 'sm', margin: 'xs', color: theme.textColor });
   if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: '#334155' });
   if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: '#334155' });
@@ -1747,6 +1859,7 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelT
   });
 
   const picMap = getLineProfilePictureMap_(channelToken, sortedStaff);
+  const liffUrl = buildLiffPickerUrl_('draftId=' + encodeURIComponent(draftId));
   const perPage = 9; // 3 คอลัมน์ x 3 แถว ต่อ 1 การ์ด
   const totalPages = Math.max(1, Math.ceil(sortedStaff.length / perPage));
   const bubbles = [];
@@ -1776,11 +1889,23 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelT
 
     const pageTag = totalPages > 1 ? (' (หน้า ' + (p + 1) + '/' + totalPages + ')') : '';
     const bodyContents = [
-      { type: 'text', text: '📝 ' + truncateStr_(desc, 100), wrap: true, size: 'xs', weight: 'bold', color: '#0f172a' },
-      { type: 'text', text: 'แตะที่รูปโปรไฟล์เพื่อเลือกช่าง • 🟢 ว่าง • 🟡 1-3 งาน • 🔴 4+ งาน', size: 'xxs', color: '#64748b', wrap: true, margin: 'xs' },
+      { type: 'text', text: '📝 ' + truncateStr_(desc, 100), wrap: true, size: 'xs', weight: 'bold', color: '#0f172a' }
+    ];
+    if (liffUrl) {
+      bodyContents.push({
+        type: 'button',
+        style: 'primary',
+        color: '#2563eb',
+        height: 'sm',
+        margin: 'sm',
+        action: { type: 'uri', label: '👥 เลือกหลายคน / ทีมช่าง (LIFF)', uri: liffUrl }
+      });
+    }
+    bodyContents.push(
+      { type: 'text', text: 'หรือแตะที่รูปโปรไฟล์เพื่อมอบหมายคนเดียว • 🟢 ว่าง • 🟡 1-3 • 🔴 4+', size: 'xxs', color: '#64748b', wrap: true, margin: 'sm' },
       { type: 'separator', margin: 'sm', color: '#e2e8f0' },
       ...gridRows
-    ];
+    );
 
     bubbles.push({
       type: 'bubble',
@@ -1827,9 +1952,24 @@ function buildStaffPickerFlex_(draftId, mainTaskTitle, desc, staffList, channelT
   };
 }
 
+function buildLiffPickerUrl_(queryString) {
+  const settings = getSettingsMap_();
+  const liffId = String(settings['LINE_LIFF_ID'] || '').trim();
+  const webAppUrl = String(settings['WEB_APP_URL'] || '').trim();
+  if (liffId) {
+    return 'https://liff.line.me/' + encodeURIComponent(liffId) + (queryString ? '?' + queryString : '');
+  }
+  if (webAppUrl && webAppUrl.indexOf('https://') === 0) {
+    const sep = webAppUrl.indexOf('?') > -1 ? '&' : '?';
+    return webAppUrl + sep + 'mode=liff' + (queryString ? '&' + queryString : '');
+  }
+  return '';
+}
+
 function getTagHeaderTheme_(tag) {
   const t = String(tag || '').trim();
   // กลุ่มที่ 1: ความก้าวหน้างาน
+  if (t === 'เปลี่ยนทีม / สลับช่าง') return { bg: '#6d28d9', sub: '#ede9fe', icon: '🔄' };
   if (t === 'กำลังทำงาน') return { bg: '#0284c7', sub: '#e0f2fe', icon: '🔧' };
   if (t === 'เสร็จแล้วคับ') return { bg: '#db2777', sub: '#fce7f3', icon: '🩷' };
   if (t === 'รออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🟠' };
@@ -2104,6 +2244,9 @@ function detectLineCommand_(rawText) {
   if (clean.indexOf('ยกเลิกงาน') > -1) {
     return { type: 'TASK_TAG', tag: 'ยกเลิกงาน', group: 'PROGRESS', supervisorOnly: true, note: clean.replace(/ยกเลิกงาน/g, '').trim() };
   }
+  if (clean === 'เปลี่ยนทีม' || clean === 'สลับช่าง' || clean === 'เปลี่ยนช่าง' || clean === 'ปรับทีม' || clean === 'เปลี่ยนทีม / สลับช่าง') {
+    return { type: 'SWAP_TEAM', supervisorOnly: true };
+  }
 
   // กลุ่มที่ 3: การเบิกเงิน
   if (clean.indexOf('ขอซื้ออะไหล่') > -1 || /^ซื้ออะไหล่(\s+.*)?$/.test(clean)) {
@@ -2139,7 +2282,7 @@ function getTaskCandidatesForTag_(tag, senderStaff) {
     const otherTasks = allOpen.filter(t => t.status !== 'รออะไหล่' && t.status !== 'รอตัดสินใจ');
     candidates = priorityTasks.concat(otherTasks);
   } else {
-    candidates = senderStaff ? allOpen.filter(t => t.assignee === senderStaff.name) : [];
+    candidates = senderStaff ? allOpen.filter(t => isAssignedTo_(t.assignee, senderStaff.name)) : [];
     if (candidates.length === 0) candidates = allOpen;
   }
   return candidates.slice(0, 15);
@@ -2467,7 +2610,7 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ยังไม่พบ LINE User ID ของคุณในระบบ กรุณาพิมพ์ /myid ส่งให้ Admin เพิ่มในหน้าทีมงานครับ' }]);
       return;
     }
-    openTasks = openTasks.filter(t => t.assignee === senderStaff.name);
+    openTasks = openTasks.filter(t => isAssignedTo_(t.assignee, senderStaff.name));
   }
 
   // กรณี "สรุปภาพรวมวันนี้"
@@ -2648,7 +2791,7 @@ function replyMenuTasksByStaff_(channelToken, replyToken, staffId) {
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const todayDate = new Date(todayIso + 'T00:00:00');
   const list = getSheetObjects_(SHEETS.SUB_TASKS)
-    .filter(t => t.assignee === staff.name && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
+    .filter(t => isAssignedTo_(t.assignee, staff.name) && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
     .map(t => {
       let lateDays = 0;
       if (t.due_date && String(t.due_date).slice(0, 10) < todayIso) {
