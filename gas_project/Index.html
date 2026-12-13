@@ -934,6 +934,7 @@
               <div>
                 <label class="block text-xs text-slate-600 mb-1">LINE Channel Access Token (Long-lived)</label>
                 <input id="setLineToken" type="text" placeholder="วาง Channel Access Token จาก LINE Developers"
+                  oninput="if(this.value.trim()) document.getElementById('setLineEnabled').checked = true;"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
               </div>
               <div>
@@ -2530,7 +2531,8 @@
         document.getElementById('setOrgName').value = s.ORG_NAME || '';
         document.getElementById('setEmailEnabled').checked = String(s.EMAIL_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setEmailRecipients').value = s.EMAIL_RECIPIENTS || '';
-        document.getElementById('setLineEnabled').checked = String(s.LINE_ENABLED).toUpperCase() === 'TRUE';
+        const lineRaw = String(s.LINE_ENABLED || '').trim().toUpperCase();
+        document.getElementById('setLineEnabled').checked = (lineRaw === 'TRUE') || (Boolean(s.LINE_CHANNEL_TOKEN) && lineRaw !== 'OFF');
         document.getElementById('setLineToken').value = s.LINE_CHANNEL_TOKEN || '';
         document.getElementById('setLineGroupId').value = s.LINE_GROUP_ID || '';
         document.getElementById('setWebAppUrl').value = s.WEB_APP_URL || '';
@@ -2680,7 +2682,7 @@
           ORG_NAME: document.getElementById('setOrgName').value.trim(),
           EMAIL_ENABLED: document.getElementById('setEmailEnabled').checked ? 'TRUE' : 'FALSE',
           EMAIL_RECIPIENTS: document.getElementById('setEmailRecipients').value.trim(),
-          LINE_ENABLED: document.getElementById('setLineEnabled').checked ? 'TRUE' : 'FALSE',
+          LINE_ENABLED: document.getElementById('setLineEnabled').checked ? 'TRUE' : 'OFF',
           LINE_CHANNEL_TOKEN: document.getElementById('setLineToken').value.trim(),
           LINE_GROUP_ID: document.getElementById('setLineGroupId').value.trim(),
           WEB_APP_URL: document.getElementById('setWebAppUrl').value.trim(),

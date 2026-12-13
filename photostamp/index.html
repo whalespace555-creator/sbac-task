@@ -2324,16 +2324,40 @@
             .catch(() => {});
         }
 
+        const ln = res.lineNotify || null;
+        let lineStatusHtml = "";
+        let lineWarnText = "";
+        if (ln) {
+          if (ln.skippedReason === "NO_TOKEN") {
+            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ยังไม่ได้ใส่ LINE Channel Access Token</b><br>`;
+          } else if (ln.targetCount === 0) {
+            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b45309;">ไม่พบบัญชีที่ผูก LINE User ID</b><br>`;
+          } else if (ln.sentCount > 0) {
+            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#15803d;">ส่งสำเร็จ ${ln.sentCount}/${ln.targetCount} บัญชี/กลุ่ม</b><br>`;
+          } else {
+            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ส่งไม่สำเร็จ (0/${ln.targetCount})</b><br>`;
+          }
+          if (Array.isArray(ln.errors) && ln.errors.length > 0) {
+            lineWarnText = ln.errors[0].includes("429")
+              ? "โควตาข้อความ Push รายเดือนของ LINE OA เต็ม (HTTP 429)"
+              : ("แจ้งเตือน LINE ขัดข้อง: " + ln.errors[0]);
+          }
+        }
+
         document.getElementById("screenUpload").classList.add("hidden");
         document.getElementById("successCode").textContent = res.verificationCode || batch.verificationCode;
         document.getElementById("successDetails").innerHTML =
           `<b>${escapeHtml(res.summaryText || "บันทึกเรียบร้อย")}</b><br>` +
           `📷 ภาพที่บันทึกเข้า Drive: <b>${res.received} / ${res.photoTotal} รูป</b><br>` +
+          lineStatusHtml +
           `🕒 เวลาเซิร์ฟเวอร์: <b>${escapeHtml(res.serverTime ? toThaiDisplayDate(new Date(res.serverTime)) : "-")}</b>`;
 
         const flagsEl = document.getElementById("successFlags");
-        if (Array.isArray(res.flags) && res.flags.length > 0) {
-          flagsEl.innerHTML = `⚠️ <b>หมายเหตุระบบ:</b> ${escapeHtml(res.flags.join(", "))}`;
+        const warnParts = [];
+        if (Array.isArray(res.flags) && res.flags.length > 0) warnParts.push(res.flags.join(", "));
+        if (lineWarnText) warnParts.push(lineWarnText);
+        if (warnParts.length > 0) {
+          flagsEl.innerHTML = `⚠️ <b>หมายเหตุระบบ:</b> ${escapeHtml(warnParts.join(" | "))}`;
           flagsEl.classList.remove("hidden");
         } else {
           flagsEl.classList.add("hidden");

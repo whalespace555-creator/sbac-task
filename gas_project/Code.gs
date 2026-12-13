@@ -159,7 +159,7 @@ function setupDatabase() {
     ['ROOT_FOLDER_URL', rootFolder.getUrl(), 'ลิงก์โฟลเดอร์หลักบน Google Drive'],
     ['EMAIL_ENABLED', 'FALSE', 'เปิดแจ้งเตือนทาง Email (TRUE/FALSE)'],
     ['EMAIL_RECIPIENTS', '', 'อีเมลผู้รับแจ้งเตือน (คั่นด้วยเครื่องหมายจุลภาค ,)'],
-    ['LINE_ENABLED', 'FALSE', 'เปิดแจ้งเตือนทาง LINE OA (TRUE/FALSE)'],
+    ['LINE_ENABLED', 'TRUE', 'เปิดแจ้งเตือนทาง LINE OA (TRUE/OFF)'],
     ['LINE_CHANNEL_TOKEN', '', 'LINE Channel Access Token (Long-lived)'],
     ['LINE_GROUP_ID', '', 'LINE Group ID กลุ่มหัวหน้างาน/ทีมช่าง (พิมพ์ /myid ในกลุ่ม)'],
     ['WEB_APP_URL', '', 'URL ของ Web App หลัง Deploy (ใช้ตั้งค่า LINE Webhook)'],
@@ -1598,100 +1598,161 @@ function testNotificationChannel(token, channel) {
 // ============================================================================
 // 10. NOTIFICATION ENGINE (EMAIL & TELEGRAM)
 // ============================================================================
+function isLinePushActive_(settings) {
+  const s = settings || getSettingsMap_();
+  const token = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (!token) return false;
+  // หากกรอก LINE Channel Access Token แล้ว ให้ส่งแจ้งเตือนได้ทันที (เว้นแต่ตั้งใจกดปิดเป็น OFF)
+  return String(s['LINE_ENABLED'] || '').trim().toUpperCase() !== 'OFF';
+}
+
+function isValidLineTargetId_(id) {
+  return /^[CUR][0-9a-fA-F]{10,}$/.test(String(id || '').trim());
+}
+
 function sendNotification_(info) {
+  const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   try {
     const settings = getSettingsMap_();
     const orgName = settings['ORG_NAME'] || 'งานอาคารสถานที่';
 
-    // 1) EMAIL
+    // 1) EMAIL (แยก try/catch ไม่ให้กระทบการส่ง LINE หาก Email มีปัญหา)
     if (isTrue_(settings['EMAIL_ENABLED']) && settings['EMAIL_RECIPIENTS']) {
-      const subject = '[' + orgName + '] ' + info.event + ' - ' + info.mainTaskTitle;
-      const htmlBody = `
-        <div style="font-family: sans-serif; line-height: 1.6; color: #1e293b;">
-          <h3 style="color: #1e3a8a; margin-bottom: 8px;">📌 ${escapeHtml_(info.event)}</h3>
-          <table style="border-collapse: collapse; width: 100%; max-width: 600px;">
-            <tr><td style="padding: 6px 0; color: #64748b; width: 130px;">งานหลัก:</td><td><b>${escapeHtml_(info.mainTaskTitle)}</b></td></tr>
-            <tr><td style="padding: 6px 0; color: #64748b;">รายการงาน:</td><td>${escapeHtml_(info.taskDesc)}</td></tr>
-            <tr><td style="padding: 6px 0; color: #64748b;">ผู้รับผิดชอบ:</td><td>${escapeHtml_(info.assignee)}</td></tr>
-            <tr><td style="padding: 6px 0; color: #64748b;">สถานะ:</td><td><b>${escapeHtml_(info.status)}</b></td></tr>
-            <tr><td style="padding: 6px 0; color: #64748b;">หมายเหตุ/บันทึก:</td><td>${escapeHtml_(info.note || '-')}</td></tr>
-            ${info.photoCount ? `<tr><td style="padding: 6px 0; color: #64748b;">แนบภาพ:</td><td>${info.photoCount} รูป</td></tr>` : ''}
-            <tr><td style="padding: 6px 0; color: #64748b;">ผู้บันทึก:</td><td>${escapeHtml_(info.updatedBy)}</td></tr>
-          </table>
-          ${info.folderUrl ? `<p style="margin-top: 12px;"><a href="${info.folderUrl}" style="background:#1e3a8a;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none;">📁 เปิดโฟลเดอร์รูปภาพงานหลัก</a></p>` : ''}
-        </div>
-      `;
-      MailApp.sendEmail({
-        to: settings['EMAIL_RECIPIENTS'],
-        subject: subject,
-        htmlBody: htmlBody
+      try {
+        const subject = '[' + orgName + '] ' + info.event + ' - ' + info.mainTaskTitle;
+        const htmlBody = `
+          <div style="font-family: sans-serif; line-height: 1.6; color: #1e293b;">
+            <h3 style="color: #1e3a8a; margin-bottom: 8px;">📌 ${escapeHtml_(info.event)}</h3>
+            <table style="border-collapse: collapse; width: 100%; max-width: 600px;">
+              <tr><td style="padding: 6px 0; color: #64748b; width: 130px;">งานหลัก:</td><td><b>${escapeHtml_(info.mainTaskTitle)}</b></td></tr>
+              <tr><td style="padding: 6px 0; color: #64748b;">รายการงาน:</td><td>${escapeHtml_(info.taskDesc)}</td></tr>
+              <tr><td style="padding: 6px 0; color: #64748b;">ผู้รับผิดชอบ:</td><td>${escapeHtml_(info.assignee)}</td></tr>
+              <tr><td style="padding: 6px 0; color: #64748b;">สถานะ:</td><td><b>${escapeHtml_(info.status)}</b></td></tr>
+              <tr><td style="padding: 6px 0; color: #64748b;">หมายเหตุ/บันทึก:</td><td>${escapeHtml_(info.note || '-')}</td></tr>
+              ${info.photoCount ? `<tr><td style="padding: 6px 0; color: #64748b;">แนบภาพ:</td><td>${info.photoCount} รูป</td></tr>` : ''}
+              <tr><td style="padding: 6px 0; color: #64748b;">ผู้บันทึก:</td><td>${escapeHtml_(info.updatedBy)}</td></tr>
+            </table>
+            ${info.folderUrl ? `<p style="margin-top: 12px;"><a href="${info.folderUrl}" style="background:#1e3a8a;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none;">📁 เปิดโฟลเดอร์รูปภาพงานหลัก</a></p>` : ''}
+          </div>
+        `;
+        MailApp.sendEmail({
+          to: settings['EMAIL_RECIPIENTS'],
+          subject: subject,
+          htmlBody: htmlBody
+        });
+      } catch (mailErr) {
+        Logger.log('Email notification warning: ' + mailErr.message);
+      }
+    }
+
+    // 2) LINE OA (ส่งเป็นการ์ด Flex สีพื้นหลังตามสถานะงาน เข้ากลุ่มกลาง + หัวหน้างาน + Admin + ช่างผู้รับผิดชอบ)
+    const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+    if (!channelToken) {
+      report.skippedReason = 'NO_TOKEN';
+      return report;
+    }
+    if (!info.forceLine && !isLinePushActive_(settings)) {
+      report.skippedReason = 'LINE_DISABLED';
+      return report;
+    }
+
+    const flexCard = buildStatusResponseFlex_({
+      title: '📌 ' + (info.event || 'อัปเดตงาน'),
+      mainTaskTitle: info.mainTaskTitle || '-',
+      taskDesc: info.taskDesc || '-',
+      jobCode: info.jobCode || '',
+      location: info.location || '',
+      dueDate: info.dueDate || '',
+      scheduledAt: info.scheduledAt || '',
+      assignee: info.assignee || 'ยังไม่ระบุ',
+      status: info.status || 'รอดำเนินการ',
+      note: info.note || '',
+      photoCount: info.photoCount || 0,
+      updatedBy: info.updatedBy || '',
+      folderUrl: info.folderUrl || ''
+    });
+
+    const messages = [flexCard];
+    if (info.photoFileId) {
+      messages.push({
+        type: 'image',
+        originalContentUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w1200',
+        previewImageUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w400'
       });
     }
 
-    // 2) LINE OA (ส่งเป็นการ์ด Flex สีพื้นหลังตามสถานะงาน เข้ากลุ่มกลาง + หัวหน้างาน + ช่างผู้รับผิดชอบ)
-    if (isTrue_(settings['LINE_ENABLED']) && settings['LINE_CHANNEL_TOKEN']) {
-      const flexCard = buildStatusResponseFlex_({
-        title: '📌 ' + info.event,
-        mainTaskTitle: info.mainTaskTitle,
-        taskDesc: info.taskDesc,
-        jobCode: info.jobCode || '',
-        location: info.location || '',
-        dueDate: info.dueDate || '',
-        scheduledAt: info.scheduledAt || '',
-        assignee: info.assignee,
-        status: info.status,
-        note: info.note || '',
-        photoCount: info.photoCount || 0,
-        updatedBy: info.updatedBy,
-        folderUrl: info.folderUrl || ''
+    const plainFallbackText =
+      '📌 ' + (info.event || 'อัปเดตงาน') + '\n' +
+      (info.jobCode ? '🏷️ รหัสงาน: ' + info.jobCode + '\n' : '') +
+      '📂 งานหลัก: ' + (info.mainTaskTitle || '-') + '\n' +
+      '📝 รายการ: ' + (info.taskDesc || '-') + '\n' +
+      (info.location ? '📍 สถานที่: ' + info.location + '\n' : '') +
+      '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee) + '\n' +
+      '📊 สถานะ: ' + (info.status || 'รอดำเนินการ') +
+      (info.dueDate ? '\n📅 กำหนดเสร็จ: ' + info.dueDate : '') +
+      (info.updatedBy ? '\n👤 ผู้บันทึก: ' + info.updatedBy : '') +
+      (info.folderUrl ? '\n📁 โฟลเดอร์รูป: ' + info.folderUrl : '');
+
+    const targetIds = new Set();
+    const rawGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
+    if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
+    if (info.actorLineUserId && isValidLineTargetId_(info.actorLineUserId)) {
+      targetIds.add(String(info.actorLineUserId).trim());
+    }
+
+    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+
+    // ส่งส่วนตัวถึงช่างทุกคนที่รับผิดชอบงานนั้น (trim ชื่อทั้งสองฝั่งป้องกันช่องว่างท้ายชื่อในชีต)
+    if (info.notifyAssigneeDirect && info.assignee) {
+      const assigneeNames = parseAssignees_(info.assignee);
+      assigneeNames.forEach(aName => {
+        const cleanA = String(aName || '').trim();
+        const staffMatch = activeStaff.find(s => String(s.name || '').trim() === cleanA);
+        if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
       });
+    }
 
-      const messages = [flexCard];
-      if (info.photoFileId) {
-        messages.push({
-          type: 'image',
-          originalContentUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w1200',
-          previewImageUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w400'
-        });
+    // ส่งส่วนตัวถึงหัวหน้างาน (SUPERVISOR) และ Admin ทุกคนที่มี LINE User ID
+    activeStaff.forEach(s => {
+      const r = String(s.role || '').trim().toUpperCase();
+      if (r === 'ADMIN' || r === 'SUPERVISOR') {
+        targetIds.add(String(s.line_user_id).trim());
       }
+    });
 
-      const targetIds = new Set();
-      if (settings['LINE_GROUP_ID']) targetIds.add(String(settings['LINE_GROUP_ID']).trim());
-
-      const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
-
-      // ส่งส่วนตัวถึงช่างทุกคนที่รับผิดชอบงานนั้น (รองรับทั้ง 1 คน และทีมหลายคน)
-      if (info.notifyAssigneeDirect && info.assignee) {
-        const assigneeNames = parseAssignees_(info.assignee);
-        assigneeNames.forEach(aName => {
-          const staffMatch = activeStaff.find(s => s.name === aName);
-          if (staffMatch) targetIds.add(String(staffMatch.line_user_id).trim());
-        });
-      }
-
-      // ส่งส่วนตัวถึงหัวหน้างาน (SUPERVISOR) และ Admin ทุกคนที่มี LINE User ID
-      activeStaff.forEach(s => {
-        const r = String(s.role).toUpperCase();
-        if (r === 'ADMIN' || r === 'SUPERVISOR') {
-          targetIds.add(String(s.line_user_id).trim());
-        }
-      });
-
-      targetIds.forEach(toId => {
-        try {
-          sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, messages);
-        } catch (pushErr) {
-          Logger.log('LINE Push failed for ' + toId + ': ' + pushErr.message);
-          // หากส่งพร้อมรูปไม่ผ่าน ให้ส่งเฉพาะข้อความ
-          if (messages.length > 1) {
-            try { sendLinePush_(settings['LINE_CHANNEL_TOKEN'], toId, [messages[0]]); } catch (e2) {}
+    report.targetCount = targetIds.size;
+    targetIds.forEach(toId => {
+      try {
+        sendLinePush_(channelToken, toId, messages);
+        report.sentCount++;
+      } catch (pushErr) {
+        Logger.log('LINE Push primary failed for ' + toId + ': ' + pushErr.message);
+        let recovered = false;
+        if (messages.length > 1) {
+          try {
+            sendLinePush_(channelToken, toId, [flexCard]);
+            report.sentCount++;
+            recovered = true;
+          } catch (e2) {
+            Logger.log('LINE Push flex-only failed for ' + toId + ': ' + e2.message);
           }
         }
-      });
-    }
+        if (!recovered) {
+          try {
+            sendLinePush_(channelToken, toId, [{ type: 'text', text: plainFallbackText.slice(0, 4500) }]);
+            report.sentCount++;
+          } catch (e3) {
+            Logger.log('LINE Push text-fallback failed for ' + toId + ': ' + e3.message);
+            if (report.errors.length < 3) report.errors.push(String(e3.message || pushErr.message).slice(0, 140));
+          }
+        }
+      }
+    });
   } catch (err) {
     Logger.log('Notification error (non-blocking): ' + err.message);
+    report.errors.push(String(err.message || err).slice(0, 140));
   }
+  return report;
 }
 
 // ============================================================================
@@ -1998,11 +2059,11 @@ function notifyTeamChange_(info) {
 
     // 2) ส่ง LINE Smart Diff Notification
     const settings = getSettingsMap_();
-    if (!isTrue_(settings['LINE_ENABLED']) || !settings['LINE_CHANNEL_TOKEN']) return { added: added, removed: removed, stayed: stayed };
-    const channelToken = settings['LINE_CHANNEL_TOKEN'];
-    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
+    if (!isLinePushActive_(settings)) return { added: added, removed: removed, stayed: stayed };
+    const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
     const staffLineMap = {};
-    activeStaff.forEach(s => { staffLineMap[s.name] = String(s.line_user_id).trim(); });
+    activeStaff.forEach(s => { staffLineMap[String(s.name || '').trim()] = String(s.line_user_id).trim(); });
 
     const newTeamDisp = formatAssigneesDisplay_(newList);
 

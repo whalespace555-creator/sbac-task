@@ -1236,8 +1236,8 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
 // ============================================================================
 function sendDailyScheduleSummary() {
   const settings = getSettingsMap_();
-  if (!isTrue_(settings['LINE_ENABLED']) || !settings['LINE_CHANNEL_TOKEN']) return;
-  const channelToken = settings['LINE_CHANNEL_TOKEN'];
+  if (!isLinePushActive_(settings)) return;
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -1258,7 +1258,7 @@ function sendDailyScheduleSummary() {
     });
     if (myTasks.length > 15) msg += '...และอีก ' + (myTasks.length - 15) + ' รายการ\n';
     msg += '\n💡 ส่งรูปภาพแล้วกดปุ่ม Clock in เมื่อเริ่มงาน และ เสร็จสิ้น เมื่อจบงานครับ';
-    sendLinePush_(channelToken, String(st.line_user_id).trim(), [{ type: 'text', text: msg }]);
+    try { sendLinePush_(channelToken, String(st.line_user_id).trim(), [{ type: 'text', text: msg }]); } catch (e) {}
   });
 
   // ส่งสรุปภาพรวมเข้ากลุ่มหัวหน้างาน
@@ -1285,8 +1285,8 @@ function sendDailyScheduleSummary() {
 
 function runPeriodicTaskAlerts() {
   const settings = getSettingsMap_();
-  if (!isTrue_(settings['LINE_ENABLED']) || !settings['LINE_CHANNEL_TOKEN']) return;
-  const channelToken = settings['LINE_CHANNEL_TOKEN'];
+  if (!isLinePushActive_(settings)) return;
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1420,6 +1420,8 @@ function setLineWebhook(token, webAppUrl) {
   if (!url || !url.startsWith('https://')) throw new Error('กรุณาระบุ Web App URL (https://script.google.com/...)');
 
   setSettingValue_('WEB_APP_URL', url);
+  setSettingValue_('LINE_ENABLED', 'TRUE');
+  invalidateStaffWorkloadCache_();
   const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/channel/webhook/endpoint', {
     method: 'put',
     contentType: 'application/json',
@@ -1620,7 +1622,8 @@ function buildStatusResponseFlex_(info) {
     }
   };
 
-  if (info.folderUrl) {
+  const cleanFolderUrl = String(info.folderUrl || '').trim();
+  if (cleanFolderUrl.startsWith('https://')) {
     bubble.footer = {
       type: 'box',
       layout: 'vertical',
@@ -1630,15 +1633,19 @@ function buildStatusResponseFlex_(info) {
           type: 'button',
           style: 'secondary',
           height: 'sm',
-          action: { type: 'uri', label: '📁 เปิดโฟลเดอร์รูปภาพใน Drive', uri: info.folderUrl }
+          action: { type: 'uri', label: '📁 เปิดโฟลเดอร์รูปภาพใน Drive', uri: cleanFolderUrl }
         }
       ]
     };
   }
 
+  const cleanAlt = String((info.title || info.event || 'อัปเดตงาน') + ' [' + theme.label + '] ' + (info.taskDesc || ''))
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+
   return {
     type: 'flex',
-    altText: (info.title || info.event || 'อัปเดตงาน') + ' [' + theme.label + '] ' + info.taskDesc,
+    altText: truncateStr_(cleanAlt || 'อัปเดตสถานะงาน', 300),
     contents: bubble
   };
 }
@@ -3536,10 +3543,12 @@ function installLineRichMenus(token, payload) {
     }
   }
 
-  // บันทึก ID ล่าสุดเก็บไว้ในชีต Settings
+  // บันทึก ID ล่าสุดเก็บไว้ในชีต Settings และเปิดสถานะแจ้งเตือน LINE อัตโนมัติ
+  setSettingValue_('LINE_ENABLED', 'TRUE');
   setSettingValue_('RICH_MENU_MODE', mode);
   setSettingValue_('RICH_MENU_SUP_ID', newSupId);
   setSettingValue_('RICH_MENU_STAFF_ID', newStaffId);
+  invalidateStaffWorkloadCache_();
 
   // ลบ Rich Menu เก่าที่ระบบเคยสร้างไว้ เพื่อไม่ให้เปลืองโควต้า
   if (oldSupId && oldSupId !== newSupId) {

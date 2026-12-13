@@ -638,7 +638,9 @@ function psHandleComplete_(body, settings, actor) {
         updatedBy: actor.staffName,
         folderUrl: folderInfo.url,
         photoFileId: fileIds[0] || '',
-        notifyAssigneeDirect: true
+        notifyAssigneeDirect: true,
+        actorLineUserId: actor.lineUserId,
+        forceLine: true
       };
 
       resultObj = {
@@ -715,7 +717,9 @@ function psHandleComplete_(body, settings, actor) {
         updatedBy: actor.staffName,
         folderUrl: folderInfo.url,
         photoFileId: fileIds[0] || '',
-        notifyAssigneeDirect: false
+        notifyAssigneeDirect: true,
+        actorLineUserId: actor.lineUserId,
+        forceLine: true
       };
 
       resultObj = {
@@ -751,7 +755,7 @@ function psHandleComplete_(body, settings, actor) {
       let newStatus = curStatus;
       let newProgress = Number(taskRow[7]) || 0;
       let stepType = statusTag || 'ระหว่างดำเนินการ';
-      let notifyAssigneeDirect = false;
+      let notifyAssigneeDirect = true;
       let triggerPartsApproval = false;
 
       if (statusTag === 'กำลังทำงาน') {
@@ -815,7 +819,9 @@ function psHandleComplete_(body, settings, actor) {
           updatedBy: actor.staffName,
           folderUrl: folderInfo.url,
           photoFileId: fileIds[0] || '',
-          notifyAssigneeDirect: notifyAssigneeDirect
+          notifyAssigneeDirect: notifyAssigneeDirect,
+          actorLineUserId: actor.lineUserId,
+          forceLine: true
         };
       }
 
@@ -839,25 +845,55 @@ function psHandleComplete_(body, settings, actor) {
     lock.releaseLock();
   }
 
-  // ส่งแจ้งเตือน LINE นอก Lock (หากแจ้งเตือนพลาด ต้องไม่ทำให้การส่งภาพล้มเหลว)
+  // ส่งแจ้งเตือน LINE นอก Lock (ส่งเข้ากลุ่ม + หัวหน้างาน + Admin + ช่างที่เกี่ยวข้องทุกคน พร้อมสรุปผลส่งกลับหน้าจอ)
+  let lineNotifyInfo = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   try {
-    if (partsApprovalJob && channelToken && settings['LINE_GROUP_ID']) {
+    if (partsApprovalJob && channelToken) {
       const card = buildPartsApprovalFlex_(
         partsApprovalJob.taskId, partsApprovalJob.requesterLineId,
         partsApprovalJob.folderInfo, partsApprovalJob.taskDesc,
         partsApprovalJob.senderName, partsApprovalJob.note, partsApprovalJob.driveFileId
       );
-      sendLinePush_(channelToken, String(settings['LINE_GROUP_ID']).trim(), [card]);
+      lineNotifyInfo = psPushToSupervisorsAndGroup_(channelToken, settings, [card], actor.lineUserId);
     } else if (notifyJob) {
-      sendNotification_(notifyJob);
-    } else if (attPushText && channelToken && settings['LINE_GROUP_ID']) {
-      sendLinePush_(channelToken, String(settings['LINE_GROUP_ID']).trim(), [{ type: 'text', text: attPushText }]);
+      lineNotifyInfo = sendNotification_(notifyJob) || lineNotifyInfo;
+    } else if (attPushText && channelToken) {
+      lineNotifyInfo = psPushToSupervisorsAndGroup_(channelToken, settings, [{ type: 'text', text: attPushText }], actor.lineUserId);
     }
   } catch (notifyErr) {
     console.error('PhotoStamp LINE notify non-blocking error: ' + notifyErr.message);
+    lineNotifyInfo.errors.push(String(notifyErr.message || notifyErr).slice(0, 140));
   }
 
+  resultObj.lineNotify = lineNotifyInfo;
+  try { cache.put(doneKey, JSON.stringify(resultObj), 1800); } catch (e) {}
   return resultObj;
+}
+
+function psPushToSupervisorsAndGroup_(channelToken, settings, messages, actorLineUserId) {
+  const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
+  if (!channelToken) { report.skippedReason = 'NO_TOKEN'; return report; }
+  const targets = new Set();
+  const gid = String((settings && settings['LINE_GROUP_ID']) || '').trim();
+  if (isValidLineTargetId_(gid)) targets.add(gid);
+  if (actorLineUserId && isValidLineTargetId_(actorLineUserId)) targets.add(String(actorLineUserId).trim());
+
+  getSheetObjects_(SHEETS.STAFF).forEach(s => {
+    if (!isTrue_(s.is_active) || !isValidLineTargetId_(s.line_user_id)) return;
+    const r = String(s.role || '').trim().toUpperCase();
+    if (r === 'ADMIN' || r === 'SUPERVISOR') targets.add(String(s.line_user_id).trim());
+  });
+
+  report.targetCount = targets.size;
+  targets.forEach(toId => {
+    try {
+      sendLinePush_(channelToken, toId, messages);
+      report.sentCount++;
+    } catch (err) {
+      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
+    }
+  });
+  return report;
 }
 
 // ============================================================================
