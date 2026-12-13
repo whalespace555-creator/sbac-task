@@ -2725,6 +2725,39 @@
       }
     }
 
+    function renderTightEmojiCanvas_(emojiChar) {
+      const sz = 256;
+      const oc = document.createElement('canvas');
+      oc.width = sz;
+      oc.height = sz;
+      const octx = oc.getContext('2d');
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      // วาดที่ 160px เพื่อให้ไม่ติดเพดานขนาด Emoji ของเบราว์เซอร์ แล้วค่อยครอปขอบว่างออกก่อนขยาย 2 เท่า
+      octx.font = '160px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      octx.fillStyle = '#ffffff';
+      octx.fillText(emojiChar, sz / 2, sz / 2 + 6);
+
+      try {
+        const img = octx.getImageData(0, 0, sz, sz).data;
+        let minX = sz, minY = sz, maxX = -1, maxY = -1;
+        for (let y = 0; y < sz; y++) {
+          for (let x = 0; x < sz; x++) {
+            if (img[(y * sz + x) * 4 + 3] > 8) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX >= minX && maxY >= minY) {
+          return { canvas: oc, sx: minX, sy: minY, sw: maxX - minX + 1, sh: maxY - minY + 1 };
+        }
+      } catch (e) {}
+      return { canvas: oc, sx: 0, sy: 0, sw: sz, sh: sz };
+    }
+
     function drawRichMenuTileCanvas_(ctx, x, y, w, h, cfg) {
       const pad = 16;
       const rx = x + pad, ry = y + pad, rw = w - pad * 2, rh = h - pad * 2;
@@ -2752,18 +2785,18 @@
       // Badge ด้านบนของปุ่ม (เช่น เฉพาะหัวหน้างาน หรือ เมนูช่าง)
       const hasBadge = Boolean(cfg.badge);
       if (hasBadge) {
-        ctx.font = '700 34px "Prompt", "Sarabun", sans-serif';
-        const bw = ctx.measureText(cfg.badge).width + 44;
-        const bh = 50;
+        ctx.font = '700 32px "Prompt", "Sarabun", sans-serif';
+        const bw = ctx.measureText(cfg.badge).width + 40;
+        const bh = 46;
         const bx = rx + (rw - bw) / 2;
-        const by = ry + 22;
+        const by = ry + 18;
         ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
         ctx.beginPath();
-        ctx.moveTo(bx + 25, by);
-        ctx.arcTo(bx + bw, by, bx + bw, by + bh, 25);
-        ctx.arcTo(bx + bw, by + bh, bx, by + bh, 25);
-        ctx.arcTo(bx, by + bh, bx, by, 25);
-        ctx.arcTo(bx, by, bx + bw, by, 25);
+        ctx.moveTo(bx + 23, by);
+        ctx.arcTo(bx + bw, by, bx + bw, by + bh, 23);
+        ctx.arcTo(bx + bw, by + bh, bx, by + bh, 23);
+        ctx.arcTo(bx, by + bh, bx, by, 23);
+        ctx.arcTo(bx, by, bx + bw, by, 23);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = '#fef08a';
@@ -2772,11 +2805,11 @@
         ctx.fillText(cfg.badge, rx + rw / 2, by + bh / 2 + 2);
       }
 
-      // วงกลมไฮไลต์ + ไอคอนขนาดใหญ่พิเศษ (ใช้ ctx.scale เพื่อไม่ติดเพดานขนาดฟอนต์ของเบราว์เซอร์)
+      // วงกลมไฮไลต์ + ไอคอนขนาดใหญ่พิเศษ (+100% ผ่าน offscreen tight-crop + drawImage ไม่ติดเพดาน DirectWrite)
       const cx = rx + rw / 2;
-      const iconY = ry + (hasBadge ? 320 : 285);
-      const circleR = hasBadge ? 174 : 188;
-      const iconScale = hasBadge ? 1.78 : 1.92;
+      const iconY = ry + (hasBadge ? 302 : 268);
+      const circleR = hasBadge ? 210 : 228;
+      const targetIconBox = hasBadge ? 355 : 395;
 
       ctx.save();
       ctx.beginPath();
@@ -2787,16 +2820,16 @@
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
       ctx.stroke();
 
-      ctx.translate(cx, iconY + 8);
-      ctx.scale(iconScale, iconScale);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetY = 5;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '160px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(cfg.icon, 0, 0);
+      const em = renderTightEmojiCanvas_(cfg.icon);
+      const fitRatio = Math.min(targetIconBox / em.sw, targetIconBox / em.sh);
+      const dw = em.sw * fitRatio;
+      const dh = em.sh * fitRatio;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 8;
+      ctx.drawImage(em.canvas, em.sx, em.sy, em.sw, em.sh, cx - dw / 2, iconY - dh / 2, dw, dh);
       ctx.restore();
 
       // ชื่อปุ่มหลัก
@@ -2804,15 +2837,15 @@
       ctx.shadowBlur = 10;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '800 74px "Prompt", "Sarabun", sans-serif';
+      ctx.font = '800 76px "Prompt", "Sarabun", sans-serif';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(cfg.title, cx, ry + (hasBadge ? 604 : 588), rw - 44);
+      ctx.fillText(cfg.title, cx, ry + (hasBadge ? 610 : 596), rw - 40);
 
       // คำอธิบายย่อย
       ctx.shadowBlur = 4;
       ctx.font = '500 44px "Prompt", "Sarabun", sans-serif';
       ctx.fillStyle = 'rgba(255,255,255,0.94)';
-      ctx.fillText(cfg.sub, cx, ry + (hasBadge ? 708 : 696), rw - 44);
+      ctx.fillText(cfg.sub, cx, ry + (hasBadge ? 714 : 706), rw - 40);
       ctx.restore();
     }
 
