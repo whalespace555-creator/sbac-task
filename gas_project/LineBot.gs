@@ -15,6 +15,10 @@ function doPost(e) {
       return ContentService.createTextOutput('OK');
     }
     const body = JSON.parse(e.postData.contents);
+    // รองรับคำขอจากหน้า LIFF Photo Stamp (GitHub Pages -> Apps Script /exec)
+    if (body && body.psAction) {
+      return handlePhotoStampPost_(body);
+    }
     const events = body.events || [];
     if (!events.length) return ContentService.createTextOutput('OK');
 
@@ -3075,8 +3079,16 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
   const role = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
   const isStaffPrivate = (!isGroup && role === 'STAFF');
   const isSup = (role === 'ADMIN' || role === 'SUPERVISOR');
+  const settings = getSettingsMap_();
+  const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const psUrl = psLiffId ? ('https://liff.line.me/' + encodeURIComponent(psLiffId)) : '';
 
   const buttons = [];
+  if (psUrl) {
+    buttons.push(
+      { type: 'button', style: 'primary', color: '#0284c7', height: 'md', margin: 'xs', action: { type: 'uri', label: '📷 ถ่ายรูปประทับตรา / ส่งงาน (LIFF)', uri: psUrl } }
+    );
+  }
   if (isStaffPrivate) {
     buttons.push(
       { type: 'button', style: 'primary', color: '#1d4ed8', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📋 งานของฉันทั้งหมด', displayText: '✔ ดูงานของฉัน', data: 'MENU_ACT|MY_TASKS' } },

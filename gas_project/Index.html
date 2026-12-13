@@ -138,7 +138,8 @@
           class="w-full bg-blue-800 hover:bg-blue-900 text-white font-semibold py-3 rounded-xl shadow transition">
           เข้าสู่ระบบ
         </button>
-        <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน</p>
+        <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
+        </p>
       </form>
     </div>
   </div>
@@ -656,7 +657,7 @@
               <label class="block text-xs font-semibold text-slate-600 mb-1">อัปเดตสถานะเป็น</label>
               <select id="pmStatusAfter" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
                 <option value="รออนุมัติแผน">รออนุมัติแผน</option>
-              <option value="รอดำเนินการ">รอดำเนินการ</option>
+                <option value="รอดำเนินการ">รอดำเนินการ</option>
                 <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
                 <option value="รออะไหล่">รออะไหล่</option>
                 <option value="รอตัดสินใจ">รอตัดสินใจ</option>
@@ -782,10 +783,12 @@
         </div>
         <div class="p-3 rounded-xl border border-blue-200 bg-blue-50/40 space-y-2">
           <div class="flex items-center justify-between">
-            <label class="block text-xs font-bold text-blue-900">👷 ผู้รับผิดชอบ / ทีมช่าง (เลือกได้ 1 คน หรือหลายคนพร้อมกัน)</label>
+            <label class="block text-xs font-bold text-blue-900">👷 ผู้รับผิดชอบ / ทีมช่าง (เลือกได้ 1 คน
+              หรือหลายคนพร้อมกัน)</label>
             <span class="text-[11px] text-slate-500">คนแรก = ⭐ หัวหน้าชุด (Lead)</span>
           </div>
-          <div id="stTeamPresetsWrap" class="hidden flex flex-wrap items-center gap-1.5 pb-1 border-b border-blue-100"></div>
+          <div id="stTeamPresetsWrap" class="hidden flex flex-wrap items-center gap-1.5 pb-1 border-b border-blue-100">
+          </div>
           <div id="stSelectedAssigneesWrap" class="flex flex-wrap gap-1.5 min-h-[26px]"></div>
           <div id="stAssigneeOptionsWrap" class="flex flex-wrap gap-1.5 pt-1"></div>
         </div>
@@ -819,7 +822,8 @@
             <input id="stDueDate" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ รหัสงานสั้น (เว้นว่าง=สร้างอัตโนมัติ)</label>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ รหัสงานสั้น
+              (เว้นว่าง=สร้างอัตโนมัติ)</label>
             <input id="stJobCode" type="text" placeholder="เช่น J01, A101"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
           </div>
@@ -890,7 +894,8 @@
           class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">👥 จัดการทีมงาน & รหัส
           PIN</button>
         <button id="tabBtnTeams" onclick="switchSettingsTab('teams')"
-          class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">🤝 ทีมช่างประจำ (Presets)</button>
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">🤝 ทีมช่างประจำ
+          (Presets)</button>
       </div>
       <div class="p-5 overflow-y-auto">
         <!-- TAB 1: NOTIFICATIONS -->
@@ -944,15 +949,32 @@
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
               </div>
               <div>
-                <label class="block text-xs text-slate-600 mb-1">LINE LIFF ID (สำหรับหน้าเลือกทีมช่างหลายคนบน LINE)</label>
+                <label class="block text-xs text-slate-600 mb-1">LINE LIFF ID (สำหรับหน้าเลือกทีมช่างหลายคนบน
+                  LINE)</label>
                 <input id="setLineLiffId" type="text" placeholder="เช่น 200xxxxxxx-xxxxxxxx"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
-                <p class="text-[11px] text-slate-500 mt-0.5">ตั้ง Endpoint URL ใน LINE Login Channel เป็น <code>WebAppURL?mode=liff</code></p>
+                <p class="text-[11px] text-slate-500 mt-0.5">ตั้ง Endpoint URL ใน LINE Login Channel เป็น
+                  <code>WebAppURL?mode=liff</code>
+                </p>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs text-slate-600 mb-1">⏰ เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (หาก Admin ยังไม่กดอนุมัติ)</label>
+                <label class="block text-xs text-slate-600 mb-1">📷 LINE Login Channel ID (สำหรับตรวจสิทธิ์ LIFF Photo Stamp)</label>
+                <input id="setLineLoginChannelId" type="text" placeholder="เช่น 200xxxxxxx"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">📷 Photo Stamp LIFF ID (โฮสต์บน GitHub Pages)</label>
+                <input id="setPhotoStampLiffId" type="text" placeholder="เช่น 200xxxxxxx-yyyyyyyy"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+                <p class="text-[11px] text-slate-500 mt-0.5">ถ้ากรอก จะขึ้นปุ่ม "📷 ถ่ายรูปประทับตรา" ในเมนู LINE ด้วย</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">⏰ เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (หาก Admin
+                  ยังไม่กดอนุมัติ)</label>
                 <input id="setPlanAutoTime" type="time" value="21:00"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
               </div>
@@ -1066,7 +1088,8 @@
         <!-- TAB 3: STANDING TEAMS PRESETS -->
         <div id="teamsTabPanel" class="hidden space-y-4">
           <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-900">
-            💡 <b>ทีมช่างประจำ (Presets):</b> สร้างชุดทีมที่ทำงานร่วมกันประจำ (เช่น ทีมไฟฟ้า, ทีมแอร์, ทีมกล้อง) เพื่อกดเลือกได้ใน 1 คลิกทั้งบนเว็บแอปและ LINE LIFF โดยยังสามารถปรับเพิ่ม/สลับตัวคนในหน้างานจริงได้อิสระ
+            💡 <b>ทีมช่างประจำ (Presets):</b> สร้างชุดทีมที่ทำงานร่วมกันประจำ (เช่น ทีมไฟฟ้า, ทีมแอร์, ทีมกล้อง)
+            เพื่อกดเลือกได้ใน 1 คลิกทั้งบนเว็บแอปและ LINE LIFF โดยยังสามารถปรับเพิ่ม/สลับตัวคนในหน้างานจริงได้อิสระ
           </div>
           <form id="teamPresetForm" class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
             <input type="hidden" id="tmTeamId">
@@ -1076,12 +1099,16 @@
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">เลือกสมาชิกในทีม (คนแรกที่ติ๊ก = ⭐ หัวหน้าชุด)</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">เลือกสมาชิกในทีม (คนแรกที่ติ๊ก = ⭐
+                หัวหน้าชุด)</label>
               <div id="tmMembersChecklist" class="flex flex-wrap gap-2"></div>
             </div>
             <div class="flex items-center gap-2 pt-1">
-              <button type="submit" class="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">💾 บันทึกทีมประจำ</button>
-              <button type="button" onclick="resetTeamPresetForm()" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">ล้าง</button>
+              <button type="submit"
+                class="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">💾
+                บันทึกทีมประจำ</button>
+              <button type="button" onclick="resetTeamPresetForm()"
+                class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">ล้าง</button>
             </div>
           </form>
 
@@ -1919,12 +1946,12 @@
                         📷 อัปเดต / ภาพ
                       </button>
                       ${STATE.user && STATE.user.role === 'ADMIN' && t.status === 'เสร็จสิ้น' ? (
-                        t.is_hidden
-                          ? `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', false)" title="เลิกซ่อนรายการนี้"
+              t.is_hidden
+                ? `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', false)" title="เลิกซ่อนรายการนี้"
                               class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition">👁️ เลิกซ่อน</button>`
-                          : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin)"
+                : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin)"
                               class="px-2.5 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm transition">🙈 ซ่อน</button>`
-                      ) : ''}
+            ) : ''}
                       ${isAdmin && t.status === 'เสร็จสิ้น' ? `
                         <button onclick="openReworkPrompt('${escapeAttr(t.task_id)}')" title="เรียกงานกลับมาแก้ไข (Rework)"
                           class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition">🔄 งานแก้</button>
@@ -2489,6 +2516,8 @@
         document.getElementById('setLineGroupId').value = s.LINE_GROUP_ID || '';
         document.getElementById('setWebAppUrl').value = s.WEB_APP_URL || '';
         document.getElementById('setLineLiffId').value = s.LINE_LIFF_ID || '';
+        document.getElementById('setLineLoginChannelId').value = s.LINE_LOGIN_CHANNEL_ID || '';
+        document.getElementById('setPhotoStampLiffId').value = s.PHOTO_STAMP_LIFF_ID || '';
         document.getElementById('setPlanAutoTime').value = s.PLAN_AUTO_APPROVE_TIME || '21:00';
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
@@ -2634,6 +2663,8 @@
           LINE_GROUP_ID: document.getElementById('setLineGroupId').value.trim(),
           WEB_APP_URL: document.getElementById('setWebAppUrl').value.trim(),
           LINE_LIFF_ID: document.getElementById('setLineLiffId').value.trim(),
+          LINE_LOGIN_CHANNEL_ID: document.getElementById('setLineLoginChannelId').value.trim(),
+          PHOTO_STAMP_LIFF_ID: document.getElementById('setPhotoStampLiffId').value.trim(),
           PLAN_AUTO_APPROVE_TIME: document.getElementById('setPlanAutoTime').value || '21:00',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),

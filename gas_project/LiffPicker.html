@@ -1,12 +1,17 @@
 <!DOCTYPE html>
 <html lang="th">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>เลือกทีมช่าง / แผนงาน (LINE LIFF)</title>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
@@ -14,6 +19,7 @@
       color: #0f172a;
       padding-bottom: 96px;
     }
+
     .topbar {
       background: linear-gradient(135deg, #1e3a8a, #0f766e);
       color: #fff;
@@ -23,12 +29,40 @@
       z-index: 20;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
     }
-    .topbar.swap-mode { background: linear-gradient(135deg, #7c3aed, #2563eb); }
-    .topbar.plan-mode { background: linear-gradient(135deg, #1d4ed8, #4f46e5); }
-    .topbar.edit-mode { background: linear-gradient(135deg, #059669, #0284c7); }
-    .topbar-title { font-size: 17px; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 6px; }
-    .topbar-sub { font-size: 12px; color: #dbeafe; margin-top: 3px; line-height: 1.4; }
-    .container { max-width: 540px; margin: 0 auto; padding: 12px 14px; }
+
+    .topbar.swap-mode {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+    }
+
+    .topbar.plan-mode {
+      background: linear-gradient(135deg, #1d4ed8, #4f46e5);
+    }
+
+    .topbar.edit-mode {
+      background: linear-gradient(135deg, #059669, #0284c7);
+    }
+
+    .topbar-title {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .topbar-sub {
+      font-size: 12px;
+      color: #dbeafe;
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .container {
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 12px 14px;
+    }
 
     .card {
       background: #fff;
@@ -38,13 +72,45 @@
       margin-bottom: 12px;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
     }
-    .job-mt { font-size: 12px; color: #0369a1; font-weight: 700; }
-    .job-desc { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 3px; line-height: 1.4; }
-    .job-meta { font-size: 11px; color: #64748b; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 8px; }
 
-    .field-label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin: 8px 0 4px; }
-    .field-label:first-child { margin-top: 0; }
-    .input, .select, .textarea {
+    .job-mt {
+      font-size: 12px;
+      color: #0369a1;
+      font-weight: 700;
+    }
+
+    .job-desc {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-top: 3px;
+      line-height: 1.4;
+    }
+
+    .job-meta {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      margin: 8px 0 4px;
+    }
+
+    .field-label:first-child {
+      margin-top: 0;
+    }
+
+    .input,
+    .select,
+    .textarea {
       width: 100%;
       padding: 9px 11px;
       border-radius: 10px;
@@ -55,12 +121,27 @@
       font-family: inherit;
       outline: none;
     }
-    .input:focus, .select:focus, .textarea:focus {
+
+    .input:focus,
+    .select:focus,
+    .textarea:focus {
       border-color: #2563eb;
       box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .loc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .loc-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
     .loc-chip {
       padding: 5px 10px;
       border-radius: 999px;
@@ -71,9 +152,18 @@
       color: #334155;
       cursor: pointer;
     }
-    .loc-chip.active { background: #0369a1; border-color: #0369a1; color: #fff; }
 
-    .search-wrap { position: relative; margin-bottom: 12px; }
+    .loc-chip.active {
+      background: #0369a1;
+      border-color: #0369a1;
+      color: #fff;
+    }
+
+    .search-wrap {
+      position: relative;
+      margin-bottom: 12px;
+    }
+
     .search-input {
       width: 100%;
       padding: 10px 14px 10px 36px;
@@ -83,8 +173,20 @@
       font-size: 14px;
       outline: none;
     }
-    .search-input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
-    .search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 14px; color: #64748b; }
+
+    .search-input:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 14px;
+      color: #64748b;
+    }
 
     .section-label {
       font-size: 12px;
@@ -95,7 +197,12 @@
       justify-content: space-between;
       align-items: center;
     }
-    .section-hint { font-size: 11px; font-weight: 500; color: #64748b; }
+
+    .section-hint {
+      font-size: 11px;
+      font-weight: 500;
+      color: #64748b;
+    }
 
     .presets-row {
       display: flex;
@@ -105,7 +212,11 @@
       margin-bottom: 10px;
       scrollbar-width: none;
     }
-    .presets-row::-webkit-scrollbar { display: none; }
+
+    .presets-row::-webkit-scrollbar {
+      display: none;
+    }
+
     .preset-btn {
       flex: 0 0 auto;
       background: #fff;
@@ -117,7 +228,11 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .preset-btn:active { background: #0f766e; color: #fff; }
+
+    .preset-btn:active {
+      background: #0f766e;
+      color: #fff;
+    }
 
     .selected-box {
       background: #eff6ff;
@@ -126,7 +241,14 @@
       padding: 8px 10px;
       margin-bottom: 10px;
     }
-    .selected-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+    .selected-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
     .sel-chip {
       display: inline-flex;
       align-items: center;
@@ -139,7 +261,11 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .sel-chip.lead { background: #0f766e; }
+
+    .sel-chip.lead {
+      background: #0f766e;
+    }
+
     .sel-chip .rm {
       display: inline-flex;
       align-items: center;
@@ -147,7 +273,7 @@
       width: 16px;
       height: 16px;
       border-radius: 50%;
-      background: rgba(255,255,255,0.22);
+      background: rgba(255, 255, 255, 0.22);
       font-size: 11px;
       line-height: 1;
     }
@@ -161,14 +287,23 @@
       margin-bottom: 10px;
       line-height: 1.5;
     }
-    .diff-add { color: #15803d; font-weight: 700; }
-    .diff-rm { color: #dc2626; font-weight: 700; }
+
+    .diff-add {
+      color: #15803d;
+      font-weight: 700;
+    }
+
+    .diff-rm {
+      color: #dc2626;
+      font-weight: 700;
+    }
 
     .avatar-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 10px;
     }
+
     .staff-card {
       position: relative;
       background: #fff;
@@ -183,11 +318,13 @@
       align-items: center;
       user-select: none;
     }
+
     .staff-card.selected {
       background: #dbeafe;
       border-color: #2563eb;
       box-shadow: 0 2px 8px rgba(37, 99, 235, 0.18);
     }
+
     .check-badge {
       position: absolute;
       top: 6px;
@@ -203,9 +340,22 @@
       align-items: center;
       justify-content: center;
     }
-    .staff-card.selected .check-badge { display: flex; }
-    .lead-star { position: absolute; top: 5px; right: 6px; font-size: 13px; display: none; }
-    .staff-card.is-lead .lead-star { display: block; }
+
+    .staff-card.selected .check-badge {
+      display: flex;
+    }
+
+    .lead-star {
+      position: absolute;
+      top: 5px;
+      right: 6px;
+      font-size: 13px;
+      display: none;
+    }
+
+    .staff-card.is-lead .lead-star {
+      display: block;
+    }
 
     .avatar-ring {
       width: 52px;
@@ -218,9 +368,23 @@
       justify-content: center;
       overflow: hidden;
     }
-    .avatar-ring.mid { background: #f59e0b; }
-    .avatar-ring.busy { background: #ef4444; }
-    .avatar-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; background: #e2e8f0; }
+
+    .avatar-ring.mid {
+      background: #f59e0b;
+    }
+
+    .avatar-ring.busy {
+      background: #ef4444;
+    }
+
+    .avatar-img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #e2e8f0;
+    }
+
     .avatar-init {
       width: 100%;
       height: 100%;
@@ -233,6 +397,7 @@
       align-items: center;
       justify-content: center;
     }
+
     .staff-name {
       font-size: 12px;
       font-weight: 700;
@@ -245,6 +410,7 @@
       overflow: hidden;
       min-height: 30px;
     }
+
     .wl-pill {
       margin-top: 3px;
       font-size: 10px;
@@ -254,8 +420,17 @@
       background: #dcfce7;
       color: #166534;
     }
-    .wl-pill.mid { background: #fef3c7; color: #92400e; }
-    .wl-pill.busy { background: #fee2e2; color: #991b1b; }
+
+    .wl-pill.mid {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .wl-pill.busy {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
     .chk-box {
       margin-top: 6px;
       width: 18px;
@@ -270,9 +445,19 @@
       font-weight: 900;
       color: #fff;
     }
-    .staff-card.selected .chk-box { background: #2563eb; border-color: #2563eb; }
 
-    .due-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .staff-card.selected .chk-box {
+      background: #2563eb;
+      border-color: #2563eb;
+    }
+
+    .due-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
     .due-chip {
       padding: 6px 11px;
       border-radius: 999px;
@@ -283,7 +468,12 @@
       color: #334155;
       cursor: pointer;
     }
-    .due-chip.active { background: #4338ca; border-color: #4338ca; color: #fff; }
+
+    .due-chip.active {
+      background: #4338ca;
+      border-color: #4338ca;
+      color: #fff;
+    }
 
     .footer-bar {
       position: fixed;
@@ -296,7 +486,12 @@
       padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
       z-index: 30;
     }
-    .footer-inner { max-width: 540px; margin: 0 auto; }
+
+    .footer-inner {
+      max-width: 540px;
+      margin: 0 auto;
+    }
+
     .btn-primary {
       width: 100%;
       padding: 13px 16px;
@@ -309,10 +504,23 @@
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
     }
-    .btn-primary.swap { background: linear-gradient(135deg, #7c3aed, #2563eb); }
-    .btn-primary.plan { background: linear-gradient(135deg, #1d4ed8, #4f46e5); }
-    .btn-primary.edit { background: linear-gradient(135deg, #16a34a, #059669); }
-    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary.swap {
+      background: linear-gradient(135deg, #7c3aed, #2563eb);
+    }
+
+    .btn-primary.plan {
+      background: linear-gradient(135deg, #1d4ed8, #4f46e5);
+    }
+
+    .btn-primary.edit {
+      background: linear-gradient(135deg, #16a34a, #059669);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
 
     .state-screen {
       max-width: 440px;
@@ -324,6 +532,7 @@
       border: 1px solid #cbd5e1;
       box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
     }
+
     .spinner {
       width: 36px;
       height: 36px;
@@ -333,10 +542,19 @@
       animation: spin 0.8s linear infinite;
       margin: 0 auto 12px;
     }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .hidden { display: none !important; }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .hidden {
+      display: none !important;
+    }
   </style>
 </head>
+
 <body>
   <div id="topbar" class="topbar">
     <div id="topbarTitle" class="topbar-title">👥 เลือกทีมช่างผู้รับผิดชอบ</div>
@@ -356,7 +574,8 @@
     <div class="state-screen">
       <div style="font-size:40px;margin-bottom:8px;">⚠️</div>
       <div id="errorMsg" style="font-weight:700;font-size:15px;color:#b91c1c;line-height:1.5;"></div>
-      <button onclick="closeLiffWindow()" class="btn-primary" style="margin-top:16px;background:#475569;">ปิดหน้าต่าง</button>
+      <button onclick="closeLiffWindow()" class="btn-primary"
+        style="margin-top:16px;background:#475569;">ปิดหน้าต่าง</button>
     </div>
   </div>
 
@@ -365,7 +584,8 @@
       <div style="font-size:48px;margin-bottom:8px;">✅</div>
       <div id="successTitle" style="font-weight:800;font-size:17px;color:#15803d;"></div>
       <div id="successDetail" style="font-size:13px;color:#334155;margin-top:8px;line-height:1.5;"></div>
-      <button onclick="closeLiffWindow()" class="btn-primary" style="margin-top:18px;background:#16a34a;">กลับเข้าแชท LINE</button>
+      <button onclick="closeLiffWindow()" class="btn-primary" style="margin-top:18px;background:#16a34a;">กลับเข้าแชท
+        LINE</button>
     </div>
   </div>
 
@@ -389,7 +609,8 @@
       <div class="grid-2">
         <div>
           <label class="field-label">🏷️ รหัสงาน (แก้ได้)</label>
-          <input id="planJobCode" type="text" class="input" placeholder="เช่น J01" style="font-weight:700;text-transform:uppercase;">
+          <input id="planJobCode" type="text" class="input" placeholder="เช่น J01"
+            style="font-weight:700;text-transform:uppercase;">
         </div>
         <div>
           <label class="field-label">📅 วันที่ปฏิบัติงาน</label>
@@ -399,7 +620,8 @@
 
       <label class="field-label">📍 สถานที่ (แตะเลือกหรือพิมพ์เอง)</label>
       <div id="planLocChips" class="loc-chips"></div>
-      <input id="planLocInput" type="text" class="input" style="margin-top:6px;" placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
+      <input id="planLocInput" type="text" class="input" style="margin-top:6px;"
+        placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
 
       <label class="field-label">💬 หมายเหตุถึงช่าง / Admin (ไม่บังคับ)</label>
       <input id="planRemarks" type="text" class="input" placeholder="เช่น เตรียมบันได, เบิกสายไฟก่อนเข้าหน้างาน">
@@ -437,7 +659,8 @@
     <!-- Job Code + Due Date Card (ASSIGN mode only) -->
     <div id="assignExtraCard" class="card hidden" style="margin-top:14px;">
       <label class="field-label">🏷️ รหัสงานสั้นสำหรับแปะภาพ Timemark (แก้ได้ / ไม่บังคับ)</label>
-      <input id="assignJobCode" type="text" class="input" placeholder="เช่น J01" style="font-weight:700;text-transform:uppercase;">
+      <input id="assignJobCode" type="text" class="input" placeholder="เช่น J01"
+        style="font-weight:700;text-transform:uppercase;">
 
       <label class="field-label" style="margin-top:12px;">📅 กำหนดเสร็จของงาน (ไม่บังคับ)</label>
       <div class="due-chips">
@@ -480,7 +703,7 @@
 
     function initLiffSdk() {
       if (INIT.liffId && typeof liff !== 'undefined') {
-        try { liff.init({ liffId: INIT.liffId }).catch(() => {}); } catch (e) {}
+        try { liff.init({ liffId: INIT.liffId }).catch(() => { }); } catch (e) { }
       }
     }
 
@@ -490,7 +713,7 @@
           liff.closeWindow();
           return;
         }
-      } catch (e) {}
+      } catch (e) { }
       window.close();
     }
 
@@ -851,4 +1074,5 @@
     bootstrap();
   </script>
 </body>
+
 </html>

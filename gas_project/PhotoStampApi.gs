@@ -1,0 +1,853 @@
+/**
+ * ============================================================================
+ * UNIFIED LINE PHOTO STAMP API (LIFF on GitHub Pages -> SBAC Apps Script DB)
+ * เชื่อมตรงกับฐานข้อมูลเดิม: MainTasks, SubTasks, TaskLogs, Staff, Teams, Attendance
+ * + เก็บประวัติการตรวจพิสูจน์ (SHA-256, EXIF, GPS, TIME_GAP) ในชีต PhotoStampLog
+ * ============================================================================
+ */
+
+const PS_TIMEZONE = 'Asia/Bangkok';
+const PS_MAX_IMAGE_BYTES = 8 * 1024 * 1024; // ~8 MB decoded JPEG
+const PS_MAX_PHOTOS_DEFAULT = 10;
+const PS_TIME_GAP_DEFAULT = 10;
+const PS_SHEET_LOG = 'PhotoStampLog';
+
+const PS_LOG_HEADERS = [
+  'submission_id', 'verification_code', 'photo_index', 'photo_code',
+  'mode', 'status_tag', 'task_id', 'main_task_id',
+  'file_id', 'file_url', 'file_name', 'sha256',
+  'source', 'capture_time_client', 'exif_found',
+  'device_time_at_send', 'server_time_at_upload', 'time_gap_minutes',
+  'lat', 'lng', 'gps_accuracy_m', 'address',
+  'width', 'height', 'bytes', 'flags',
+  'staff_name', 'line_user_id', 'device_info'
+];
+
+// ============================================================================
+// 1. MAIN POST ROUTER (เรียกจาก doPost ใน LineBot.gs เมื่อพบ body.psAction)
+// ============================================================================
+function handlePhotoStampPost_(body) {
+  try {
+    const action = String(body.psAction || '').trim();
+    const idToken = String(body.idToken || '').trim();
+    if (!action) return psErr_('BAD_REQUEST', 'ไม่ระบุคำสั่ง psAction');
+
+    const settings = getSettingsMap_();
+    const props = PropertiesService.getScriptProperties().getProperties();
+    const loginChannelId = String(settings['LINE_LOGIN_CHANNEL_ID'] || props['LINE_LOGIN_CHANNEL_ID'] || '').trim();
+    if (!loginChannelId) {
+      console.error('Missing LINE_LOGIN_CHANNEL_ID in Settings or Script Properties');
+      return psErr_('SERVER_ERROR', 'ยังไม่ได้ตั้งค่า LINE Login Channel ID ในหน้า "ตั้งค่า & ทีมงาน"');
+    }
+
+    // ตรวจสอบ LINE ID Token บนเซิร์ฟเวอร์ทุกครั้ง (ห้ามเชื่อ userId จาก Client)
+    const auth = psVerifyLineIdToken_(idToken, loginChannelId);
+    if (!auth.ok) {
+      return psErr_('AUTH_FAILED', 'ยืนยันตัวตน LINE ไม่สำเร็จหรือหมดอายุ กรุณาปิดแล้วเปิดหน้านี้ใหม่');
+    }
+
+    const staffRec = findStaffByLineId_(auth.lineUserId);
+    const isActiveStaff = Boolean(staffRec && isTrue_(staffRec.is_active));
+    const requireAllowlist = String(settings['PS_REQUIRE_ALLOWLIST'] || props['REQUIRE_ALLOWLIST'] || 'FALSE').trim().toUpperCase() === 'TRUE';
+    const allowed = requireAllowlist ? isActiveStaff : true;
+
+    const actor = {
+      lineUserId: auth.lineUserId,
+      displayName: auth.displayName || (staffRec ? staffRec.name : auth.lineUserId),
+      staffName: isActiveStaff ? staffRec.name : (auth.displayName || auth.lineUserId),
+      role: isActiveStaff ? String(staffRec.role || 'STAFF').toUpperCase() : 'STAFF',
+      isLinked: isActiveStaff,
+      allowed: allowed
+    };
+
+    if (action === 'bootstrap') {
+      return psJson_(psHandleBootstrap_(settings, actor));
+    }
+
+    if (!actor.allowed) {
+      return psErr_('NOT_ALLOWED', 'บัญชี LINE ของคุณยังไม่ได้รับอนุญาตในหน้า "ตั้งค่า & ทีมงาน"');
+    }
+
+    if (action === 'address') {
+      return psJson_(psHandleAddress_(body, settings));
+    }
+    if (action === 'uploadPhoto') {
+      return psJson_(psHandleUploadPhoto_(body, settings, actor));
+    }
+    if (action === 'complete') {
+      return psJson_(psHandleComplete_(body, settings, actor));
+    }
+
+    return psErr_('BAD_REQUEST', 'ไม่รองรับคำสั่งนี้');
+  } catch (err) {
+    console.error('handlePhotoStampPost_ error: ' + (err && err.message ? err.message : String(err)));
+    if (err && err.code) {
+      return psErr_(err.code, err.userMessage || 'เกิดข้อผิดพลาด');
+    }
+    return psErr_('SERVER_ERROR', 'เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง');
+  }
+}
+
+// ============================================================================
+// 2. BOOTSTRAP — ดึงงานหลัก (MainTasks), งานย่อย (SubTasks), สถานที่, ช่าง และทีม จากฐานข้อมูลจริง!
+// ============================================================================
+function psHandleBootstrap_(settings, actor) {
+  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
+    .filter(m => isTrue_(m.is_active))
+    .sort((a, b) => Number(a.seq_no) - Number(b.seq_no))
+    .map(m => ({
+      main_task_id: m.main_task_id,
+      seq_no: Number(m.seq_no) || 0,
+      title: String(m.title || '').trim(),
+      drive_folder_url: m.drive_folder_url || ''
+    }));
+
+  const mtMap = {};
+  mainTasks.forEach(m => { mtMap[m.main_task_id] = m.seq_no + '. ' + m.title; });
+
+  const openTasks = actor.allowed
+    ? getOpenTasksCache_().map(t => ({
+        task_id: t.task_id,
+        main_task_id: t.main_task_id,
+        main_task_title: mtMap[t.main_task_id] || t.main_task_id,
+        job_code: t.job_code || '',
+        description: t.description || '',
+        assignee: t.assignee || '',
+        status: t.status || 'รอดำเนินการ',
+        status_label: formatLineStatus_(t.status),
+        due_date: t.due_date || '',
+        location: t.location || '',
+        priority: t.priority || 'ปกติ'
+      }))
+    : [];
+
+  // ดึงรายชื่อช่างที่ผูก LINE แล้ว + จำนวนงานค้าง + แม่แบบทีมประจำ (ใช้ในโหมดเปิดงานใหม่)
+  const workloadMap = getStaffWorkloadMap_();
+  const linkedStaff = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '')
+    .map(s => ({
+      staff_id: s.staff_id,
+      name: s.name,
+      role: String(s.role || 'STAFF').toUpperCase(),
+      workload: workloadMap[s.name] || 0
+    }))
+    .sort((a, b) => a.workload - b.workload);
+
+  const teams = getActiveTeamsList_().map(t => ({
+    team_id: t.team_id,
+    name: t.name,
+    members: t.members.filter(m => linkedStaff.some(s => s.name === m))
+  })).filter(t => t.members.length > 0);
+
+  return {
+    ok: true,
+    serverTime: psFormatIso_(new Date()),
+    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    staff: actor,
+    mainTasks: mainTasks,
+    openTasks: openTasks,
+    presetLocations: PRESET_LOCATIONS,
+    staffList: linkedStaff,
+    teams: teams,
+    suggestedJobCode: generateNextJobCode_(),
+    maxPhotos: PS_MAX_PHOTOS_DEFAULT,
+    enableAddress: String(settings['ENABLE_ADDRESS'] || 'TRUE').toUpperCase() !== 'FALSE'
+  };
+}
+
+// ============================================================================
+// 3. OPTIONAL REVERSE GEOCODING
+// ============================================================================
+function psHandleAddress_(body, settings) {
+  if (String(settings['ENABLE_ADDRESS'] || 'TRUE').toUpperCase() === 'FALSE') {
+    return { ok: true, address: '' };
+  }
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return { ok: true, address: '' };
+  }
+  try {
+    const res = Maps.newGeocoder().setLanguage('th').reverseGeocode(lat, lng);
+    if (res && res.status === 'OK' && res.results && res.results.length > 0) {
+      return { ok: true, address: String(res.results[0].formatted_address || '').slice(0, 220) };
+    }
+  } catch (e) {
+    console.error('psHandleAddress_ error: ' + e.message);
+  }
+  return { ok: true, address: '' };
+}
+
+// ============================================================================
+// 4. UPLOAD ONE PHOTO PER REQUEST (Idempotent + เก็บเข้าโฟลเดอร์งานหลักตรง!)
+// ============================================================================
+function psHandleUploadPhoto_(body, settings, actor) {
+  const submissionId = psLimit_(body.submissionId, 64);
+  const verificationCode = psLimit_(body.verificationCode, 24);
+  const photoIndex = parseInt(body.photoIndex, 10);
+  const photoTotal = parseInt(body.photoTotal, 10);
+  const photoCode = psLimit_(body.photoCode, 32) || (verificationCode + '-' + padZero_(photoIndex, 2));
+  const mode = String(body.mode || 'PROGRESS').trim().toUpperCase();
+  const statusTag = psLimit_(body.statusTag, 80);
+  const source = String(body.source || '').trim().toLowerCase();
+  const mimeType = String(body.mimeType || '').trim().toLowerCase();
+  const imageBase64 = String(body.imageBase64 || '').trim();
+
+  if (!submissionId || submissionId.length < 8) throw psApiErr_('BAD_REQUEST', 'รหัสชุดส่งภาพไม่ถูกต้อง');
+  if (!verificationCode) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสยืนยัน');
+  if (!isFinite(photoIndex) || photoIndex < 1 || photoIndex > PS_MAX_PHOTOS_DEFAULT) throw psApiErr_('BAD_REQUEST', 'ลำดับรูปภาพไม่ถูกต้อง');
+  if (!isFinite(photoTotal) || photoTotal < 1 || photoTotal > PS_MAX_PHOTOS_DEFAULT || photoIndex > photoTotal) throw psApiErr_('BAD_REQUEST', 'จำนวนรูปภาพไม่ถูกต้อง');
+  if (source !== 'live' && source !== 'gallery') throw psApiErr_('BAD_REQUEST', 'แหล่งที่มาของภาพไม่ถูกต้อง');
+  if (mimeType !== 'image/jpeg') throw psApiErr_('BAD_REQUEST', 'รองรับเฉพาะไฟล์ภาพ JPEG');
+  if (!imageBase64) throw psApiErr_('BAD_REQUEST', 'ไม่พบข้อมูลภาพ');
+  if (imageBase64.length > Math.ceil(PS_MAX_IMAGE_BYTES * 1.4)) throw psApiErr_('TOO_LARGE', 'ขนาดภาพใหญ่เกิน 8 MB');
+
+  // ตรวจสิทธิ์หัวหน้างาน / Admin สำหรับปุ่มที่สงวนสิทธิ์
+  const isSup = (actor.role === 'ADMIN' || actor.role === 'SUPERVISOR');
+  const supOnly = ['ปิดงาน', 'ยกเลิกงาน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินเรียบร้อย'];
+  if (supOnly.indexOf(statusTag) > -1 && !isSup) {
+    throw psApiErr_('NOT_ALLOWED', 'ปุ่ม "' + statusTag + '" สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin เท่านั้น');
+  }
+
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(imageBase64);
+  } catch (e) {
+    throw psApiErr_('BAD_REQUEST', 'อ่านข้อมูลภาพ Base64 ไม่สำเร็จ');
+  }
+  if (!bytes || !bytes.length) throw psApiErr_('BAD_REQUEST', 'ไฟล์ภาพว่างเปล่า');
+  if (bytes.length > PS_MAX_IMAGE_BYTES) throw psApiErr_('TOO_LARGE', 'ขนาดภาพใหญ่เกิน 8 MB');
+  if (!psIsValidJpeg_(bytes)) throw psApiErr_('BAD_REQUEST', 'ไฟล์ที่ส่งไม่ใช่ภาพ JPEG ที่ถูกต้อง');
+
+  const taskId = psLimit_(body.taskId, 64);
+  let mainTaskId = psLimit_(body.mainTaskId, 64);
+  const newMainTaskTitle = psLimit_(body.newMainTaskTitle, 140);
+  const captureTimeClient = psLimit_(body.captureTimeClient, 40);
+  const deviceTimeAtSend = psLimit_(body.deviceTimeAtSend, 40);
+  const exifFound = Boolean(body.exifFound);
+  const address = psLimit_(body.address, 240);
+  const deviceInfo = psLimit_(body.deviceInfo, 120);
+
+  const hasLat = body.lat !== null && body.lat !== undefined && body.lat !== '' && isFinite(Number(body.lat));
+  const hasLng = body.lng !== null && body.lng !== undefined && body.lng !== '' && isFinite(Number(body.lng));
+  const latVal = hasLat ? Number(body.lat) : '';
+  const lngVal = hasLng ? Number(body.lng) : '';
+  const hasAcc = body.accuracy !== null && body.accuracy !== undefined && body.accuracy !== '' && isFinite(Number(body.accuracy));
+  const accVal = hasAcc ? Math.round(Number(body.accuracy) * 10) / 10 : '';
+  const widthVal = isFinite(Number(body.width)) && Number(body.width) > 0 ? Math.round(Number(body.width)) : '';
+  const heightVal = isFinite(Number(body.height)) && Number(body.height) > 0 ? Math.round(Number(body.height)) : '';
+
+  const serverNow = new Date();
+  const serverIso = psFormatIso_(serverNow);
+  const sha256Hex = psSha256Hex_(bytes);
+  const timeGapMin = psTimeGapMin_(deviceTimeAtSend, serverNow);
+  const timeGapLimit = Number(settings['TIME_GAP_MINUTES']) || PS_TIME_GAP_DEFAULT;
+
+  const flags = [];
+  if (timeGapMin !== '' && timeGapMin > timeGapLimit) flags.push('TIME_GAP');
+  if (!hasLat || !hasLng) flags.push('NO_GPS');
+  if (hasAcc && accVal > 100) flags.push('LOW_GPS_ACCURACY');
+  if (source === 'gallery' && !exifFound) flags.push('NO_EXIF_TIME');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const logSheet = psEnsureLogSheet_();
+
+    // Idempotency: หาก (submission_id, photo_index) เคยอัปโหลดแล้ว ให้คืนลิงก์เดิมไม่สร้างไฟล์ซ้ำ
+    const existing = psFindExistingPhoto_(logSheet, submissionId, photoIndex);
+    if (existing) {
+      return {
+        ok: true,
+        submissionId: submissionId,
+        photoIndex: photoIndex,
+        fileUrl: existing.fileUrl,
+        mainTaskId: existing.mainTaskId,
+        serverTime: existing.serverTime || serverIso,
+        flags: flags,
+        duplicate: true
+      };
+    }
+
+    // หาโฟลเดอร์ปลายทางใน Google Drive ของระบบ SBAC เดิมโดยตรง!
+    let targetFolder = null;
+    if (mode === 'ATTENDANCE') {
+      targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
+    } else if (mode === 'FINANCE' && !taskId) {
+      targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+    } else if (mode === 'NEW_JOB') {
+      if (!mainTaskId && newMainTaskTitle) {
+        // สร้างงานหลักใหม่ครั้งเดียวต่อ submissionId
+        const cache = CacheService.getScriptCache();
+        const mtCacheKey = 'PS_NEWMT_' + submissionId;
+        const cachedMtId = cache.get(mtCacheKey);
+        if (cachedMtId) {
+          mainTaskId = cachedMtId;
+        } else {
+          const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
+          const maxSeq = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0);
+          const seqNo = maxSeq + 1;
+          mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
+          const createdFolder = createDriveFolderForMainTask_(seqNo, newMainTaskTitle);
+          SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.MAIN_TASKS).appendRow([
+            mainTaskId, seqNo, newMainTaskTitle, 'งานอาคารสถานที่',
+            createdFolder.id, createdFolder.url, true, formatDateTime_(serverNow)
+          ]);
+          cache.put(mtCacheKey, mainTaskId, 1800);
+        }
+      }
+      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกงานหลักหรือพิมพ์ชื่องานหลักใหม่');
+      targetFolder = ensureMainTaskFolder_(mainTaskId);
+    } else {
+      // PROGRESS หรือ FINANCE ที่ผูกกับงานย่อย
+      if (!mainTaskId && taskId) {
+        const tObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === taskId);
+        if (tObj) mainTaskId = tObj.main_task_id;
+      }
+      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลักของรายการงานนี้');
+      targetFolder = ensureMainTaskFolder_(mainTaskId);
+    }
+
+    const tsFile = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd-HHmmss');
+    const safeCode = psSanitizeFile_(photoCode, 32);
+    const safeStaff = psSanitizeFile_(actor.staffName, 32);
+    const fileName = tsFile + '_' + safeCode + '_' + safeStaff + '.jpg';
+
+    const folder = DriveApp.getFolderById(targetFolder.id);
+    const file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', fileName));
+    // เปิดสิทธิ์ VIEW แบบ Anyone-with-link เพื่อให้รูปแสดงผลใน Web App & รายงาน PDF ได้ทันที
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+
+    const fileId = file.getId();
+    const fileUrl = file.getUrl();
+
+    logSheet.appendRow([
+      psSafeCell_(submissionId),
+      psSafeCell_(verificationCode),
+      photoIndex,
+      psSafeCell_(photoCode),
+      mode,
+      psSafeCell_(statusTag),
+      psSafeCell_(taskId),
+      psSafeCell_(mainTaskId),
+      fileId,
+      fileUrl,
+      psSafeCell_(fileName),
+      sha256Hex,
+      source,
+      psSafeCell_(captureTimeClient),
+      exifFound ? 'true' : 'false',
+      psSafeCell_(deviceTimeAtSend),
+      psSafeCell_(serverIso),
+      timeGapMin,
+      latVal,
+      lngVal,
+      accVal,
+      psSafeCell_(address),
+      widthVal,
+      heightVal,
+      bytes.length,
+      psSafeCell_(flags.join(', ')),
+      psSafeCell_(actor.staffName),
+      psSafeCell_(actor.lineUserId),
+      psSafeCell_(deviceInfo)
+    ]);
+
+    return {
+      ok: true,
+      submissionId: submissionId,
+      photoIndex: photoIndex,
+      fileId: fileId,
+      fileUrl: fileUrl,
+      mainTaskId: mainTaskId,
+      serverTime: serverIso,
+      flags: flags
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 5. COMPLETE SUBMISSION — บันทึกตรงเข้า SubTasks / TaskLogs / Attendance + ส่ง LINE Flex!
+// ============================================================================
+function psHandleComplete_(body, settings, actor) {
+  const submissionId = psLimit_(body.submissionId, 64);
+  const photoTotal = parseInt(body.photoTotal, 10) || 0;
+  const mode = String(body.mode || 'PROGRESS').trim().toUpperCase();
+  const statusTag = psLimit_(body.statusTag, 80);
+  const note = psLimit_(body.note, 500);
+  if (!submissionId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัส submissionId');
+
+  const isSup = (actor.role === 'ADMIN' || actor.role === 'SUPERVISOR');
+  const supOnly = ['ปิดงาน', 'ยกเลิกงาน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินเรียบร้อย'];
+  if (supOnly.indexOf(statusTag) > -1 && !isSup) {
+    throw psApiErr_('NOT_ALLOWED', 'ปุ่ม "' + statusTag + '" สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin เท่านั้น');
+  }
+
+  const cache = CacheService.getScriptCache();
+  const doneKey = 'PS_DONE_' + submissionId;
+  const alreadyDone = cache.get(doneKey);
+  if (alreadyDone) {
+    try { return JSON.parse(alreadyDone); } catch (e) {}
+  }
+
+  const serverNow = new Date();
+  const serverIso = psFormatIso_(serverNow);
+  const nowStr = formatDateTime_(serverNow);
+  const tsCode = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd_HHmmss');
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+
+  let resultObj = null;
+  let notifyJob = null;
+  let partsApprovalJob = null;
+  let attPushText = '';
+
+  try {
+    const logSheet = psEnsureLogSheet_();
+    const matched = psReadPhotosForSubmission_(logSheet, submissionId);
+    const received = matched.length;
+    const verificationCode = matched.length ? matched[0].verificationCode : psLimit_(body.verificationCode, 24);
+    const fileIds = matched.map(m => m.fileId).filter(Boolean);
+    const fileUrls = matched.map(m => m.fileUrl).filter(Boolean);
+
+    const flagSet = {};
+    let liveCount = 0, galleryCount = 0;
+    matched.forEach(m => {
+      if (m.source === 'live') liveCount++;
+      else if (m.source === 'gallery') galleryCount++;
+      if (m.flags) {
+        m.flags.split(',').map(s => s.trim()).filter(Boolean).forEach(f => { flagSet[f] = true; });
+      }
+    });
+    if (photoTotal > 0 && received < photoTotal) flagSet['INCOMPLETE'] = true;
+    const flags = Object.keys(flagSet);
+    const stampMetaNote = '[PhotoStamp ' + verificationCode + (flags.length ? ' | ⚠️ ' + flags.join(',') : '') + ']';
+    const finalNote = [note, stampMetaNote].filter(Boolean).join(' ');
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const taskLogSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+
+    // ------------------------------------------------------------------------
+    // MODE A: NEW_JOB — สร้างงานย่อยใหม่ + แนบทุกภาพลง TaskLogs + แจ้งทีมช่าง!
+    // ------------------------------------------------------------------------
+    if (mode === 'NEW_JOB') {
+      ensureSubTasksExtraColumns_();
+      let mainTaskId = (matched[0] && matched[0].mainTaskId) || psLimit_(body.mainTaskId, 64);
+      const newMainTitle = psLimit_(body.newMainTaskTitle, 140);
+      if (!mainTaskId && newMainTitle) {
+        const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
+        const seqNo = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0) + 1;
+        mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
+        const cf = createDriveFolderForMainTask_(seqNo, newMainTitle);
+        ss.getSheetByName(SHEETS.MAIN_TASKS).appendRow([
+          mainTaskId, seqNo, newMainTitle, 'งานอาคารสถานที่', cf.id, cf.url, true, nowStr
+        ]);
+      }
+      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลัก');
+
+      const desc = psLimit_(body.description, 300);
+      if (!desc) throw psApiErr_('BAD_REQUEST', 'กรุณากรอกรายละเอียดงานย่อย');
+
+      const folderInfo = ensureMainTaskFolder_(mainTaskId);
+      const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === mainTaskId);
+      const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
+      const taskId = 'T-' + mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+      const jobCode = normalizeJobCode_(body.jobCode) || generateNextJobCode_();
+      const assignees = parseAssignees_(body.assignees || []);
+      const assigneeStr = formatAssignees_(assignees);
+      const location = psLimit_(body.location, 120);
+      const dueDate = normalizeDateInput_(body.dueDate || '');
+
+      subSheet.appendRow([
+        taskId, mainTaskId, subNo, desc, assigneeStr,
+        psLimit_(body.priority, 20) || 'ปกติ', 'รอดำเนินการ', 0, dueDate,
+        finalNote, nowStr, nowStr, '', 'NONE', false, false, false, 0,
+        fileUrls[0] || '', location, false, jobCode, '', ''
+      ]);
+      invalidateStaffWorkloadCache_();
+
+      taskLogSheet.appendRow([
+        'LOG-PS-' + tsCode, taskId, mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
+        'เปิดงานใหม่พร้อมภาพประทับตรา (' + received + ' รูป) ' + finalNote,
+        actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
+      ]);
+
+      notifyJob = {
+        event: '🆕 เปิดงานใหม่ (Photo Stamp ' + received + ' รูป)',
+        mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+        taskDesc: desc,
+        jobCode: jobCode,
+        location: location,
+        dueDate: dueDate,
+        assignee: assigneeStr || 'ยังไม่ระบุ',
+        status: 'รอเริ่มงาน',
+        note: finalNote,
+        photoCount: received,
+        updatedBy: actor.staffName,
+        folderUrl: folderInfo.url,
+        photoFileId: fileIds[0] || '',
+        notifyAssigneeDirect: true
+      };
+
+      resultObj = {
+        ok: true,
+        submissionId: submissionId,
+        verificationCode: verificationCode,
+        received: received,
+        photoTotal: photoTotal || received,
+        serverTime: serverIso,
+        flags: flags,
+        taskId: taskId,
+        jobCode: jobCode,
+        folderUrl: folderInfo.url,
+        summaryText: 'เปิดงานใหม่ [' + jobCode + '] "' + desc + '" และเก็บภาพ ' + received + ' รูปเข้าโฟลเดอร์งานหลักแล้ว'
+      };
+    }
+
+    // ------------------------------------------------------------------------
+    // MODE B: ATTENDANCE — บันทึกลงชีต Attendance (โผล่ในรายงานแท็บ 5 ทันที!)
+    // ------------------------------------------------------------------------
+    else if (mode === 'ATTENDANCE') {
+      const actionType = statusTag || 'มา';
+      const attSheet = ss.getSheetByName(SHEETS.ATTENDANCE);
+      const attNote = [note, (received > 1 ? '(' + received + ' รูป) ' : '') + stampMetaNote].filter(Boolean).join(' ');
+      attSheet.appendRow([
+        'ATT-PS-' + tsCode, actor.staffName, actor.lineUserId, actionType,
+        fileIds[0] || '', fileUrls[0] || '', attNote, nowStr
+      ]);
+
+      const iconMap = { 'มา': '🟢', 'กลับ': '🔴', 'ลาป่วย': '🤒', 'ลากิจ': '📝', 'อื่นๆ': '📌' };
+      const icon = iconMap[actionType] || '🕒';
+      attPushText =
+        icon + ' บันทึก "' + actionType + '" (Photo Stamp ' + received + ' รูป)\n' +
+        '👷 ชื่อ: ' + actor.staffName + '\n' +
+        '🔖 รหัส: ' + verificationCode + '\n' +
+        '🕒 เวลา: ' + nowStr +
+        (note ? '\n💬 รายละเอียด: ' + note : '') +
+        (flags.length ? '\n⚠️ ' + flags.join(', ') : '') +
+        (fileUrls[0] ? '\n📷 ภาพ: ' + fileUrls[0] : '');
+
+      resultObj = {
+        ok: true,
+        submissionId: submissionId,
+        verificationCode: verificationCode,
+        received: received,
+        photoTotal: photoTotal || received,
+        serverTime: serverIso,
+        flags: flags,
+        summaryText: 'บันทึก "' + actionType + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว'
+      };
+    }
+
+    // ------------------------------------------------------------------------
+    // MODE C: FINANCE (ทั่วไป/เติมน้ำมัน ไม่ผูกงาน)
+    // ------------------------------------------------------------------------
+    else if (mode === 'FINANCE' && !psLimit_(body.taskId, 64)) {
+      const folderInfo = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+      taskLogSheet.appendRow([
+        'LOG-PSF-' + tsCode, 'FINANCE', 'FINANCE', statusTag || 'การเบิกเงิน', statusTag || 'การเบิกเงิน',
+        finalNote, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
+      ]);
+
+      notifyJob = {
+        event: '💰 ' + (statusTag || 'การเบิกเงิน') + ' (ทั่วไป/เติมน้ำมัน • ' + received + ' รูป)',
+        mainTaskTitle: 'การเบิกเงินและจัดซื้อทั่วไป',
+        taskDesc: note || statusTag || 'รายการเบิกเงิน / เติมน้ำมัน',
+        assignee: actor.staffName,
+        status: statusTag || 'การเบิกเงิน',
+        note: finalNote,
+        photoCount: received,
+        updatedBy: actor.staffName,
+        folderUrl: folderInfo.url,
+        photoFileId: fileIds[0] || '',
+        notifyAssigneeDirect: false
+      };
+
+      resultObj = {
+        ok: true,
+        submissionId: submissionId,
+        verificationCode: verificationCode,
+        received: received,
+        photoTotal: photoTotal || received,
+        serverTime: serverIso,
+        flags: flags,
+        folderUrl: folderInfo.url,
+        summaryText: 'บันทึก "' + (statusTag || 'การเบิกเงิน') + '" พร้อมหลักฐาน ' + received + ' รูปเรียบร้อยแล้ว'
+      };
+    }
+
+    // ------------------------------------------------------------------------
+    // MODE D: PROGRESS หรือ FINANCE (ผูกกับงานย่อย SubTasks)
+    // ------------------------------------------------------------------------
+    else {
+      const taskId = psLimit_(body.taskId, 64);
+      if (!taskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกรายการงานย่อย');
+
+      const data = subSheet.getDataRange().getValues();
+      let rowIdx = -1, taskRow = null;
+      for (let i = 1; i < data.length; i++) {
+        if (String(data[i][0]) === taskId) { rowIdx = i + 1; taskRow = data[i]; break; }
+      }
+      if (rowIdx === -1) throw psApiErr_('BAD_REQUEST', 'ไม่พบรายการงานที่เลือกในระบบ');
+
+      const mainTaskId = taskRow[1];
+      const folderInfo = ensureMainTaskFolder_(mainTaskId);
+      const curStatus = String(taskRow[6] || 'รอดำเนินการ');
+      let newStatus = curStatus;
+      let newProgress = Number(taskRow[7]) || 0;
+      let stepType = statusTag || 'ระหว่างดำเนินการ';
+      let notifyAssigneeDirect = false;
+      let triggerPartsApproval = false;
+
+      if (statusTag === 'กำลังทำงาน') {
+        stepType = 'ระหว่างดำเนินการ'; newStatus = 'กำลังดำเนินการ'; newProgress = Math.max(newProgress, 50);
+      } else if (statusTag === 'เสร็จแล้วคับ') {
+        stepType = 'หลังดำเนินการ'; newStatus = 'รอตรวจรับ'; newProgress = 95;
+      } else if (statusTag === 'รออะไหล่') {
+        stepType = 'รออะไหล่'; newStatus = 'รออะไหล่';
+      } else if (statusTag === 'ติดปัญหา') {
+        stepType = 'ติดปัญหา (รอตัดสินใจ)'; newStatus = 'รอตัดสินใจ';
+      } else if (statusTag === 'ปิดงาน') {
+        stepType = 'ตรวจรับงาน'; newStatus = 'เสร็จสิ้น'; newProgress = 100; notifyAssigneeDirect = true;
+      } else if (statusTag === 'ยกเลิกงาน') {
+        stepType = 'ยกเลิกงาน'; newStatus = 'ยกเลิก'; notifyAssigneeDirect = true;
+      } else if (statusTag === 'ขอซื้ออะไหล่') {
+        stepType = 'ขอซื้ออะไหล่'; newStatus = 'รออะไหล่'; triggerPartsApproval = true;
+      } else if (statusTag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+        stepType = 'อนุมัติให้ซื้อของ/เติมน้ำมัน';
+        if (curStatus === 'รออะไหล่' || curStatus === 'รอตัดสินใจ') newStatus = 'กำลังดำเนินการ';
+        notifyAssigneeDirect = true;
+      } else if (statusTag === 'โอนเงินเรียบร้อย') {
+        stepType = 'โอนเงินเรียบร้อย'; notifyAssigneeDirect = true;
+      } else if (statusTag === 'รับของเรียบร้อย') {
+        stepType = 'รับของเรียบร้อย';
+        if (curStatus === 'รออะไหล่') newStatus = 'กำลังดำเนินการ';
+      }
+
+      taskLogSheet.appendRow([
+        'LOG-PS-' + tsCode, taskId, mainTaskId, stepType, newStatus,
+        finalNote, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
+      ]);
+
+      subSheet.getRange(rowIdx, 7).setValue(newStatus);
+      subSheet.getRange(rowIdx, 8).setValue(newProgress);
+      subSheet.getRange(rowIdx, 12).setValue(nowStr);
+      invalidateStaffWorkloadCache_();
+
+      const jobCode = String(taskRow[21] || '').trim();
+      if (triggerPartsApproval) {
+        partsApprovalJob = {
+          taskId: taskId,
+          requesterLineId: actor.lineUserId,
+          folderInfo: folderInfo,
+          taskDesc: taskRow[3],
+          senderName: actor.staffName,
+          note: finalNote,
+          driveFileId: fileIds[0] || ''
+        };
+      } else {
+        notifyJob = {
+          event: '📷 ' + (statusTag || 'อัปเดตงาน') + ' (Photo Stamp ' + received + ' รูป)',
+          mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+          taskDesc: taskRow[3],
+          jobCode: jobCode,
+          location: taskRow[19] || '',
+          dueDate: taskRow[8] ? String(taskRow[8]).slice(0, 10) : '',
+          assignee: taskRow[4] || actor.staffName,
+          status: newStatus + ' (' + newProgress + '%)',
+          note: finalNote,
+          photoCount: received,
+          updatedBy: actor.staffName,
+          folderUrl: folderInfo.url,
+          photoFileId: fileIds[0] || '',
+          notifyAssigneeDirect: notifyAssigneeDirect
+        };
+      }
+
+      resultObj = {
+        ok: true,
+        submissionId: submissionId,
+        verificationCode: verificationCode,
+        received: received,
+        photoTotal: photoTotal || received,
+        serverTime: serverIso,
+        flags: flags,
+        jobCode: jobCode,
+        folderUrl: folderInfo.url,
+        summaryText: 'อัปเดต "' + (statusTag || newStatus) + '" และแนบภาพ ' + received + ' รูปเข้างานเรียบร้อยแล้ว'
+      };
+    }
+
+    try { cache.put(doneKey, JSON.stringify(resultObj), 1800); } catch (e) {}
+  } finally {
+    lock.releaseLock();
+  }
+
+  // ส่งแจ้งเตือน LINE นอก Lock (หากแจ้งเตือนพลาด ต้องไม่ทำให้การส่งภาพล้มเหลว)
+  try {
+    if (partsApprovalJob && channelToken && settings['LINE_GROUP_ID']) {
+      const card = buildPartsApprovalFlex_(
+        partsApprovalJob.taskId, partsApprovalJob.requesterLineId,
+        partsApprovalJob.folderInfo, partsApprovalJob.taskDesc,
+        partsApprovalJob.senderName, partsApprovalJob.note, partsApprovalJob.driveFileId
+      );
+      sendLinePush_(channelToken, String(settings['LINE_GROUP_ID']).trim(), [card]);
+    } else if (notifyJob) {
+      sendNotification_(notifyJob);
+    } else if (attPushText && channelToken && settings['LINE_GROUP_ID']) {
+      sendLinePush_(channelToken, String(settings['LINE_GROUP_ID']).trim(), [{ type: 'text', text: attPushText }]);
+    }
+  } catch (notifyErr) {
+    console.error('PhotoStamp LINE notify non-blocking error: ' + notifyErr.message);
+  }
+
+  return resultObj;
+}
+
+// ============================================================================
+// 6. SECURITY & UTILITY HELPERS
+// ============================================================================
+function psVerifyLineIdToken_(idToken, loginChannelId) {
+  if (!idToken || idToken.length < 20) return { ok: false };
+  const cache = CacheService.getScriptCache();
+  const hash = psSha256Hex_(Utilities.newBlob(idToken).getBytes()).slice(0, 40);
+  const cacheKey = 'PS_IDTOK_' + hash;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  try {
+    const cachedRaw = cache.get(cacheKey);
+    if (cachedRaw) {
+      const c = JSON.parse(cachedRaw);
+      if (c && Number(c.exp) > nowSec && c.lineUserId) {
+        return { ok: true, lineUserId: c.lineUserId, displayName: c.displayName || '' };
+      }
+    }
+  } catch (e) {}
+
+  try {
+    const res = UrlFetchApp.fetch('https://api.line.me/oauth2/v2.1/verify', {
+      method: 'post',
+      payload: { id_token: idToken, client_id: loginChannelId },
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) {
+      console.error('psVerifyLineIdToken_ HTTP ' + res.getResponseCode());
+      return { ok: false };
+    }
+    const data = JSON.parse(res.getContentText());
+    const audOk = String(data.aud || '') === String(loginChannelId);
+    const issOk = String(data.iss || '') === 'https://access.line.me';
+    const expSec = Number(data.exp) || 0;
+    const sub = String(data.sub || '').trim();
+    if (!audOk || !issOk || expSec <= nowSec || !sub) return { ok: false };
+
+    const displayName = String(data.name || '').trim();
+    const ttl = Math.min(300, Math.max(1, expSec - nowSec - 5));
+    try { cache.put(cacheKey, JSON.stringify({ lineUserId: sub, displayName: displayName, exp: expSec }), ttl); } catch (e) {}
+    return { ok: true, lineUserId: sub, displayName: displayName };
+  } catch (err) {
+    console.error('psVerifyLineIdToken_ err: ' + err.message);
+    return { ok: false };
+  }
+}
+
+function psEnsureLogSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ensureSheet_(ss, PS_SHEET_LOG, PS_LOG_HEADERS, '#1e293b');
+}
+
+function psFindExistingPhoto_(logSheet, submissionId, photoIndex) {
+  if (logSheet.getLastRow() <= 1) return null;
+  const vals = logSheet.getDataRange().getValues();
+  for (let i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || '') === submissionId && Number(vals[i][2]) === photoIndex) {
+      return {
+        fileUrl: String(vals[i][9] || ''),
+        mainTaskId: String(vals[i][7] || ''),
+        serverTime: String(vals[i][16] || '')
+      };
+    }
+  }
+  return null;
+}
+
+function psReadPhotosForSubmission_(logSheet, submissionId) {
+  if (logSheet.getLastRow() <= 1) return [];
+  const vals = logSheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    if (String(vals[i][0] || '') === submissionId) {
+      out.push({
+        verificationCode: String(vals[i][1] || ''),
+        photoIndex: Number(vals[i][2]) || 0,
+        mainTaskId: String(vals[i][7] || ''),
+        fileId: String(vals[i][8] || ''),
+        fileUrl: String(vals[i][9] || ''),
+        source: String(vals[i][12] || ''),
+        flags: String(vals[i][25] || '')
+      });
+    }
+  }
+  return out.sort((a, b) => a.photoIndex - b.photoIndex);
+}
+
+function psFormatIso_(d) {
+  return Utilities.formatDate(d, PS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+}
+
+function psTimeGapMin_(deviceIsoStr, serverDate) {
+  if (!deviceIsoStr) return '';
+  const d = new Date(deviceIsoStr);
+  if (isNaN(d.getTime())) return '';
+  return Math.round((Math.abs(serverDate.getTime() - d.getTime()) / 60000) * 10) / 10;
+}
+
+function psSha256Hex_(bytes) {
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
+  return digest.map(b => ('0' + ((b < 0 ? b + 256 : b)).toString(16)).slice(-2)).join('');
+}
+
+function psIsValidJpeg_(bytes) {
+  if (!bytes || bytes.length < 4) return false;
+  const b0 = bytes[0] < 0 ? bytes[0] + 256 : bytes[0];
+  const b1 = bytes[1] < 0 ? bytes[1] + 256 : bytes[1];
+  const b2 = bytes[2] < 0 ? bytes[2] + 256 : bytes[2];
+  return b0 === 0xFF && b1 === 0xD8 && b2 === 0xFF;
+}
+
+function psSafeCell_(val) {
+  if (val === null || val === undefined) return '';
+  const s = String(val);
+  return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+}
+
+function psSanitizeFile_(str, maxLen) {
+  const clean = String(str || '').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  return (clean || 'photo').slice(0, maxLen || 32);
+}
+
+function psLimit_(val, maxLen) {
+  if (val === null || val === undefined) return '';
+  return String(val).trim().slice(0, maxLen);
+}
+
+function psApiErr_(code, userMessage) {
+  const e = new Error(userMessage);
+  e.code = code;
+  e.userMessage = userMessage;
+  return e;
+}
+
+function psJson_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function psErr_(code, message) {
+  return psJson_({ ok: false, error: code, message: message });
+}

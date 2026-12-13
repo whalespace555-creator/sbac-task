@@ -35,6 +35,13 @@ const PRESET_LOCATIONS = [
 // ============================================================================
 function doGet(e) {
   const params = (e && e.parameter) ? e.parameter : {};
+  if (String(params.health || '') === '1') {
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      service: 'sbac-photo-stamp',
+      serverTime: psFormatIso_(new Date())
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
   let draftId = String(params.draftId || '').trim();
   let swapToken = String(params.swapToken || '').trim();
   let planToken = String(params.planToken || '').trim();
@@ -157,6 +164,8 @@ function setupDatabase() {
     ['LINE_GROUP_ID', '', 'LINE Group ID กลุ่มหัวหน้างาน/ทีมช่าง (พิมพ์ /myid ในกลุ่ม)'],
     ['WEB_APP_URL', '', 'URL ของ Web App หลัง Deploy (ใช้ตั้งค่า LINE Webhook)'],
     ['LINE_LIFF_ID', '', 'LINE LIFF ID สำหรับเปิดหน้าต่างเลือกทีมช่างหลายคนบน LINE (เช่น 200xxxxxxx-xxxxxxxx)'],
+    ['LINE_LOGIN_CHANNEL_ID', '', 'LINE Login Channel ID สำหรับตรวจยืนยันตัวตน LIFF Photo Stamp'],
+    ['PHOTO_STAMP_LIFF_ID', '', 'LINE LIFF ID ของหน้าถ่ายภาพประทับตรา (โฮสต์บน GitHub Pages)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
@@ -1445,6 +1454,7 @@ function saveSystemSettings(token, payload) {
   const allowedKeys = [
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
+    'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
     'PLAN_AUTO_APPROVE_TIME',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
