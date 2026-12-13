@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="th">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -18,7 +19,12 @@
       --text: #0f172a;
       --muted: #475569;
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     body {
       margin: 0;
       font-family: "Sarabun", "Noto Sans Thai", "Thonburi", "Tahoma", sans-serif;
@@ -28,6 +34,7 @@
       line-height: 1.45;
       padding-bottom: 100px;
     }
+
     .topbar {
       position: sticky;
       top: 0;
@@ -37,8 +44,27 @@
       padding: 13px 16px 12px;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.2);
     }
-    .topbar-title { font-size: 18px; font-weight: 800; margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .topbar-meta { margin-top: 4px; font-size: 13px; color: #dbeafe; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    .topbar-title {
+      font-size: 18px;
+      font-weight: 800;
+      margin: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .topbar-meta {
+      margin-top: 4px;
+      font-size: 13px;
+      color: #dbeafe;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
     .gps-pill {
       display: inline-flex;
       align-items: center;
@@ -50,11 +76,24 @@
       background: rgba(255, 255, 255, 0.18);
       color: #fff;
     }
-    .gps-pill.ok { background: rgba(22, 163, 74, 0.88); }
-    .gps-pill.warn { background: rgba(217, 119, 6, 0.92); }
-    .gps-pill.err { background: rgba(220, 38, 38, 0.9); }
 
-    .container { max-width: 580px; margin: 0 auto; padding: 12px 14px; }
+    .gps-pill.ok {
+      background: rgba(22, 163, 74, 0.88);
+    }
+
+    .gps-pill.warn {
+      background: rgba(217, 119, 6, 0.92);
+    }
+
+    .gps-pill.err {
+      background: rgba(220, 38, 38, 0.9);
+    }
+
+    .container {
+      max-width: 580px;
+      margin: 0 auto;
+      padding: 12px 14px;
+    }
 
     /* Mode Tabs */
     .mode-tabs {
@@ -63,6 +102,7 @@
       gap: 6px;
       margin-bottom: 12px;
     }
+
     .mode-tab {
       min-height: 48px;
       padding: 6px 4px;
@@ -80,6 +120,7 @@
       justify-content: center;
       line-height: 1.2;
     }
+
     .mode-tab.active {
       background: var(--primary);
       border-color: var(--primary);
@@ -95,6 +136,7 @@
       margin-bottom: 12px;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
     }
+
     .card-title {
       font-size: 15px;
       font-weight: 800;
@@ -105,6 +147,7 @@
       align-items: center;
       gap: 8px;
     }
+
     .badge-count {
       font-size: 12px;
       font-weight: 800;
@@ -121,9 +164,49 @@
       margin-bottom: 12px;
       line-height: 1.45;
     }
-    .banner.warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; }
-    .banner.err { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
-    .banner.demo { background: #ede9fe; border: 1.5px solid #8b5cf6; color: #4c1d95; }
+
+    .banner.warn {
+      background: #fffbeb;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+    }
+
+    .banner.err {
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+    }
+
+    .banner.demo {
+      background: #ede9fe;
+      border: 1.5px solid #8b5cf6;
+      color: #4c1d95;
+    }
+
+    .scope-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .scope-btn {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .scope-btn.active {
+      background: #dbeafe;
+      border-color: #2563eb;
+      color: #1d4ed8;
+    }
 
     /* Big Dark Color-Coded Status Buttons (>= 50px) */
     .color-btn-grid {
@@ -131,6 +214,7 @@
       grid-template-columns: repeat(2, 1fr);
       gap: 8px;
     }
+
     .color-btn {
       min-height: 52px;
       padding: 10px 8px;
@@ -145,6 +229,7 @@
       opacity: 0.78;
       transition: all 0.14s ease;
     }
+
     .color-btn.active {
       opacity: 1;
       border-color: #0f172a;
@@ -152,9 +237,21 @@
       box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
     }
 
-    .field-label { display: block; font-size: 13px; font-weight: 800; color: #334155; margin: 10px 0 4px; }
-    .field-label:first-child { margin-top: 0; }
-    .input, .select, .textarea {
+    .field-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 800;
+      color: #334155;
+      margin: 10px 0 4px;
+    }
+
+    .field-label:first-child {
+      margin-top: 0;
+    }
+
+    .input,
+    .select,
+    .textarea {
       width: 100%;
       min-height: 46px;
       padding: 9px 12px;
@@ -166,11 +263,32 @@
       background: #fff;
       outline: none;
     }
-    .textarea { min-height: 70px; resize: vertical; }
-    .input:focus, .select:focus, .textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-    .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .textarea {
+      min-height: 70px;
+      resize: vertical;
+    }
+
+    .input:focus,
+    .select:focus,
+    .textarea:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .chips-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
     .chip-btn {
       min-height: 36px;
       padding: 5px 11px;
@@ -183,11 +301,35 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .chip-btn.active { background: #0369a1; border-color: #0369a1; color: #fff; }
-    .chip-btn.team { border-color: #0f766e; color: #0f766e; background: #f0fdfa; }
-    .chip-btn.team:active { background: #0f766e; color: #fff; }
-    .chip-btn.staff-on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
-    .chip-btn.lead-on { background: #0f766e; border-color: #0f766e; color: #fff; }
+
+    .chip-btn.active {
+      background: #0369a1;
+      border-color: #0369a1;
+      color: #fff;
+    }
+
+    .chip-btn.team {
+      border-color: #0f766e;
+      color: #0f766e;
+      background: #f0fdfa;
+    }
+
+    .chip-btn.team:active {
+      background: #0f766e;
+      color: #fff;
+    }
+
+    .chip-btn.staff-on {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+      color: #fff;
+    }
+
+    .chip-btn.lead-on {
+      background: #0f766e;
+      border-color: #0f766e;
+      color: #fff;
+    }
 
     /* Searchable Task Picker */
     .job-list {
@@ -198,6 +340,7 @@
       border-radius: 12px;
       background: #f8fafc;
     }
+
     .job-item {
       min-height: 52px;
       padding: 10px 12px;
@@ -208,12 +351,45 @@
       gap: 2px;
       background: #fff;
     }
-    .job-item:last-child { border-bottom: none; }
-    .job-item.active { background: #dbeafe; }
-    .job-item-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: #1e3a8a; }
-    .job-item-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
-    .job-item-sub { font-size: 12px; color: #475569; }
-    .job-mine-badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #dcfce7; color: #166534; font-weight: 800; }
+
+    .job-item:last-child {
+      border-bottom: none;
+    }
+
+    .job-item.active {
+      background: #dbeafe;
+    }
+
+    .job-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #1e3a8a;
+    }
+
+    .job-item-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .job-item-sub {
+      font-size: 12px;
+      color: #475569;
+    }
+
+    .job-mine-badge {
+      font-size: 11px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 800;
+    }
+
     .job-selected-bar {
       display: flex;
       justify-content: space-between;
@@ -225,6 +401,7 @@
       padding: 10px 12px;
       margin-top: 8px;
     }
+
     .btn-clear-job {
       min-width: 48px;
       min-height: 38px;
@@ -240,7 +417,12 @@
     }
 
     /* Camera / Gallery & Live Stamped Thumbnails */
-    .photo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .photo-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
     .btn-photo {
       min-height: 54px;
       padding: 12px 10px;
@@ -256,9 +438,19 @@
       gap: 6px;
       color: #fff;
     }
-    .btn-camera { background: linear-gradient(135deg, #0284c7, #1d4ed8); }
-    .btn-gallery { background: linear-gradient(135deg, #0f766e, #059669); }
-    .btn-photo:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-camera {
+      background: linear-gradient(135deg, #0284c7, #1d4ed8);
+    }
+
+    .btn-gallery {
+      background: linear-gradient(135deg, #0f766e, #059669);
+    }
+
+    .btn-photo:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
 
     .thumb-grid {
       display: grid;
@@ -266,6 +458,7 @@
       gap: 10px;
       margin-top: 12px;
     }
+
     .thumb-card {
       position: relative;
       border-radius: 12px;
@@ -275,7 +468,14 @@
       aspect-ratio: 4 / 3;
       cursor: pointer;
     }
-    .thumb-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .thumb-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
     .thumb-del {
       position: absolute;
       top: 6px;
@@ -294,6 +494,7 @@
       justify-content: center;
       z-index: 2;
     }
+
     .thumb-zoom-hint {
       position: absolute;
       top: 6px;
@@ -305,6 +506,7 @@
       font-size: 11px;
       font-weight: 700;
     }
+
     .thumb-rendering {
       position: absolute;
       inset: 0;
@@ -329,6 +531,7 @@
       justify-content: center;
       padding: 16px;
     }
+
     .lightbox img {
       max-width: 100%;
       max-height: 76vh;
@@ -336,7 +539,14 @@
       object-fit: contain;
       box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
     }
-    .lightbox-meta { color: #e2e8f0; font-size: 13px; margin-top: 10px; text-align: center; }
+
+    .lightbox-meta {
+      color: #e2e8f0;
+      font-size: 13px;
+      margin-top: 10px;
+      text-align: center;
+    }
+
     .lightbox-close {
       margin-top: 14px;
       min-height: 46px;
@@ -352,17 +562,82 @@
     }
 
     /* Upload Progress */
-    .progress-bar-wrap { width: 100%; height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 10px 0 12px; }
-    .progress-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #16a34a); transition: width 0.25s ease; }
-    .upload-list { display: flex; flex-direction: column; gap: 8px; }
-    .upload-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; }
-    .upload-row-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .upload-mini { width: 48px; height: 38px; border-radius: 8px; object-fit: cover; background: #cbd5e1; flex-shrink: 0; }
-    .st-pill { flex-shrink: 0; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
-    .st-wait { background: #e2e8f0; color: #475569; }
-    .st-send { background: #dbeafe; color: #1d4ed8; }
-    .st-ok { background: #dcfce7; color: #15803d; }
-    .st-err { background: #fee2e2; color: #b91c1c; }
+    .progress-bar-wrap {
+      width: 100%;
+      height: 12px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #16a34a);
+      transition: width 0.25s ease;
+    }
+
+    .upload-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .upload-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+
+    .upload-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .upload-mini {
+      width: 48px;
+      height: 38px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #cbd5e1;
+      flex-shrink: 0;
+    }
+
+    .st-pill {
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .st-wait {
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .st-send {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+
+    .st-ok {
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .st-err {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
 
     /* Footer */
     .footer-bar {
@@ -376,7 +651,12 @@
       padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
       z-index: 30;
     }
-    .footer-inner { max-width: 580px; margin: 0 auto; }
+
+    .footer-inner {
+      max-width: 580px;
+      margin: 0 auto;
+    }
+
     .btn-main {
       width: 100%;
       min-height: 52px;
@@ -390,7 +670,13 @@
       cursor: pointer;
       box-shadow: 0 4px 12px rgba(21, 128, 61, 0.28);
     }
-    .btn-main:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+
+    .btn-main:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
     .btn-secondary {
       width: 100%;
       min-height: 48px;
@@ -413,6 +699,7 @@
       margin-top: 24px;
       box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
     }
+
     .spinner {
       width: 40px;
       height: 40px;
@@ -422,7 +709,13 @@
       animation: spin 0.8s linear infinite;
       margin: 0 auto 14px;
     }
-    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
     .code-box {
       display: inline-block;
       margin: 12px 0;
@@ -435,9 +728,13 @@
       letter-spacing: 1px;
       color: #1e3a8a;
     }
-    .hidden { display: none !important; }
+
+    .hidden {
+      display: none !important;
+    }
   </style>
 </head>
+
 <body>
   <header class="topbar">
     <h1 class="topbar-title">
@@ -454,7 +751,8 @@
     <!-- 1) LOADING -->
     <section id="screenLoading" class="state-card">
       <div class="spinner"></div>
-      <div id="loadingText" style="font-size:17px;font-weight:800;">กำลังเชื่อมต่อ LINE และดึงข้อมูลงานจากฐานข้อมูล...</div>
+      <div id="loadingText" style="font-size:17px;font-weight:800;">กำลังเชื่อมต่อ LINE และดึงข้อมูลงานจากฐานข้อมูล...
+      </div>
       <div style="font-size:13px;color:#64748b;margin-top:6px;">โปรดรอสักครู่</div>
     </section>
 
@@ -464,7 +762,8 @@
       <div id="errorTitle" style="font-size:18px;font-weight:800;color:#b91c1c;">ไม่สามารถใช้งานได้</div>
       <div id="errorDesc" style="font-size:14px;color:#334155;margin-top:8px;white-space:pre-line;"></div>
       <div style="margin-top:18px;display:flex;flex-direction:column;gap:8px;">
-        <button type="button" class="btn-main" style="background:#1e3a8a;" onclick="location.reload()">🔄 โหลดหน้านี้ใหม่</button>
+        <button type="button" class="btn-main" style="background:#1e3a8a;" onclick="location.reload()">🔄
+          โหลดหน้านี้ใหม่</button>
         <button type="button" class="btn-secondary" onclick="closeLiffApp()">ปิดหน้าต่าง</button>
       </div>
     </section>
@@ -473,7 +772,8 @@
     <section id="screenForm" class="hidden">
       <div id="demoBanner" class="banner demo hidden">
         🧪 <b>โหมดทดลองหน้าจอและดูภาพตัวอย่างลายน้ำ (Preview Mode)</b><br>
-        ลองกด <b>📷 ถ่ายรูป</b> หรือ <b>🖼️ เลือกจากแกลเลอรี</b> เพื่อดูภาพตัวอย่างลายน้ำ พ.ศ. + GPS ได้ทันที! (เมื่อใส่ <code>CONFIG.LIFF_ID</code> และ <code>API_URL</code> จริงจะเชื่อมฐานข้อมูล SBAC อัตโนมัติ)
+        ลองกด <b>📷 ถ่ายรูป</b> หรือ <b>🖼️ เลือกจากแกลเลอรี</b> เพื่อดูภาพตัวอย่างลายน้ำ พ.ศ. + GPS ได้ทันที! (เมื่อใส่
+        <code>CONFIG.LIFF_ID</code> และ <code>API_URL</code> จริงจะเชื่อมฐานข้อมูล SBAC อัตโนมัติ)
       </div>
       <div id="gpsHintBanner" class="banner warn hidden">
         📍 ไม่พบตำแหน่ง GPS (จะประทับว่า <b>"ไม่พบตำแหน่ง"</b>) — กรุณาเปิดสิทธิ์ตำแหน่งสำหรับ LINE ในการตั้งค่าเครื่อง
@@ -482,10 +782,14 @@
 
       <!-- 4 Mode Tabs -->
       <div class="mode-tabs">
-        <button type="button" class="mode-tab active" data-mode="PROGRESS" onclick="switchMode('PROGRESS')">📋<br>อัปเดตงาน</button>
-        <button type="button" class="mode-tab" data-mode="NEW_JOB" onclick="switchMode('NEW_JOB')">🆕<br>เปิดงานใหม่</button>
-        <button type="button" class="mode-tab" data-mode="ATTENDANCE" onclick="switchMode('ATTENDANCE')">🕒<br>ลงเวลา</button>
-        <button type="button" class="mode-tab" data-mode="FINANCE" onclick="switchMode('FINANCE')">💰<br>เบิกเงิน</button>
+        <button type="button" class="mode-tab active" data-mode="PROGRESS"
+          onclick="switchMode('PROGRESS')">📋<br>อัปเดตงาน</button>
+        <button type="button" class="mode-tab" data-mode="NEW_JOB"
+          onclick="switchMode('NEW_JOB')">🆕<br>เปิดงานใหม่</button>
+        <button type="button" class="mode-tab" data-mode="ATTENDANCE"
+          onclick="switchMode('ATTENDANCE')">🕒<br>ลงเวลา</button>
+        <button type="button" class="mode-tab" data-mode="FINANCE"
+          onclick="switchMode('FINANCE')">💰<br>เบิกเงิน</button>
       </div>
 
       <!-- MODE: PROGRESS -->
@@ -499,10 +803,15 @@
 
         <div class="card">
           <h2 class="card-title">
-            <span>2. เลือกรายการงานย่อย (ดึงจากฐานข้อมูล) <span style="color:#dc2626;">*</span></span>
+            <span id="progressTaskCardTitle">2. เลือกรายการงานย่อยของฉัน <span style="color:#dc2626;">*</span></span>
             <span id="openTaskCountBadge" class="badge-count">0 งาน</span>
           </h2>
-          <input id="taskSearch" type="search" class="input" placeholder="🔍 ค้นหารหัสงาน (เช่น J01), ชื่องาน, สถานที่..." oninput="renderTaskList('PROGRESS')">
+          <div id="progressScopeTabs" class="scope-tabs hidden">
+            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน (<span id="scopeMineCount">0</span>)</button>
+            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span id="scopeAllCount">0</span>)</button>
+          </div>
+          <input id="taskSearch" type="search" class="input"
+            placeholder="🔍 ค้นหารหัสงาน (เช่น J01), ชื่องาน, สถานที่..." oninput="renderTaskList('PROGRESS')">
           <div id="selectedTaskBar" class="job-selected-bar hidden">
             <div style="min-width:0;">
               <div id="selTaskMeta" style="font-size:12px;font-weight:800;color:#1d4ed8;"></div>
@@ -520,15 +829,20 @@
           <h2 class="card-title"><span>🆕 รายละเอียดงานใหม่ (บันทึกเข้าฐานข้อมูลตรง)</span></h2>
           <label class="field-label">📂 งานหลัก (ดึงจากชีต MainTasks) *</label>
           <select id="njMainTask" class="select" onchange="onMainTaskChange()"></select>
-          <input id="njNewMainTitle" type="text" class="input hidden" style="margin-top:8px;" placeholder="✏️ พิมพ์ชื่องานหลักใหม่ (จะสร้างโฟลเดอร์ Drive ให้อัตโนมัติ)" oninput="schedulePreviewRefresh()">
+          <input id="njNewMainTitle" type="text" class="input hidden" style="margin-top:8px;"
+            placeholder="✏️ พิมพ์ชื่องานหลักใหม่ (จะสร้างโฟลเดอร์ Drive ให้อัตโนมัติ)"
+            oninput="schedulePreviewRefresh()">
 
           <label class="field-label">📝 รายละเอียดงานย่อย / อาการเบื้องต้น *</label>
-          <textarea id="njDescription" class="textarea" placeholder="เช่น เปลี่ยนสวิตช์ไฟห้องเรียน, ซ่อมกล้องตัวที่ 3..." oninput="updateSendButtonState(); schedulePreviewRefresh()"></textarea>
+          <textarea id="njDescription" class="textarea"
+            placeholder="เช่น เปลี่ยนสวิตช์ไฟห้องเรียน, ซ่อมกล้องตัวที่ 3..."
+            oninput="updateSendButtonState(); schedulePreviewRefresh()"></textarea>
 
           <div class="grid-2">
             <div>
               <label class="field-label">🏷️ รหัสงาน (แก้ได้)</label>
-              <input id="njJobCode" type="text" class="input" style="font-weight:800;text-transform:uppercase;" placeholder="เช่น J01" oninput="schedulePreviewRefresh()">
+              <input id="njJobCode" type="text" class="input" style="font-weight:800;text-transform:uppercase;"
+                placeholder="เช่น J01" oninput="schedulePreviewRefresh()">
             </div>
             <div>
               <label class="field-label">📅 กำหนดเสร็จ (ไม่บังคับ)</label>
@@ -538,7 +852,8 @@
 
           <label class="field-label">📍 สถานที่ (แตะเลือกหรือพิมพ์เอง)</label>
           <div id="njLocChips" class="chips-wrap"></div>
-          <input id="njLocation" type="text" class="input" style="margin-top:6px;" placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
+          <input id="njLocation" type="text" class="input" style="margin-top:6px;"
+            placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
 
           <label class="field-label">👷 มอบหมายช่าง (เลือกได้ 1 คน หรือทีมหลายคน)</label>
           <div id="njTeamPresetsWrap" class="chips-wrap hidden"></div>
@@ -557,14 +872,20 @@
       <!-- MODE: FINANCE -->
       <div id="panelFinance" class="hidden">
         <div class="card">
-          <h2 class="card-title"><span>💰 เลือกประเภทรายการเบิกเงิน / ซื้อของ <span style="color:#dc2626;">*</span></span></h2>
+          <h2 class="card-title"><span>💰 เลือกประเภทรายการเบิกเงิน / ซื้อของ <span
+                style="color:#dc2626;">*</span></span></h2>
           <div id="financeBtnGrid" class="color-btn-grid"></div>
         </div>
         <div class="card">
           <h2 class="card-title">
             <span>ผูกกับใบงาน (เว้นว่าง = เบิกทั่วไป / เติมน้ำมัน)</span>
           </h2>
-          <input id="finTaskSearch" type="search" class="input" placeholder="🔍 ค้นหางานที่จะเบิกอะไหล่ (ไม่บังคับ)..." oninput="renderTaskList('FINANCE')">
+          <div id="financeScopeTabs" class="scope-tabs hidden">
+            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน (<span id="finScopeMineCount">0</span>)</button>
+            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span id="finScopeAllCount">0</span>)</button>
+          </div>
+          <input id="finTaskSearch" type="search" class="input" placeholder="🔍 ค้นหางานที่จะเบิกอะไหล่ (ไม่บังคับ)..."
+            oninput="renderTaskList('FINANCE')">
           <div id="finSelectedTaskBar" class="job-selected-bar hidden">
             <div style="min-width:0;">
               <div id="finSelTaskMeta" style="font-size:12px;font-weight:800;color:#1d4ed8;"></div>
@@ -579,7 +900,8 @@
       <!-- Optional Note -->
       <div class="card">
         <h2 class="card-title"><span id="noteTitle">💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)</span></h2>
-        <textarea id="noteInput" class="textarea" maxlength="500" placeholder="พิมพ์รายละเอียดเพิ่มเติม (ถ้ามี)..."></textarea>
+        <textarea id="noteInput" class="textarea" maxlength="500"
+          placeholder="พิมพ์รายละเอียดเพิ่มเติม (ถ้ามี)..."></textarea>
       </div>
 
       <!-- PHOTOS + LIVE STAMPED PREVIEW -->
@@ -589,15 +911,20 @@
           <span id="photoCounter" class="badge-count">0/10</span>
         </h2>
         <div class="photo-actions">
-          <button id="btnCamera" type="button" class="btn-photo btn-camera" onclick="triggerCamera()">📷 ถ่ายรูปสด</button>
-          <button id="btnGallery" type="button" class="btn-photo btn-gallery" onclick="triggerGallery()">🖼️ เลือกจากแกลเลอรี</button>
+          <button id="btnCamera" type="button" class="btn-photo btn-camera" onclick="triggerCamera()">📷
+            ถ่ายรูปสด</button>
+          <button id="btnGallery" type="button" class="btn-photo btn-gallery" onclick="triggerGallery()">🖼️
+            เลือกจากแกลเลอรี</button>
         </div>
-        <input id="inputCamera" type="file" accept="image/*" capture="environment" class="hidden" onchange="onFilesSelected(event, 'live')">
-        <input id="inputGallery" type="file" accept="image/*" multiple class="hidden" onchange="onFilesSelected(event, 'gallery')">
+        <input id="inputCamera" type="file" accept="image/*" capture="environment" class="hidden"
+          onchange="onFilesSelected(event, 'live')">
+        <input id="inputGallery" type="file" accept="image/*" multiple class="hidden"
+          onchange="onFilesSelected(event, 'gallery')">
 
         <div id="thumbGrid" class="thumb-grid"></div>
         <div id="emptyPhotoHint" style="text-align:center;color:#64748b;font-size:14px;padding:18px 8px 6px;">
-          กด <b>📷 ถ่ายรูปสด</b> หรือ <b>🖼️ เลือกจากแกลเลอรี</b> — ระบบจะประทับตรา พ.ศ. + GPS ให้ดูตัวอย่างทันที แตะที่รูปเพื่อซูมดูเต็มจอก่อนกดส่งได้ครับ
+          กด <b>📷 ถ่ายรูปสด</b> หรือ <b>🖼️ เลือกจากแกลเลอรี</b> — ระบบจะประทับตรา พ.ศ. + GPS ให้ดูตัวอย่างทันที
+          แตะที่รูปเพื่อซูมดูเต็มจอก่อนกดส่งได้ครับ
         </div>
       </div>
     </section>
@@ -610,13 +937,17 @@
           <span id="uploadProgressBadge" class="badge-count">0/0</span>
         </h2>
         <div id="uploadCodeInfo" style="font-size:13px;color:#475569;"></div>
-        <div class="progress-bar-wrap"><div id="progressBarFill" class="progress-bar-fill"></div></div>
+        <div class="progress-bar-wrap">
+          <div id="progressBarFill" class="progress-bar-fill"></div>
+        </div>
         <div id="uploadErrorBanner" class="banner err hidden"></div>
         <div id="uploadList" class="upload-list"></div>
 
         <div id="retryActions" class="hidden" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
-          <button type="button" class="btn-main" style="background:#ea580c;" onclick="retryFailedPhotos()">🔄 ลองใหม่ (เฉพาะรูปที่ส่งไม่สำเร็จ)</button>
-          <button type="button" class="btn-secondary" onclick="finalizeIncompleteSubmission()">บันทึกเฉพาะรูปที่ส่งสำเร็จแล้ว</button>
+          <button type="button" class="btn-main" style="background:#ea580c;" onclick="retryFailedPhotos()">🔄 ลองใหม่
+            (เฉพาะรูปที่ส่งไม่สำเร็จ)</button>
+          <button type="button" class="btn-secondary"
+            onclick="finalizeIncompleteSubmission()">บันทึกเฉพาะรูปที่ส่งสำเร็จแล้ว</button>
         </div>
       </div>
     </section>
@@ -624,7 +955,8 @@
     <!-- 5) SUCCESS -->
     <section id="screenSuccess" class="state-card hidden">
       <div style="font-size:52px;line-height:1;">✅</div>
-      <h2 id="successTitle" style="margin:10px 0 4px;font-size:20px;font-weight:800;color:#15803d;">บันทึกและส่งภาพเรียบร้อย!</h2>
+      <h2 id="successTitle" style="margin:10px 0 4px;font-size:20px;font-weight:800;color:#15803d;">
+        บันทึกและส่งภาพเรียบร้อย!</h2>
       <div style="font-size:13px;color:#64748b;">รหัสยืนยัน (Verification Code)</div>
       <div id="successCode" class="code-box">SB-XXXXX</div>
       <div id="successDetails" style="font-size:14px;color:#334155;line-height:1.65;margin-top:6px;"></div>
@@ -645,7 +977,8 @@
 
   <div id="footerBar" class="footer-bar hidden">
     <div class="footer-inner">
-      <button id="btnSend" type="button" class="btn-main" disabled onclick="startSubmission()">📤 ส่งภาพและบันทึกเข้าระบบ</button>
+      <button id="btnSend" type="button" class="btn-main" disabled onclick="startSubmission()">📤
+        ส่งภาพและบันทึกเข้าระบบ</button>
     </div>
   </div>
 
@@ -654,8 +987,8 @@
     // FRONT-END CONFIG (ไม่เก็บความลับใดๆ — กรอก LIFF_ID และ Web App /exec URL ของ SBAC)
     // ========================================================================
     const CONFIG = {
-      LIFF_ID: "YOUR_LIFF_ID",
-      API_URL: "https://script.google.com/macros/s/YOUR_SBAC_DEPLOYMENT_ID/exec",
+      LIFF_ID: "2013154371-cWUgcjJh",
+      API_URL: "https://script.google.com/macros/s/AKfycbxH4Sk195VIRwxtGimnY3AGv1NdR7ZoiWw2IOGIO8gq2d2csGTIF2_lXD35saLqxy28/exec",
       MAX_PHOTOS: 10,
       MAX_EDGE_PX: 1600,
       JPEG_QUALITY: 0.8,
@@ -694,9 +1027,10 @@
       demoMode: false,
       idToken: "",
       orgName: "งานอาคารสถานที่ SBAC",
-      staff: { staffName: "ผู้ทดสอบระบบ", role: "SUPERVISOR", lineUserId: "DEMO" },
+      staff: { staffName: "ผู้ทดสอบระบบ", role: "SUPERVISOR", lineUserId: "DEMO", isLinked: true },
       mainTasks: [],
       openTasks: [],
+      taskScope: "MINE",
       presetLocations: [],
       staffList: [],
       teams: [],
@@ -852,6 +1186,19 @@
       const roleLabel = STATE.staff.role === "ADMIN" ? "Admin" : (STATE.staff.role === "SUPERVISOR" ? "หัวหน้างาน" : "ช่าง");
       document.getElementById("staffLabel").textContent = `👤 ${STATE.staff.staffName} (${roleLabel})`;
 
+      // ตั้งค่าตัวกรองงานตามสิทธิ์: ช่างเห็นเฉพาะงานของตัวเอง / หัวหน้างานสลับ "งานของฉัน" กับ "งานทั้งหมด" ได้
+      const sup = isSupOrAdmin();
+      const mineCnt = STATE.openTasks.filter(t => isTaskAssignedToMe(t)).length;
+      const allCnt = STATE.openTasks.length;
+      document.getElementById("progressScopeTabs").classList.toggle("hidden", !sup);
+      document.getElementById("financeScopeTabs").classList.toggle("hidden", !sup);
+      document.getElementById("scopeMineCount").textContent = mineCnt;
+      document.getElementById("scopeAllCount").textContent = allCnt;
+      document.getElementById("finScopeMineCount").textContent = mineCnt;
+      document.getElementById("finScopeAllCount").textContent = allCnt;
+      STATE.taskScope = sup ? (mineCnt > 0 ? "MINE" : "ALL") : "MINE";
+      syncTaskScopeButtons();
+
       // เติม dropdown งานหลัก (MainTasks) จากฐานข้อมูลจริง + ตัวเลือกเพิ่มงานหลักใหม่
       const mtSel = document.getElementById("njMainTask");
       mtSel.innerHTML =
@@ -859,7 +1206,13 @@
         `<option value="__NEW__">➕ ไม่มีในรายการ (พิมพ์ชื่องานหลักใหม่...)</option>`;
       document.getElementById("njJobCode").value = boot.suggestedJobCode || "J01";
 
-      renderStatusButtons();
+      // รองรับเปิดตรงเข้าแท็บจากปุ่ม Rich Menu (?tab=PROGRESS / ATTENDANCE / FINANCE / NEW_JOB)
+      const requestedTab = resolveRequestedTab();
+      if (requestedTab) {
+        switchMode(requestedTab);
+      } else {
+        renderStatusButtons();
+      }
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
       renderNewJobHelpers();
@@ -869,6 +1222,40 @@
       document.getElementById("screenLoading").classList.add("hidden");
       document.getElementById("screenForm").classList.remove("hidden");
       document.getElementById("footerBar").classList.remove("hidden");
+    }
+
+    function resolveRequestedTab() {
+      const valid = ["PROGRESS", "NEW_JOB", "ATTENDANCE", "FINANCE"];
+      const usp = new URLSearchParams(window.location.search);
+      let tab = String(usp.get("tab") || "").trim().toUpperCase();
+      if (!tab) {
+        const ls = String(usp.get("liff.state") || "").trim();
+        if (ls) {
+          const sp = new URLSearchParams(ls.replace(/^\?/, ""));
+          tab = String(sp.get("tab") || "").trim().toUpperCase();
+        }
+      }
+      return valid.includes(tab) ? tab : "";
+    }
+
+    function setTaskScope(scope) {
+      if (!isSupOrAdmin()) return;
+      STATE.taskScope = scope === "ALL" ? "ALL" : "MINE";
+      syncTaskScopeButtons();
+      renderTaskList("PROGRESS");
+      renderTaskList("FINANCE");
+    }
+
+    function syncTaskScopeButtons() {
+      document.querySelectorAll(".scope-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.scope === STATE.taskScope);
+      });
+      const titleEl = document.getElementById("progressTaskCardTitle");
+      if (titleEl) {
+        titleEl.innerHTML = (STATE.taskScope === "ALL" && isSupOrAdmin())
+          ? '2. เลือกรายการงานย่อย (ทั้งหมด) <span style="color:#dc2626;">*</span>'
+          : '2. เลือกรายการงานย่อยของฉัน <span style="color:#dc2626;">*</span>';
+      }
     }
 
     // ========================================================================
@@ -900,7 +1287,7 @@
               try {
                 const aRes = await callApi({ psAction: "address", lat: STATE.gps.lat, lng: STATE.gps.lng });
                 if (aRes && aRes.ok && aRes.address) STATE.gps.address = aRes.address;
-              } catch (e) {}
+              } catch (e) { }
             }
             if (STATE.photos.length > 0) schedulePreviewRefresh();
             resolve(STATE.gps);
@@ -990,9 +1377,13 @@
     }
 
     function isTaskAssignedToMe(t) {
-      if (!t || !t.assignee || !STATE.staff) return false;
-      const names = String(t.assignee).split(/[,，、\n]+/).map(x => x.trim().toLowerCase());
-      return names.includes(String(STATE.staff.staffName || "").trim().toLowerCase());
+      if (!t) return false;
+      if (typeof t.is_mine === "boolean") return t.is_mine;
+      if (!t.assignee || !STATE.staff) return false;
+      const me = String(STATE.staff.staffName || "").trim().toLowerCase();
+      if (!me) return false;
+      const names = String(t.assignee).split(/[,，、\n]+/).map(x => x.replace(/^[⭐★\s]+/, "").trim().toLowerCase());
+      return names.includes(me);
     }
 
     function renderTaskList(targetMode) {
@@ -1000,15 +1391,25 @@
       const searchEl = document.getElementById(isFin ? "finTaskSearch" : "taskSearch");
       const wrapEl = document.getElementById(isFin ? "finTaskListWrap" : "taskListWrap");
       const q = ((searchEl && searchEl.value) || "").trim().toLowerCase();
+      const onlyMine = !isSupOrAdmin() || STATE.taskScope === "MINE";
 
       const filtered = STATE.openTasks
+        .filter(t => (!onlyMine || isTaskAssignedToMe(t)))
         .filter(t => !q || `${t.job_code} ${t.description} ${t.main_task_title} ${t.location} ${t.assignee}`.toLowerCase().includes(q))
         .sort((a, b) => (isTaskAssignedToMe(b) ? 1 : 0) - (isTaskAssignedToMe(a) ? 1 : 0));
 
       if (!isFin) document.getElementById("openTaskCountBadge").textContent = filtered.length + " งาน";
 
       if (!filtered.length) {
-        wrapEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:13px;color:#64748b;">ไม่พบรายการงานที่เปิดอยู่</div>`;
+        let emptyMsg = "ไม่พบรายการงานที่เปิดอยู่";
+        if (STATE.staff && STATE.staff.isLinked === false) {
+          emptyMsg = "⚠️ บัญชี LINE นี้ยังไม่ได้ผูกในระบบ — กรุณาพิมพ์ /myid ในแชท LINE ส่งให้ Admin เพิ่มชื่อในหน้าทีมงานครับ";
+        } else if (onlyMine && !q) {
+          emptyMsg = isSupOrAdmin()
+            ? "🎉 คุณไม่มีงานค้างส่วนตัวในขณะนี้ — แตะปุ่ม \"🌐 งานทั้งหมด\" ด้านบนเพื่อดูงานของทีมได้ครับ"
+            : "🎉 คุณไม่มีงานค้างที่ได้รับมอบหมายในขณะนี้ครับ";
+        }
+        wrapEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:13px;color:#64748b;line-height:1.5;">${emptyMsg}</div>`;
         return;
       }
 
@@ -1190,7 +1591,7 @@
         const photoCode = `${STATE.previewCode}-${String(index1Based).padStart(2, "0")}`;
         const stamped = await renderStampedJpeg(photoItem, photoCode, new Date(), STATE.gps.address);
         if (photoItem.stampedPreviewUrl) {
-          try { URL.revokeObjectURL(photoItem.stampedPreviewUrl); } catch (e) {}
+          try { URL.revokeObjectURL(photoItem.stampedPreviewUrl); } catch (e) { }
         }
         photoItem.stampedPreviewUrl = URL.createObjectURL(stamped.blob);
         photoItem.stampedData = stamped;
@@ -1222,8 +1623,8 @@
       ev.stopPropagation();
       const idx = STATE.photos.findIndex(p => p.uid === uid);
       if (idx === -1) return;
-      try { URL.revokeObjectURL(STATE.photos[idx].rawThumbUrl); } catch (e) {}
-      try { if (STATE.photos[idx].stampedPreviewUrl) URL.revokeObjectURL(STATE.photos[idx].stampedPreviewUrl); } catch (e) {}
+      try { URL.revokeObjectURL(STATE.photos[idx].rawThumbUrl); } catch (e) { }
+      try { if (STATE.photos[idx].stampedPreviewUrl) URL.revokeObjectURL(STATE.photos[idx].stampedPreviewUrl); } catch (e) { }
       STATE.photos.splice(idx, 1);
       renderThumbnails();
       updateSendButtonState();
@@ -1247,9 +1648,14 @@
       `).join("");
     }
 
+    function isPhotoOptionalNow() {
+      return STATE.mode === "ATTENDANCE" && ["ลาป่วย", "ลากิจ", "อื่นๆ"].includes(STATE.selectedStatus);
+    }
+
     function updateSendButtonState() {
       const btn = document.getElementById("btnSend");
-      let valid = STATE.photos.length > 0 && !STATE.uploading;
+      const photoOptional = isPhotoOptionalNow();
+      let valid = (STATE.photos.length > 0 || photoOptional) && !STATE.uploading;
       if (STATE.mode === "PROGRESS") {
         valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedTask);
       } else if (STATE.mode === "NEW_JOB") {
@@ -1265,11 +1671,11 @@
       if (STATE.demoMode) {
         btn.textContent = STATE.photos.length > 0
           ? `🧪 ทดสอบส่ง (${STATE.photos.length} รูป — Preview Mode)`
-          : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน";
+          : (photoOptional ? `🧪 ทดสอบส่ง "${STATE.selectedStatus}" (ไม่แนบภาพ)` : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน");
       } else {
         btn.textContent = STATE.photos.length > 0
           ? `📤 ส่งภาพและบันทึกเข้าระบบ (${STATE.photos.length} รูป)`
-          : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง";
+          : (photoOptional ? `📤 บันทึก "${STATE.selectedStatus}" (ไม่แนบภาพ)` : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง");
       }
     }
 
@@ -1300,7 +1706,7 @@
             offset += segLen;
           }
         }
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -1362,7 +1768,7 @@
         try {
           const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
           return { source: bmp, width: bmp.width, height: bmp.height, cleanup: () => bmp.close() };
-        } catch (e) {}
+        } catch (e) { }
       }
       return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
@@ -1418,7 +1824,7 @@
     }
 
     async function renderStampedJpeg(photoObj, photoCode, refDate, addressText) {
-      if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+      if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) { } }
 
       const decoded = await decodeImageRespectingOrientation(photoObj.file);
       try {
@@ -1553,7 +1959,7 @@
         try {
           const fresh = liff.getIDToken() || "";
           if (fresh && fresh !== STATE.idToken) { STATE.idToken = fresh; return callApi(payloadObj, false); }
-        } catch (e) {}
+        } catch (e) { }
       }
       return json;
     }
@@ -1739,8 +2145,8 @@
         }
 
         STATE.photos.forEach(p => {
-          try { URL.revokeObjectURL(p.rawThumbUrl); } catch (e) {}
-          try { if (p.stampedPreviewUrl) URL.revokeObjectURL(p.stampedPreviewUrl); } catch (e) {}
+          try { URL.revokeObjectURL(p.rawThumbUrl); } catch (e) { }
+          try { if (p.stampedPreviewUrl) URL.revokeObjectURL(p.stampedPreviewUrl); } catch (e) { }
         });
         STATE.photos = [];
 
@@ -1824,7 +2230,7 @@
     }
 
     function closeLiffApp() {
-      try { if (typeof liff !== "undefined" && liff.isInClient && liff.isInClient()) { liff.closeWindow(); return; } } catch (e) {}
+      try { if (typeof liff !== "undefined" && liff.isInClient && liff.isInClient()) { liff.closeWindow(); return; } } catch (e) { }
       window.close();
     }
 
@@ -1840,4 +2246,5 @@
     initApp();
   </script>
 </body>
+
 </html>

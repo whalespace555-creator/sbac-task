@@ -993,6 +993,25 @@
                 class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">⏰
                 เปิดแจ้งเตือนอัตโนมัติ (07:30 & ทุก 15 นาที)</button>
             </div>
+            <div class="pt-2 border-t border-emerald-200/80 space-y-2">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                <div>
+                  <label class="block text-xs font-semibold text-emerald-900 mb-1">🎨 โหมด LINE Rich Menu (6 ปุ่ม)</label>
+                  <select id="setRichMenuMode"
+                    class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-xs bg-white font-medium">
+                    <option value="ROLE_BASED">แยกตามสิทธิ์อัตโนมัติ (หัวหน้า 6 ปุ่ม / ช่างแถว 2 เป็น "งานของฉัน") — แนะนำ</option>
+                    <option value="SINGLE">ชุดเดียว 6 ปุ่มเหมือนกันทุกคน (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้า)</option>
+                  </select>
+                </div>
+                <div>
+                  <button type="button" onclick="setupLineRichMenus()"
+                    class="w-full px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm">
+                    🎨 ดูตัวอย่าง & ติดตั้ง Rich Menu ขึ้น LINE OA
+                  </button>
+                </div>
+              </div>
+              <p class="text-[11px] text-slate-500">แถว 1: 📷 ถ่ายรูปทำงาน | 🕒 การมาทำงาน(มา/กลับ/ลา) | 💰 การเบิกเงิน • แถว 2 (หัวหน้า): 📅 ส่งแผนงานล่วงหน้า | 🔥 งานด่วน | ⏰ งานเกินกำหนด (โหมดแยกสิทธิ์จะเปลี่ยนแถว 2 ของช่างเป็น 📋 งานของฉัน | 🔥 งานด่วนของฉัน | ⏰ เกินกำหนดของฉัน อัตโนมัติ)</p>
+            </div>
           </div>
 
           <div class="p-4 rounded-xl border border-purple-200 bg-purple-50/40 space-y-3">
@@ -2518,6 +2537,9 @@
         document.getElementById('setLineLiffId').value = s.LINE_LIFF_ID || '';
         document.getElementById('setLineLoginChannelId').value = s.LINE_LOGIN_CHANNEL_ID || '';
         document.getElementById('setPhotoStampLiffId').value = s.PHOTO_STAMP_LIFF_ID || '';
+        if (document.getElementById('setRichMenuMode')) {
+          document.getElementById('setRichMenuMode').value = s.RICH_MENU_MODE || 'ROLE_BASED';
+        }
         document.getElementById('setPlanAutoTime').value = s.PLAN_AUTO_APPROVE_TIME || '21:00';
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
@@ -2698,6 +2720,160 @@
         Swal.fire('ตั้งเวลาสำเร็จ', res.message, 'success');
       } catch (err) {
         Swal.fire('ตั้งเวลาไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function drawRichMenuTileCanvas_(ctx, x, y, w, h, cfg) {
+      const pad = 16;
+      const rx = x + pad, ry = y + pad, rw = w - pad * 2, rh = h - pad * 2;
+      const r = 34;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(rx + r, ry);
+      ctx.arcTo(rx + rw, ry, rx + rw, ry + rh, r);
+      ctx.arcTo(rx + rw, ry + rh, rx, ry + rh, r);
+      ctx.arcTo(rx, ry + rh, rx, ry, r);
+      ctx.arcTo(rx, ry, rx + rw, ry, r);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(rx, ry, rx, ry + rh);
+      grad.addColorStop(0, cfg.c1);
+      grad.addColorStop(1, cfg.c2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.stroke();
+
+      // Badge ด้านบนของปุ่ม (เช่น เฉพาะหัวหน้างาน หรือ เมนูช่าง)
+      if (cfg.badge) {
+        ctx.font = '700 34px "Prompt", "Sarabun", sans-serif';
+        const bw = ctx.measureText(cfg.badge).width + 44;
+        const bh = 56;
+        const bx = rx + (rw - bw) / 2;
+        const by = ry + 30;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+        ctx.beginPath();
+        ctx.moveTo(bx + 28, by);
+        ctx.arcTo(bx + bw, by, bx + bw, by + bh, 28);
+        ctx.arcTo(bx + bw, by + bh, bx, by + bh, 28);
+        ctx.arcTo(bx, by + bh, bx, by, 28);
+        ctx.arcTo(bx, by, bx + bw, by, 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cfg.badge, rx + rw / 2, by + bh / 2 + 2);
+      }
+
+      // ไอคอนตรงกลาง
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '185px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(cfg.icon, rx + rw / 2, ry + rh * 0.40);
+
+      // ชื่อปุ่มหลัก
+      ctx.shadowColor = 'rgba(0,0,0,0.35)';
+      ctx.shadowBlur = 10;
+      ctx.font = '800 66px "Prompt", "Sarabun", sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(cfg.title, rx + rw / 2, ry + rh * 0.69, rw - 50);
+
+      // คำอธิบายย่อย
+      ctx.shadowBlur = 4;
+      ctx.font = '500 40px "Prompt", "Sarabun", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillText(cfg.sub, rx + rw / 2, ry + rh * 0.82, rw - 50);
+      ctx.restore();
+    }
+
+    async function renderRichMenuJpegDataUrl_(variant) {
+      try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+      const canvas = document.createElement('canvas');
+      canvas.width = 2500;
+      canvas.height = 1686;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 2500, 1686);
+
+      const row1 = [
+        { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#0284c7', c2: '#0369a1' },
+        { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0d9488', c2: '#0f766e' },
+        { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้ออะไหล่ • เติมน้ำมัน', c1: '#d97706', c2: '#b45309' }
+      ];
+      const row2 = variant === 'STAFF'
+        ? [
+            { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
+            { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
+            { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
+          ]
+        : [
+            { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'จัดแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
+            { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 เฉพาะหัวหน้างาน' },
+            { x: 1666, w: 834, icon: '⏰', title: 'งานเกินกำหนด', sub: 'ติดตามงานเลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👑 เฉพาะหัวหน้างาน' }
+          ];
+
+      row1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+      row2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
+      return canvas.toDataURL('image/jpeg', 0.85);
+    }
+
+    async function setupLineRichMenus() {
+      const mode = (document.getElementById('setRichMenuMode') && document.getElementById('setRichMenuMode').value) || 'ROLE_BASED';
+      const supDataUrl = await renderRichMenuJpegDataUrl_('SUP');
+      const staffDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('STAFF') : '';
+
+      const previewHtml = `
+        <div class="text-left space-y-3 text-xs">
+          <div>
+            <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
+              <span>👑 Rich Menu ชุดหัวหน้างาน / Admin (6 ปุ่ม)</span>
+              <a href="${supDataUrl}" download="richmenu_supervisor.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
+            </div>
+            <img src="${supDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
+          </div>
+          ${mode === 'ROLE_BASED' ? `
+          <div>
+            <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
+              <span>👷 Rich Menu ชุดช่าง (แถว 2 เป็น "งานของฉัน")</span>
+              <a href="${staffDataUrl}" download="richmenu_staff.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
+            </div>
+            <img src="${staffDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
+          </div>` : '<p class="text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">🔒 โหมดชุดเดียว: ช่างและหัวหน้าเห็นภาพเดียวกัน แต่หากช่างกดปุ่มแถว 2 ระบบจะบล็อกสิทธิ์ให้อัตโนมัติครับ</p>'}
+          <p class="text-[11px] text-slate-500">หมายเหตุ: กด "บันทึกการตั้งค่า" ก่อนติดตั้ง หากคุณเพิ่งแก้ไข LINE Token หรือ Photo Stamp LIFF ID</p>
+        </div>
+      `;
+
+      const confirmRes = await Swal.fire({
+        title: 'ตัวอย่าง LINE Rich Menu',
+        html: previewHtml,
+        width: 680,
+        showCancelButton: true,
+        confirmButtonText: '🚀 ติดตั้งขึ้น LINE OA ทันที',
+        cancelButtonText: 'ปิด',
+        confirmButtonColor: '#0284c7'
+      });
+      if (!confirmRes.isConfirmed) return;
+
+      try {
+        showLoader('กำลังสร้างและอัปโหลด Rich Menu ขึ้น LINE OA...');
+        const res = await callServer('installLineRichMenus', STATE.token, {
+          mode: mode,
+          supImageBase64: supDataUrl,
+          staffImageBase64: staffDataUrl
+        });
+        const msg = mode === 'ROLE_BASED'
+          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n${res.usesPhotoStampLiff ? '• แถว 1 เชื่อมตรงหน้า LIFF Photo Stamp แล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
+          : `ติดตั้ง Rich Menu ชุดเดียว 6 ปุ่มเรียบร้อย! (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้างานบนเซิร์ฟเวอร์)`;
+        Swal.fire('ติดตั้ง Rich Menu สำเร็จ', msg.replace(/\n/g, '<br>'), 'success');
+      } catch (err) {
+        Swal.fire('ติดตั้ง Rich Menu ไม่สำเร็จ', err.message, 'error');
       } finally {
         hideLoader();
       }

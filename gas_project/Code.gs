@@ -166,6 +166,9 @@ function setupDatabase() {
     ['LINE_LIFF_ID', '', 'LINE LIFF ID สำหรับเปิดหน้าต่างเลือกทีมช่างหลายคนบน LINE (เช่น 200xxxxxxx-xxxxxxxx)'],
     ['LINE_LOGIN_CHANNEL_ID', '', 'LINE Login Channel ID สำหรับตรวจยืนยันตัวตน LIFF Photo Stamp'],
     ['PHOTO_STAMP_LIFF_ID', '', 'LINE LIFF ID ของหน้าถ่ายภาพประทับตรา (โฮสต์บน GitHub Pages)'],
+    ['RICH_MENU_MODE', 'ROLE_BASED', 'โหมด Rich Menu (ROLE_BASED = แยกหัวหน้า/ช่าง, SINGLE = ชุดเดียว 6 ปุ่ม)'],
+    ['RICH_MENU_SUP_ID', '', 'LINE Rich Menu ID สำหรับหัวหน้างาน/Admin (สร้างอัตโนมัติจาก Web App)'],
+    ['RICH_MENU_STAFF_ID', '', 'LINE Rich Menu ID สำหรับช่าง (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
@@ -1426,8 +1429,11 @@ function saveStaffMember(token, payload) {
         sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(pin);
         sheet.getRange(i + 1, 5).setValue(payload.department || 'งานอาคารสถานที่');
         sheet.getRange(i + 1, 6).setValue(payload.email || '');
-        sheet.getRange(i + 1, 7).setValue(payload.is_active !== false);
-        sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(String(payload.line_user_id || '').trim());
+        const isAct = payload.is_active !== false;
+        const lineUid = String(payload.line_user_id || '').trim();
+        sheet.getRange(i + 1, 7).setValue(isAct);
+        sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(lineUid);
+        if (lineUid) { try { syncUserRichMenu_(lineUid, isAct ? role : 'INACTIVE'); } catch (e) {} }
         return { success: true };
       }
     }
@@ -1440,12 +1446,14 @@ function saveStaffMember(token, payload) {
   }
   const newId = 'STF-' + padZero_(maxNum + 1, 3);
   const newRow = sheet.getLastRow() + 1;
+  const newLineUid = String(payload.line_user_id || '').trim();
   sheet.getRange(newRow, 1, 1, 8).setValues([[
     newId, name, role, pin, payload.department || 'งานอาคารสถานที่',
-    payload.email || '', true, String(payload.line_user_id || '').trim()
+    payload.email || '', true, newLineUid
   ]]);
   sheet.getRange(newRow, 4).setNumberFormat('@').setValue(pin);
-  sheet.getRange(newRow, 8).setNumberFormat('@').setValue(String(payload.line_user_id || '').trim());
+  sheet.getRange(newRow, 8).setNumberFormat('@').setValue(newLineUid);
+  if (newLineUid) { try { syncUserRichMenu_(newLineUid, role); } catch (e) {} }
   return { success: true, staff_id: newId };
 }
 

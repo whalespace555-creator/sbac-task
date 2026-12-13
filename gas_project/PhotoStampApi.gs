@@ -105,7 +105,8 @@ function psHandleBootstrap_(settings, actor) {
   const mtMap = {};
   mainTasks.forEach(m => { mtMap[m.main_task_id] = m.seq_no + '. ' + m.title; });
 
-  const openTasks = actor.allowed
+  const isSup = (actor.role === 'ADMIN' || actor.role === 'SUPERVISOR');
+  let openTasks = actor.allowed
     ? getOpenTasksCache_().map(t => ({
         task_id: t.task_id,
         main_task_id: t.main_task_id,
@@ -113,6 +114,7 @@ function psHandleBootstrap_(settings, actor) {
         job_code: t.job_code || '',
         description: t.description || '',
         assignee: t.assignee || '',
+        is_mine: actor.isLinked ? isAssignedTo_(t.assignee, actor.staffName) : false,
         status: t.status || 'รอดำเนินการ',
         status_label: formatLineStatus_(t.status),
         due_date: t.due_date || '',
@@ -120,6 +122,17 @@ function psHandleBootstrap_(settings, actor) {
         priority: t.priority || 'ปกติ'
       }))
     : [];
+
+  // กรองงานย่อยตามบัญชี LINE ของช่างที่เข้าใช้งาน:
+  // - ช่าง (STAFF): เห็นเฉพาะงานที่ได้รับมอบหมายให้ตัวเองเท่านั้น (ลดรายการที่รกและโหลดไวขึ้น)
+  // - หัวหน้างาน / Admin: เห็นงานของตัวเองขึ้นก่อน และกดสลับดู "งานทั้งหมด" ได้
+  const totalOpenCount = openTasks.length;
+  if (!isSup) {
+    openTasks = openTasks.filter(t => t.is_mine);
+  } else {
+    openTasks.sort((a, b) => (b.is_mine ? 1 : 0) - (a.is_mine ? 1 : 0));
+  }
+  const myOpenCount = openTasks.filter(t => t.is_mine).length;
 
   // ดึงรายชื่อช่างที่ผูก LINE แล้ว + จำนวนงานค้าง + แม่แบบทีมประจำ (ใช้ในโหมดเปิดงานใหม่)
   const workloadMap = getStaffWorkloadMap_();
@@ -146,6 +159,8 @@ function psHandleBootstrap_(settings, actor) {
     staff: actor,
     mainTasks: mainTasks,
     openTasks: openTasks,
+    myOpenCount: myOpenCount,
+    totalOpenCount: totalOpenCount,
     presetLocations: PRESET_LOCATIONS,
     staffList: linkedStaff,
     teams: teams,
@@ -523,8 +538,9 @@ function psHandleComplete_(body, settings, actor) {
 
       const iconMap = { 'มา': '🟢', 'กลับ': '🔴', 'ลาป่วย': '🤒', 'ลากิจ': '📝', 'อื่นๆ': '📌' };
       const icon = iconMap[actionType] || '🕒';
+      const photoSummary = received > 0 ? ('Photo Stamp ' + received + ' รูป') : 'ไม่แนบภาพ';
       attPushText =
-        icon + ' บันทึก "' + actionType + '" (Photo Stamp ' + received + ' รูป)\n' +
+        icon + ' บันทึก "' + actionType + '" (' + photoSummary + ')\n' +
         '👷 ชื่อ: ' + actor.staffName + '\n' +
         '🔖 รหัส: ' + verificationCode + '\n' +
         '🕒 เวลา: ' + nowStr +
@@ -540,7 +556,9 @@ function psHandleComplete_(body, settings, actor) {
         photoTotal: photoTotal || received,
         serverTime: serverIso,
         flags: flags,
-        summaryText: 'บันทึก "' + actionType + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว'
+        summaryText: received > 0
+          ? ('บันทึก "' + actionType + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว')
+          : ('บันทึก "' + actionType + '" เรียบร้อยแล้ว')
       };
     }
 

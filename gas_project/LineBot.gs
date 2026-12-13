@@ -32,6 +32,14 @@ function doPost(e) {
           handleLineMessage_(channelToken, ev);
         } else if (ev.type === 'postback') {
           handleLinePostback_(channelToken, ev);
+        } else if (ev.type === 'follow') {
+          const fUserId = String((ev.source && ev.source.userId) || '').trim();
+          if (fUserId) {
+            const fStaff = findStaffByLineId_(fUserId);
+            if (fStaff && isTrue_(fStaff.is_active)) {
+              syncUserRichMenu_(fUserId, String(fStaff.role || 'STAFF').toUpperCase());
+            }
+          }
         }
       } catch (evErr) {
         Logger.log('LINE Event Error: ' + evErr.message + '\n' + evErr.stack);
@@ -1049,6 +1057,40 @@ function handleLinePostback_(channelToken, ev) {
       replyMenuStaffPicker_(channelToken, replyToken);
     } else if (queryType === 'PLAN_ADVANCE') {
       replyAdvancePlanLauncher_(channelToken, replyToken, chatId, userId, senderStaff, senderName, '');
+    } else if (queryType === 'URGENT_SUP' || queryType === 'OVERDUE_SUP') {
+      if (!isSup) {
+        sendLineReply_(channelToken, replyToken, [{
+          type: 'text',
+          text: '⛔ ปุ่มแถวนี้สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin เท่านั้นครับ\n💡 หากต้องการดูงานของตัวเอง สามารถพิมพ์คำว่า "งานของฉัน" หรือ "เมนู" ได้เลยครับ'
+        }]);
+        return;
+      }
+      replyMenuQuery_(channelToken, replyToken, queryType === 'URGENT_SUP' ? 'URGENT' : 'OVERDUE', senderStaff, isGroup);
+    } else if (queryType === 'OPEN_CAMERA') {
+      const psLiffId = String(getSettingsMap_()['PHOTO_STAMP_LIFF_ID'] || '').trim();
+      if (psLiffId) {
+        sendLineReply_(channelToken, replyToken, [{
+          type: 'flex',
+          altText: 'เปิดหน้าถ่ายรูปทำงาน (LIFF)',
+          contents: {
+            type: 'bubble',
+            body: {
+              type: 'box',
+              layout: 'vertical',
+              spacing: 'sm',
+              contents: [
+                { type: 'text', text: '📷 ถ่ายรูปทำงาน & ประทับตรา', weight: 'bold', size: 'md', color: '#0f172a' },
+                { type: 'button', style: 'primary', color: '#0284c7', height: 'md', margin: 'md', action: { type: 'uri', label: '📷 เปิดกล้องส่งงาน (LIFF)', uri: 'https://liff.line.me/' + encodeURIComponent(psLiffId) + '?tab=PROGRESS' } }
+              ]
+            }
+          }
+        }]);
+      } else {
+        sendLineReply_(channelToken, replyToken, [{
+          type: 'text',
+          text: '⚠️ ยังไม่ได้ตั้งค่า Photo Stamp LIFF ID ในหน้า "⚙️ ตั้งค่า & ทีมงาน" ครับ (หรือส่งภาพตรงเข้ามาในแชทนี้ได้เลย)'
+        }]);
+      }
     } else if (queryType === 'GROUP_ATT') {
       sendLineReply_(channelToken, replyToken, [buildAttendanceGroupFlex_(false)]);
     } else if (queryType === 'GROUP_FIN') {
@@ -3427,4 +3469,254 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
     altText: title + ' (' + (tasks ? tasks.length : 0) + ' รายการ)',
     contents: bubble
   };
+}
+
+// ============================================================================
+// 11. LINE RICH MENU MANAGEMENT (สร้าง / อัปโหลดภาพ / ผูกแยกตามสิทธิ์ หัวหน้า vs ช่าง)
+// ============================================================================
+function installLineRichMenus(token, payload) {
+  requireAuth_(token, 'ADMIN');
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (!channelToken) {
+    throw new Error('กรุณากรอก LINE Channel Access Token และกดบันทึกการตั้งค่าก่อนติดตั้ง Rich Menu');
+  }
+
+  const mode = String((payload && payload.mode) || 'ROLE_BASED').toUpperCase() === 'SINGLE' ? 'SINGLE' : 'ROLE_BASED';
+  const supImgB64 = String((payload && payload.supImageBase64) || '').trim();
+  const staffImgB64 = String((payload && payload.staffImageBase64) || '').trim();
+  if (!supImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับหัวหน้างาน');
+  if (mode === 'ROLE_BASED' && !staffImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับช่าง');
+
+  const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const oldSupId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
+  const oldStaffId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
+
+  // 1) สร้างและอัปโหลด Rich Menu ชุดหัวหน้างาน (แถว 1: ถ่ายรูปทำงาน / การมาทำงาน / เบิกเงิน | แถว 2 เฉพาะหัวหน้า: ส่งแผนล่วงหน้า / งานด่วน / เกินกำหนด)
+  const supMenuDef = buildRichMenuDefinition_('SUP', psLiffId);
+  const newSupId = createLineRichMenu_(channelToken, supMenuDef);
+  uploadLineRichMenuImage_(channelToken, newSupId, supImgB64);
+
+  let newStaffId = '';
+  const allStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && /^U[0-9a-fA-F]{10,}$/.test(String(s.line_user_id || '').trim()));
+  const supUserIds = Array.from(new Set(allStaff.filter(s => {
+    const r = String(s.role || '').toUpperCase();
+    return r === 'ADMIN' || r === 'SUPERVISOR';
+  }).map(s => String(s.line_user_id).trim())));
+  const staffUserIds = Array.from(new Set(allStaff.filter(s => {
+    const r = String(s.role || '').toUpperCase();
+    return r !== 'ADMIN' && r !== 'SUPERVISOR';
+  }).map(s => String(s.line_user_id).trim())));
+
+  if (mode === 'ROLE_BASED') {
+    // 2) สร้างและอัปโหลด Rich Menu ชุดช่าง (แถว 1 เหมือนกัน | แถว 2: งานของฉัน / งานด่วนของฉัน / เกินกำหนดของฉัน)
+    const staffMenuDef = buildRichMenuDefinition_('STAFF', psLiffId);
+    newStaffId = createLineRichMenu_(channelToken, staffMenuDef);
+    uploadLineRichMenuImage_(channelToken, newStaffId, staffImgB64);
+
+    // ตั้งค่าเริ่มต้น (Default) เป็นชุดช่าง เพื่อความปลอดภัยสำหรับผู้ใช้ใหม่ที่ยังไม่ผูกสิทธิ์
+    setDefaultLineRichMenu_(channelToken, newStaffId);
+
+    // ผูกชุดหัวหน้างานให้กับ Admin + Supervisor ทุกคน และผูกชุดช่างให้กับช่างทุกคน
+    if (supUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newSupId, supUserIds);
+    if (staffUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newStaffId, staffUserIds);
+  } else {
+    // โหมดชุดเดียวเหมือนกันทุกคน (แถว 2 ล็อกสิทธิ์บนเซิร์ฟเวอร์เฉพาะหัวหน้างาน)
+    setDefaultLineRichMenu_(channelToken, newSupId);
+    const allIds = Array.from(new Set(supUserIds.concat(staffUserIds)));
+    if (allIds.length > 0) {
+      try { bulkUnlinkLineRichMenu_(channelToken, allIds); } catch (e) { Logger.log('bulkUnlink warn: ' + e.message); }
+    }
+  }
+
+  // บันทึก ID ล่าสุดเก็บไว้ในชีต Settings
+  setSettingValue_('RICH_MENU_MODE', mode);
+  setSettingValue_('RICH_MENU_SUP_ID', newSupId);
+  setSettingValue_('RICH_MENU_STAFF_ID', newStaffId);
+
+  // ลบ Rich Menu เก่าที่ระบบเคยสร้างไว้ เพื่อไม่ให้เปลืองโควต้า
+  if (oldSupId && oldSupId !== newSupId) {
+    try { deleteLineRichMenu_(channelToken, oldSupId); } catch (e) {}
+  }
+  if (oldStaffId && oldStaffId !== newStaffId && oldStaffId !== oldSupId) {
+    try { deleteLineRichMenu_(channelToken, oldStaffId); } catch (e) {}
+  }
+
+  return {
+    success: true,
+    mode: mode,
+    supMenuId: newSupId,
+    staffMenuId: newStaffId,
+    linkedSupervisors: supUserIds.length,
+    linkedStaff: staffUserIds.length,
+    usesPhotoStampLiff: Boolean(psLiffId)
+  };
+}
+
+function syncUserRichMenu_(lineUserId, role) {
+  const uid = String(lineUserId || '').trim();
+  if (!/^U[0-9a-fA-F]{10,}$/.test(uid)) return;
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  const mode = String(settings['RICH_MENU_MODE'] || '').trim().toUpperCase();
+  const supMenuId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
+  const staffMenuId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
+  if (!channelToken || !supMenuId) return;
+
+  if (mode === 'ROLE_BASED' && staffMenuId) {
+    const r = String(role || 'STAFF').toUpperCase();
+    const targetId = (r === 'ADMIN' || r === 'SUPERVISOR') ? supMenuId : staffMenuId;
+    linkSingleUserRichMenu_(channelToken, uid, targetId);
+  } else if (mode === 'SINGLE') {
+    unlinkSingleUserRichMenu_(channelToken, uid);
+  }
+}
+
+function buildRichMenuDefinition_(variant, photoStampLiffId) {
+  const liffBase = photoStampLiffId ? ('https://liff.line.me/' + encodeURIComponent(photoStampLiffId)) : '';
+
+  const row1Col1Action = liffBase
+    ? { type: 'uri', label: 'ถ่ายรูปทำงาน', uri: liffBase + '?tab=PROGRESS' }
+    : { type: 'postback', label: 'ถ่ายรูปทำงาน', displayText: '✔ เปิดกล้องถ่ายรูปทำงาน', data: 'MENU_ACT|OPEN_CAMERA' };
+  const row1Col2Action = liffBase
+    ? { type: 'uri', label: 'การมาทำงาน', uri: liffBase + '?tab=ATTENDANCE' }
+    : { type: 'postback', label: 'การมาทำงาน', displayText: '✔ เปิดเมนูการมาทำงาน', data: 'MENU_ACT|GROUP_ATT' };
+  const row1Col3Action = liffBase
+    ? { type: 'uri', label: 'การเบิกเงิน', uri: liffBase + '?tab=FINANCE' }
+    : { type: 'postback', label: 'การเบิกเงิน', displayText: '✔ เปิดเมนูการเบิกเงิน', data: 'MENU_ACT|GROUP_FIN' };
+
+  const row2Areas = (variant === 'STAFF')
+    ? [
+        {
+          bounds: { x: 0, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'งานของฉัน', displayText: '✔ ดูงานของฉันทั้งหมด', data: 'MENU_ACT|MY_TASKS' }
+        },
+        {
+          bounds: { x: 833, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'งานด่วนของฉัน', displayText: '✔ ดูงานด่วนของฉัน', data: 'MENU_ACT|URGENT' }
+        },
+        {
+          bounds: { x: 1666, y: 843, width: 834, height: 843 },
+          action: { type: 'postback', label: 'เกินกำหนดของฉัน', displayText: '✔ ดูงานเกินกำหนดของฉัน', data: 'MENU_ACT|OVERDUE' }
+        }
+      ]
+    : [
+        {
+          bounds: { x: 0, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'ส่งแผนงานล่วงหน้า', displayText: '✔ ส่งแผนงานล่วงหน้า', data: 'MENU_ACT|PLAN_ADVANCE' }
+        },
+        {
+          bounds: { x: 833, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'งานด่วน', displayText: '✔ ดูงานด่วน (หัวหน้างาน)', data: 'MENU_ACT|URGENT_SUP' }
+        },
+        {
+          bounds: { x: 1666, y: 843, width: 834, height: 843 },
+          action: { type: 'postback', label: 'งานเกินกำหนด', displayText: '✔ ดูงานเกินกำหนด (หัวหน้างาน)', data: 'MENU_ACT|OVERDUE_SUP' }
+        }
+      ];
+
+  return {
+    size: { width: 2500, height: 1686 },
+    selected: true,
+    name: variant === 'STAFF' ? 'Facility_RichMenu_Staff' : 'Facility_RichMenu_Supervisor',
+    chatBarText: variant === 'STAFF' ? '📋 เมนูงานช่าง' : '👑 เมนูหัวหน้างาน',
+    areas: [
+      { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: row1Col1Action },
+      { bounds: { x: 833, y: 0, width: 833, height: 843 }, action: row1Col2Action },
+      { bounds: { x: 1666, y: 0, width: 834, height: 843 }, action: row1Col3Action }
+    ].concat(row2Areas)
+  };
+}
+
+function createLineRichMenu_(channelToken, richMenuObj) {
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    payload: JSON.stringify(richMenuObj),
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  const body = res.getContentText();
+  if (code >= 300) throw new Error('สร้าง Rich Menu ไม่สำเร็จ (HTTP ' + code + '): ' + body);
+  const parsed = JSON.parse(body);
+  if (!parsed.richMenuId) throw new Error('ไม่ได้รับ richMenuId จาก LINE API');
+  return parsed.richMenuId;
+}
+
+function uploadLineRichMenuImage_(channelToken, richMenuId, base64Jpeg) {
+  const cleanB64 = String(base64Jpeg || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
+  const bytes = Utilities.base64Decode(cleanB64);
+  const res = UrlFetchApp.fetch('https://api-data.line.me/v2/bot/richmenu/' + encodeURIComponent(richMenuId) + '/content', {
+    method: 'post',
+    contentType: 'image/jpeg',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    payload: bytes,
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code >= 300) throw new Error('อัปโหลดภาพ Rich Menu ไม่สำเร็จ (HTTP ' + code + '): ' + res.getContentText());
+}
+
+function setDefaultLineRichMenu_(channelToken, richMenuId) {
+  const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/user/all/richmenu/' + encodeURIComponent(richMenuId), {
+    method: 'post',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code >= 300) throw new Error('ตั้งค่า Default Rich Menu ไม่สำเร็จ (HTTP ' + code + '): ' + res.getContentText());
+}
+
+function bulkLinkLineRichMenu_(channelToken, richMenuId, userIds) {
+  for (let i = 0; i < userIds.length; i += 500) {
+    const chunk = userIds.slice(i, i + 500);
+    const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/bulk/link', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + channelToken },
+      payload: JSON.stringify({ richMenuId: richMenuId, userIds: chunk }),
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() >= 300) {
+      Logger.log('bulkLink warning (HTTP ' + res.getResponseCode() + '): ' + res.getContentText());
+    }
+  }
+}
+
+function bulkUnlinkLineRichMenu_(channelToken, userIds) {
+  for (let i = 0; i < userIds.length; i += 500) {
+    const chunk = userIds.slice(i, i + 500);
+    UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/bulk/unlink', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + channelToken },
+      payload: JSON.stringify({ userIds: chunk }),
+      muteHttpExceptions: true
+    });
+  }
+}
+
+function linkSingleUserRichMenu_(channelToken, userId, richMenuId) {
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/' + encodeURIComponent(userId) + '/richmenu/' + encodeURIComponent(richMenuId), {
+    method: 'post',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    muteHttpExceptions: true
+  });
+}
+
+function unlinkSingleUserRichMenu_(channelToken, userId) {
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/user/' + encodeURIComponent(userId) + '/richmenu', {
+    method: 'delete',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    muteHttpExceptions: true
+  });
+}
+
+function deleteLineRichMenu_(channelToken, richMenuId) {
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/richmenu/' + encodeURIComponent(richMenuId), {
+    method: 'delete',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    muteHttpExceptions: true
+  });
 }
