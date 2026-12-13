@@ -32,24 +32,23 @@ function handlePhotoStampPost_(body) {
     const idToken = String(body.idToken || '').trim();
     if (!action) return psErr_('BAD_REQUEST', 'ไม่ระบุคำสั่ง psAction');
 
-    const settings = getSettingsMap_();
-    const props = PropertiesService.getScriptProperties().getProperties();
-    const loginChannelId = String(settings['LINE_LOGIN_CHANNEL_ID'] || props['LINE_LOGIN_CHANNEL_ID'] || '').trim();
+    // ใช้แคชความเร็วสูง (0 Sheet Reads เมื่อแคชอุ่น) แทนการเปิดอ่าน Google Sheet ซ้ำทุกคำสั่ง
+    const bootBundle = psGetSharedBootstrapBundle_();
+    const loginChannelId = bootBundle.loginChannelId;
     if (!loginChannelId) {
       console.error('Missing LINE_LOGIN_CHANNEL_ID in Settings or Script Properties');
       return psErr_('SERVER_ERROR', 'ยังไม่ได้ตั้งค่า LINE Login Channel ID ในหน้า "ตั้งค่า & ทีมงาน"');
     }
 
-    // ตรวจสอบ LINE ID Token บนเซิร์ฟเวอร์ทุกครั้ง (ห้ามเชื่อ userId จาก Client)
+    // ตรวจสอบ LINE ID Token บนเซิร์ฟเวอร์ทุกครั้ง (มีแคชอายุสั้นตาม exp ของ Token)
     const auth = psVerifyLineIdToken_(idToken, loginChannelId);
     if (!auth.ok) {
       return psErr_('AUTH_FAILED', 'ยืนยันตัวตน LINE ไม่สำเร็จหรือหมดอายุ กรุณาปิดแล้วเปิดหน้านี้ใหม่');
     }
 
-    const staffRec = findStaffByLineId_(auth.lineUserId);
-    const isActiveStaff = Boolean(staffRec && isTrue_(staffRec.is_active));
-    const requireAllowlist = String(settings['PS_REQUIRE_ALLOWLIST'] || props['REQUIRE_ALLOWLIST'] || 'FALSE').trim().toUpperCase() === 'TRUE';
-    const allowed = requireAllowlist ? isActiveStaff : true;
+    const staffRec = bootBundle.staffByLineId[auth.lineUserId] || null;
+    const isActiveStaff = Boolean(staffRec && staffRec.is_active);
+    const allowed = bootBundle.requireAllowlist ? isActiveStaff : true;
 
     const actor = {
       lineUserId: auth.lineUserId,
@@ -61,13 +60,14 @@ function handlePhotoStampPost_(body) {
     };
 
     if (action === 'bootstrap') {
-      return psJson_(psHandleBootstrap_(settings, actor));
+      return psJson_(psHandleBootstrap_(body, bootBundle, actor));
     }
 
     if (!actor.allowed) {
       return psErr_('NOT_ALLOWED', 'บัญชี LINE ของคุณยังไม่ได้รับอนุญาตในหน้า "ตั้งค่า & ทีมงาน"');
     }
 
+    const settings = psGetCachedSettings_();
     if (action === 'address') {
       return psJson_(psHandleAddress_(body, settings));
     }
@@ -89,43 +89,185 @@ function handlePhotoStampPost_(body) {
 }
 
 // ============================================================================
-// 2. BOOTSTRAP — ดึงงานหลัก (MainTasks), งานย่อย (SubTasks), สถานที่, ช่าง และทีม จากฐานข้อมูลจริง!
+// 2. FAST UNIFIED BOOTSTRAP CACHE — รวมการอ่านชีต 11 รอบเหลือ 0 รอบเมื่อแคชอุ่น (~15ms)!
 // ============================================================================
-function psHandleBootstrap_(settings, actor) {
-  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
-    .filter(m => isTrue_(m.is_active))
-    .sort((a, b) => Number(a.seq_no) - Number(b.seq_no))
-    .map(m => ({
-      main_task_id: m.main_task_id,
-      seq_no: Number(m.seq_no) || 0,
-      title: String(m.title || '').trim(),
-      drive_folder_url: m.drive_folder_url || ''
-    }));
+function psGetCachedSettings_() {
+  const cache = CacheService.getScriptCache();
+  try {
+    const raw = cache.get('PS_SETTINGS_V1');
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  const s = getSettingsMap_();
+  try { cache.put('PS_SETTINGS_V1', JSON.stringify(s), 300); } catch (e) {}
+  return s;
+}
 
+function psGetSharedBootstrapBundle_() {
+  const cache = CacheService.getScriptCache();
+  try {
+    const cached = cache.get('PS_BOOT_BUNDLE_V1');
+    if (cached) return JSON.parse(cached);
+  } catch (e) {}
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const settings = psGetCachedSettings_();
+  const props = PropertiesService.getScriptProperties().getProperties();
+
+  // 1) MainTasks (1 read)
+  const mainTasks = [];
+  const activeMainMap = {};
   const mtMap = {};
-  mainTasks.forEach(m => { mtMap[m.main_task_id] = m.seq_no + '. ' + m.title; });
+  const mtSheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+  if (mtSheet && mtSheet.getLastRow() > 1) {
+    const mtData = mtSheet.getDataRange().getValues();
+    for (let i = 1; i < mtData.length; i++) {
+      if (!isTrue_(mtData[i][6])) continue;
+      const id = String(mtData[i][0] || '').trim();
+      const seq = Number(mtData[i][1]) || 0;
+      const title = String(mtData[i][2] || '').trim();
+      if (!id) continue;
+      activeMainMap[id] = true;
+      mtMap[id] = seq + '. ' + title;
+      mainTasks.push({ main_task_id: id, seq_no: seq, title: title });
+    }
+    mainTasks.sort((a, b) => a.seq_no - b.seq_no);
+  }
 
+  // 2) SubTasks (1 single-pass read -> openTasks + workloadMap + suggestedJobCode พร้อมกันในรอบเดียว!)
+  const openTasks = [];
+  const workloadMap = {};
+  let maxJobNum = 0;
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  if (subSheet && subSheet.getLastRow() > 1) {
+    const subData = subSheet.getDataRange().getValues();
+    const hdr = subData[0].map(h => String(h || '').trim());
+    const colLoc = hdr.indexOf('location');
+    const colHidden = hdr.indexOf('is_hidden');
+    const colJobCode = hdr.indexOf('job_code');
+
+    for (let i = 1; i < subData.length; i++) {
+      const r = subData[i];
+      if (colJobCode > -1) {
+        const jcRaw = String(r[colJobCode] || '').trim().toUpperCase();
+        const jm = jcRaw.match(/^J(\d+)$/);
+        if (jm) maxJobNum = Math.max(maxJobNum, Number(jm[1]));
+      }
+      const mtId = String(r[1] || '').trim();
+      if (!activeMainMap[mtId]) continue;
+      if (colHidden > -1 && isTrue_(r[colHidden])) continue;
+      const status = String(r[6] || 'รอดำเนินการ').trim();
+      if (status === 'เสร็จสิ้น' || status === 'ยกเลิก' || status === 'รออนุมัติแผน') continue;
+
+      const assignee = String(r[4] || '').trim();
+      if (assignee) {
+        const names = parseAssignees_(assignee);
+        for (let k = 0; k < names.length; k++) {
+          workloadMap[names[k]] = (workloadMap[names[k]] || 0) + 1;
+        }
+      }
+
+      let dueStr = '';
+      if (r[8]) {
+        dueStr = (r[8] instanceof Date)
+          ? Utilities.formatDate(r[8], PS_TIMEZONE, 'yyyy-MM-dd')
+          : String(r[8]).slice(0, 10);
+      }
+      openTasks.push({
+        task_id: String(r[0] || ''),
+        main_task_id: mtId,
+        main_task_title: mtMap[mtId] || mtId,
+        job_code: colJobCode > -1 ? normalizeJobCode_(r[colJobCode]) : '',
+        description: String(r[3] || ''),
+        assignee: assignee,
+        status: status,
+        status_label: formatLineStatus_(status),
+        due_date: dueStr,
+        location: colLoc > -1 ? String(r[colLoc] || '') : '',
+        priority: String(r[5] || 'ปกติ')
+      });
+    }
+  }
+
+  // 3) Staff (1 read -> staffByLineId + linkedStaff)
+  const staffByLineId = {};
+  const linkedStaff = [];
+  const stSheet = ss.getSheetByName(SHEETS.STAFF);
+  if (stSheet && stSheet.getLastRow() > 1) {
+    const stData = stSheet.getDataRange().getValues();
+    for (let i = 1; i < stData.length; i++) {
+      const s = stData[i];
+      const name = String(s[1] || '').trim();
+      const role = String(s[2] || 'STAFF').trim().toUpperCase();
+      const active = isTrue_(s[6]);
+      const lineUid = String(s[7] || '').trim();
+      if (lineUid) {
+        staffByLineId[lineUid] = { staff_id: String(s[0] || ''), name: name, role: role, is_active: active };
+      }
+      if (active && lineUid) {
+        linkedStaff.push({
+          staff_id: String(s[0] || ''),
+          name: name,
+          role: role,
+          workload: workloadMap[name] || 0
+        });
+      }
+    }
+    linkedStaff.sort((a, b) => a.workload - b.workload);
+  }
+
+  // 4) Teams (1 optional read — ไม่อัปเดต Header ระหว่างอ่านเพื่อความเร็วสูงสุด)
+  const teams = [];
+  const tmSheet = ss.getSheetByName(SHEETS.TEAMS);
+  if (tmSheet && tmSheet.getLastRow() > 1) {
+    const tmData = tmSheet.getDataRange().getValues();
+    const linkedNameSet = {};
+    linkedStaff.forEach(ls => { linkedNameSet[ls.name] = true; });
+    for (let i = 1; i < tmData.length; i++) {
+      if (!isTrue_(tmData[i][3])) continue;
+      const tName = String(tmData[i][1] || '').trim();
+      const members = parseAssignees_(tmData[i][2]).filter(m => Boolean(linkedNameSet[m]));
+      if (tName && members.length > 0) {
+        teams.push({ team_id: String(tmData[i][0] || ''), name: tName, members: members });
+      }
+    }
+  }
+
+  const bundle = {
+    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    loginChannelId: String(settings['LINE_LOGIN_CHANNEL_ID'] || props['LINE_LOGIN_CHANNEL_ID'] || '').trim(),
+    requireAllowlist: String(settings['PS_REQUIRE_ALLOWLIST'] || props['REQUIRE_ALLOWLIST'] || 'FALSE').trim().toUpperCase() === 'TRUE',
+    enableAddress: String(settings['ENABLE_ADDRESS'] || 'TRUE').toUpperCase() !== 'FALSE',
+    mainTasks: mainTasks,
+    openTasks: openTasks,
+    staffByLineId: staffByLineId,
+    linkedStaff: linkedStaff,
+    teams: teams,
+    suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2)
+  };
+
+  try { cache.put('PS_BOOT_BUNDLE_V1', JSON.stringify(bundle), 600); } catch (e) {}
+  return bundle;
+}
+
+function psHandleBootstrap_(body, bundle, actor) {
   const isSup = (actor.role === 'ADMIN' || actor.role === 'SUPERVISOR');
   let openTasks = actor.allowed
-    ? getOpenTasksCache_().map(t => ({
+    ? (bundle.openTasks || []).map(t => ({
         task_id: t.task_id,
         main_task_id: t.main_task_id,
-        main_task_title: mtMap[t.main_task_id] || t.main_task_id,
-        job_code: t.job_code || '',
-        description: t.description || '',
-        assignee: t.assignee || '',
+        main_task_title: t.main_task_title,
+        job_code: t.job_code,
+        description: t.description,
+        assignee: t.assignee,
         is_mine: actor.isLinked ? isAssignedTo_(t.assignee, actor.staffName) : false,
-        status: t.status || 'รอดำเนินการ',
-        status_label: formatLineStatus_(t.status),
-        due_date: t.due_date || '',
-        location: t.location || '',
-        priority: t.priority || 'ปกติ'
+        status: t.status,
+        status_label: t.status_label,
+        due_date: t.due_date,
+        location: t.location,
+        priority: t.priority
       }))
     : [];
 
-  // กรองงานย่อยตามบัญชี LINE ของช่างที่เข้าใช้งาน:
-  // - ช่าง (STAFF): เห็นเฉพาะงานที่ได้รับมอบหมายให้ตัวเองเท่านั้น (ลดรายการที่รกและโหลดไวขึ้น)
-  // - หัวหน้างาน / Admin: เห็นงานของตัวเองขึ้นก่อน และกดสลับดู "งานทั้งหมด" ได้
   const totalOpenCount = openTasks.length;
   if (!isSup) {
     openTasks = openTasks.filter(t => t.is_mine);
@@ -134,39 +276,29 @@ function psHandleBootstrap_(settings, actor) {
   }
   const myOpenCount = openTasks.filter(t => t.is_mine).length;
 
-  // ดึงรายชื่อช่างที่ผูก LINE แล้ว + จำนวนงานค้าง + แม่แบบทีมประจำ (ใช้ในโหมดเปิดงานใหม่)
-  const workloadMap = getStaffWorkloadMap_();
-  const linkedStaff = getSheetObjects_(SHEETS.STAFF)
-    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '')
-    .map(s => ({
-      staff_id: s.staff_id,
-      name: s.name,
-      role: String(s.role || 'STAFF').toUpperCase(),
-      workload: workloadMap[s.name] || 0
-    }))
-    .sort((a, b) => a.workload - b.workload);
-
-  const teams = getActiveTeamsList_().map(t => ({
-    team_id: t.team_id,
-    name: t.name,
-    members: t.members.filter(m => linkedStaff.some(s => s.name === m))
-  })).filter(t => t.members.length > 0);
+  // หากฝั่งมือถือส่งพิกัด GPS ล่าสุดติดมาด้วยในรอบเดียว ให้แปลงที่อยู่กลับไปพร้อมกันเลย (ลดการยิง API ชนกัน 2 รอบ)
+  let inlineAddress = '';
+  if (actor.allowed && bundle.enableAddress && body && body.lat !== undefined && body.lng !== undefined) {
+    const addrRes = psHandleAddress_(body, { ENABLE_ADDRESS: 'TRUE' });
+    inlineAddress = (addrRes && addrRes.address) || '';
+  }
 
   return {
     ok: true,
     serverTime: psFormatIso_(new Date()),
-    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    orgName: bundle.orgName || 'งานอาคารสถานที่',
     staff: actor,
-    mainTasks: mainTasks,
+    mainTasks: bundle.mainTasks || [],
     openTasks: openTasks,
     myOpenCount: myOpenCount,
     totalOpenCount: totalOpenCount,
     presetLocations: PRESET_LOCATIONS,
-    staffList: linkedStaff,
-    teams: teams,
-    suggestedJobCode: generateNextJobCode_(),
+    staffList: bundle.linkedStaff || [],
+    teams: bundle.teams || [],
+    suggestedJobCode: bundle.suggestedJobCode || 'J01',
     maxPhotos: PS_MAX_PHOTOS_DEFAULT,
-    enableAddress: String(settings['ENABLE_ADDRESS'] || 'TRUE').toUpperCase() !== 'FALSE'
+    enableAddress: bundle.enableAddress,
+    address: inlineAddress
   };
 }
 
@@ -701,6 +833,7 @@ function psHandleComplete_(body, settings, actor) {
       };
     }
 
+    invalidateStaffWorkloadCache_();
     try { cache.put(doneKey, JSON.stringify(resultObj), 1800); } catch (e) {}
   } finally {
     lock.releaseLock();

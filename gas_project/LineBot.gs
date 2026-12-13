@@ -1401,6 +1401,11 @@ function runPeriodicTaskAlerts() {
       subSheet.getRange(i + 1, 17).setValue(true);
     }
   }
+
+  // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างเปิดกล้องได้ไวโดยไม่สะดุดอ่านชีต)
+  try {
+    if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_();
+  } catch (e) {}
 }
 
 // ============================================================================

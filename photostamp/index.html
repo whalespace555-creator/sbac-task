@@ -7,7 +7,8 @@
   <title>ถ่ายภาพประทับตรา & ส่งงาน — SBAC Photo Stamp</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet"></noscript>
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     :root {
@@ -739,7 +740,10 @@
   <header class="topbar">
     <h1 class="topbar-title">
       <span>📷 ถ่ายภาพประทับตรา & ส่งงาน</span>
-      <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">SBAC</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;">
+        <span id="syncBadge" class="hidden" style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄 ซิงก์...</span>
+        <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">SBAC</span>
+      </span>
     </h1>
     <div class="topbar-meta">
       <span id="staffLabel">กำลังเชื่อมต่อ LINE...</span>
@@ -1048,7 +1052,10 @@
       deviceInfo: "web",
       uploading: false,
       activeBatch: null,
-      refreshTimer: null
+      refreshTimer: null,
+      authPromise: null,
+      uiHydrated: false,
+      njJobCodeTouched: false
     };
 
     // ========================================================================
@@ -1095,10 +1102,54 @@
     }
 
     // ========================================================================
-    // 2. INIT (LIFF + LIVE DB BOOTSTRAP หรือ DEMO PREVIEW MODE)
+    // 2. INSTANT UI + LOCAL CACHE (STALE-WHILE-REVALIDATE) + LIFF BOOTSTRAP
     // ========================================================================
+    function getBootCacheKey() {
+      return "PS_BOOT_CACHE_V1_" + String(CONFIG.LIFF_ID || "DEFAULT");
+    }
+
+    function readCachedBootstrap() {
+      try {
+        const raw = localStorage.getItem(getBootCacheKey());
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.boot || !parsed.ts) return null;
+        // อายุแคชในเครื่องสูงสุด 48 ชั่วโมง (ใช้แสดงหน้าจอทันทีระหว่างรอซิงก์สด)
+        if (Date.now() - Number(parsed.ts) > 48 * 3600 * 1000) return null;
+        return parsed.boot;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveCachedBootstrap(boot) {
+      try {
+        if (!boot || !boot.ok) return;
+        localStorage.setItem(getBootCacheKey(), JSON.stringify({ ts: Date.now(), boot: boot }));
+      } catch (e) {}
+    }
+
+    function clearCachedBootstrap() {
+      try { localStorage.removeItem(getBootCacheKey()); } catch (e) {}
+    }
+
+    function setSyncBadge(text, colorHex, autoHideMs) {
+      const el = document.getElementById("syncBadge");
+      if (!el) return;
+      if (!text) { el.classList.add("hidden"); return; }
+      el.textContent = text;
+      el.style.color = colorHex || "#fde68a";
+      el.classList.remove("hidden");
+      if (autoHideMs) {
+        setTimeout(() => { if (el.textContent === text) el.classList.add("hidden"); }, autoHideMs);
+      }
+    }
+
     async function initApp() {
       STATE.previewCode = generateVerificationCode();
+      const jInp = document.getElementById("njJobCode");
+      if (jInp) jInp.addEventListener("input", () => { STATE.njJobCodeTouched = true; });
+
       const usp = new URLSearchParams(window.location.search);
       const isUnconfigured = (!CONFIG.LIFF_ID || CONFIG.LIFF_ID === "YOUR_LIFF_ID" || !CONFIG.API_URL || CONFIG.API_URL.includes("YOUR_SBAC_DEPLOYMENT_ID"));
 
@@ -1107,39 +1158,91 @@
         return;
       }
 
-      try {
-        await liff.init({ liffId: CONFIG.LIFF_ID });
-        if (!liff.isLoggedIn()) { liff.login(); return; }
-        STATE.idToken = liff.getIDToken() || "";
-        if (!STATE.idToken) {
-          showFatalError("ไม่พบ LINE ID Token", "กรุณาตรวจสอบว่าเปิด Scopes 'openid' และ 'profile' ใน LINE LIFF แล้ว");
-          return;
-        }
-        const os = (typeof liff.getOS === "function" ? liff.getOS() : "web") || "web";
-        const lv = (typeof liff.getLineVersion === "function" ? liff.getLineVersion() : "") || "";
-        STATE.deviceInfo = lv ? `${os} / LINE ${lv}` : `${os} / browser`;
+      // 1) ดึงพิกัด GPS ในเครื่องแบบไม่ยิง API ซ้ำซ้อน (0 Server Call)
+      const gpsPromise = refreshGpsLocation(false);
 
-        refreshGpsLocation(true);
-
-        const boot = await callApi({ psAction: "bootstrap" });
-        if (!boot || !boot.ok) {
-          showFatalError("โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ", (boot && (boot.message || boot.error)) || "กรุณาลองใหม่");
-          return;
-        }
-
-        if (boot.staff && boot.staff.allowed === false) {
-          showFatalError(
-            "ยังไม่ได้รับอนุญาตให้ใช้งาน",
-            `บัญชี LINE ของคุณ (${boot.staff.displayName || ""}) ยังไม่ได้ลงทะเบียนในหน้า "ตั้งค่า & ทีมงาน"\n\nรหัส LINE User ID:\n${boot.staff.lineUserId || "-"}`
-          );
-          return;
-        }
-
-        applyBootstrapData(boot);
-      } catch (err) {
-        console.error("initApp error:", err);
-        showFatalError("เชื่อมต่อระบบไม่สำเร็จ", err && err.message ? err.message : "กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
+      // 2) แสดงหน้าฟอร์ม + ปุ่มถ่ายรูปทันที (< 0.1 วินาที) จากแคชในเครื่อง ไม่ต้องติดหน้าหมุนรอ!
+      const cachedBoot = readCachedBootstrap();
+      const requestedTab = resolveRequestedTab();
+      if (cachedBoot) {
+        applyBootstrapData(cachedBoot, { fromCache: true, preserveSelection: false });
+        setSyncBadge("🔄 ซิงก์...", "#fde68a", 0);
+      } else if (requestedTab === "ATTENDANCE") {
+        // แม้เปิดครั้งแรกสุด ถ้าเป็นโหมด "การมาทำงาน" ให้แสดงปุ่ม มา/กลับ/ลา + กล้องทันที!
+        applyBootstrapData({
+          ok: true,
+          orgName: STATE.orgName,
+          staff: { staffName: "กำลังตรวจสอบบัญชี LINE...", role: "STAFF", lineUserId: "", isLinked: true },
+          mainTasks: [],
+          openTasks: [],
+          presetLocations: [],
+          staffList: [],
+          teams: [],
+          suggestedJobCode: "J01"
+        }, { fromCache: true, preserveSelection: false });
+        setSyncBadge("🔄 เชื่อมต่อ...", "#fde68a", 0);
       }
+
+      // 3) เชื่อมต่อ LIFF + ซิงก์ข้อมูลล่าสุดจากฐานข้อมูลในพื้นหลัง
+      STATE.authPromise = (async () => {
+        try {
+          await liff.init({ liffId: CONFIG.LIFF_ID });
+          if (!liff.isLoggedIn()) { liff.login(); return false; }
+          STATE.idToken = liff.getIDToken() || "";
+          if (!STATE.idToken) {
+            showFatalError("ไม่พบ LINE ID Token", "กรุณาตรวจสอบว่าเปิด Scopes 'openid' และ 'profile' ใน LINE LIFF แล้ว");
+            return false;
+          }
+          const os = (typeof liff.getOS === "function" ? liff.getOS() : "web") || "web";
+          const lv = (typeof liff.getLineVersion === "function" ? liff.getLineVersion() : "") || "";
+          STATE.deviceInfo = lv ? `${os} / LINE ${lv}` : `${os} / browser`;
+
+          // รอพิกัดแคชจากมือถือไม่เกิน 150ms เพื่อแนบไปขอที่อยู่ในรอบเดียวกับ bootstrap (ประหยัด 1 HTTP Request)
+          await Promise.race([gpsPromise, new Promise(r => setTimeout(r, 150))]);
+          const bootPayload = { psAction: "bootstrap" };
+          if (STATE.gps.lat !== null && STATE.gps.lng !== null) {
+            bootPayload.lat = STATE.gps.lat;
+            bootPayload.lng = STATE.gps.lng;
+          }
+
+          const boot = await callApi(bootPayload);
+          if (!boot || !boot.ok) {
+            if (!STATE.uiHydrated) {
+              showFatalError("โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ", (boot && (boot.message || boot.error)) || "กรุณาลองใหม่");
+              return false;
+            }
+            setSyncBadge("⚠️ ออฟไลน์", "#fca5a5", 4000);
+            return true;
+          }
+
+          if (boot.staff && boot.staff.allowed === false) {
+            clearCachedBootstrap();
+            showFatalError(
+              "ยังไม่ได้รับอนุญาตให้ใช้งาน",
+              `บัญชี LINE ของคุณ (${boot.staff.displayName || ""}) ยังไม่ได้ลงทะเบียนในหน้า "ตั้งค่า & ทีมงาน"\n\nรหัส LINE User ID:\n${boot.staff.lineUserId || "-"}`
+            );
+            return false;
+          }
+
+          if (boot.address && !STATE.gps.address) {
+            STATE.gps.address = boot.address;
+            if (STATE.photos.length > 0) schedulePreviewRefresh();
+          }
+
+          saveCachedBootstrap(boot);
+          applyBootstrapData(boot, { fromCache: false, preserveSelection: STATE.uiHydrated });
+          setSyncBadge("✅ ล่าสุด", "#86efac", 2200);
+          return true;
+        } catch (err) {
+          console.error("initApp error:", err);
+          if (!STATE.uiHydrated) {
+            showFatalError("เชื่อมต่อระบบไม่สำเร็จ", err && err.message ? err.message : "กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
+            return false;
+          }
+          setSyncBadge("⚠️ ซิงก์ช้า", "#fca5a5", 4000);
+          return Boolean(STATE.idToken);
+        }
+      })();
     }
 
     function startDemoPreviewMode() {
@@ -1171,7 +1274,16 @@
       });
     }
 
-    function applyBootstrapData(boot) {
+    function applyBootstrapData(boot, opts) {
+      const options = opts || {};
+      const preserve = Boolean(options.preserveSelection && STATE.uiHydrated);
+      const prevMode = STATE.mode;
+      const prevStatus = STATE.selectedStatus;
+      const prevTaskId = STATE.selectedTask ? STATE.selectedTask.task_id : "";
+      const prevScope = STATE.taskScope;
+      const mtSel = document.getElementById("njMainTask");
+      const prevMtVal = mtSel ? mtSel.value : "";
+
       STATE.orgName = boot.orgName || "งานอาคารสถานที่";
       STATE.staff = boot.staff || STATE.staff;
       STATE.mainTasks = boot.mainTasks || [];
@@ -1196,29 +1308,59 @@
       document.getElementById("scopeAllCount").textContent = allCnt;
       document.getElementById("finScopeMineCount").textContent = mineCnt;
       document.getElementById("finScopeAllCount").textContent = allCnt;
-      STATE.taskScope = sup ? (mineCnt > 0 ? "MINE" : "ALL") : "MINE";
+      STATE.taskScope = (preserve && sup) ? prevScope : (sup ? (mineCnt > 0 ? "MINE" : "ALL") : "MINE");
       syncTaskScopeButtons();
 
       // เติม dropdown งานหลัก (MainTasks) จากฐานข้อมูลจริง + ตัวเลือกเพิ่มงานหลักใหม่
-      const mtSel = document.getElementById("njMainTask");
       mtSel.innerHTML =
         STATE.mainTasks.map(m => `<option value="${escapeHtml(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join("") +
         `<option value="__NEW__">➕ ไม่มีในรายการ (พิมพ์ชื่องานหลักใหม่...)</option>`;
-      document.getElementById("njJobCode").value = boot.suggestedJobCode || "J01";
-
-      // รองรับเปิดตรงเข้าแท็บจากปุ่ม Rich Menu (?tab=PROGRESS / ATTENDANCE / FINANCE / NEW_JOB)
-      const requestedTab = resolveRequestedTab();
-      if (requestedTab) {
-        switchMode(requestedTab);
-      } else {
-        renderStatusButtons();
+      if (preserve && prevMtVal && (prevMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevMtVal))) {
+        mtSel.value = prevMtVal;
       }
+      if (!preserve || !STATE.njJobCodeTouched) {
+        document.getElementById("njJobCode").value = boot.suggestedJobCode || "J01";
+      }
+
+      if (preserve) {
+        STATE.mode = prevMode;
+        // ตรวจสอบว่าสถานะที่เลือกไว้ยังได้รับอนุญาตตามสิทธิ์จริงหรือไม่
+        const allowedList = prevMode === "PROGRESS"
+          ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
+          : (prevMode === "FINANCE" ? FINANCE_BUTTONS.filter(b => !b.supOnly || sup) : ATTENDANCE_BUTTONS);
+        if (prevMode !== "NEW_JOB" && allowedList.some(b => b.tag === prevStatus)) {
+          STATE.selectedStatus = prevStatus;
+        } else if (prevMode === "PROGRESS") {
+          STATE.selectedStatus = "กำลังทำงาน";
+        } else if (prevMode === "FINANCE") {
+          STATE.selectedStatus = "ขอซื้ออะไหล่";
+        }
+        // ผูกใบงานที่ผู้ใช้แตะเลือกไว้แล้วเข้ากับข้อมูลล่าสุด
+        if (prevTaskId) {
+          const freshTask = STATE.openTasks.find(t => t.task_id === prevTaskId) || null;
+          STATE.selectedTask = freshTask;
+          if (!freshTask) {
+            ["selectedTaskBar", "finSelectedTaskBar"].forEach(id => document.getElementById(id).classList.add("hidden"));
+          }
+        }
+        renderStatusButtons();
+      } else {
+        const requestedTab = resolveRequestedTab();
+        if (requestedTab) {
+          switchMode(requestedTab);
+        } else {
+          renderStatusButtons();
+        }
+      }
+
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
       renderNewJobHelpers();
       renderThumbnails();
       updateSendButtonState();
+      if (preserve && STATE.photos.length > 0) schedulePreviewRefresh();
 
+      STATE.uiHydrated = true;
       document.getElementById("screenLoading").classList.add("hidden");
       document.getElementById("screenForm").classList.remove("hidden");
       document.getElementById("footerBar").classList.remove("hidden");
@@ -1544,6 +1686,17 @@
       }
 
       const toAdd = files.slice(0, Math.max(0, remaining));
+      // ขอชื่อที่อยู่ GPS แบบ Lazy เฉพาะเมื่อผู้ใช้เลือกรูปจริง (และยังไม่มีชื่อที่อยู่) เพื่อไม่ไปแย่งแบนด์วิดท์ตอนเปิดหน้า
+      if (STATE.enableAddress && !STATE.demoMode && STATE.idToken && STATE.gps.lat !== null && !STATE.gps.address) {
+        callApi({ psAction: "address", lat: STATE.gps.lat, lng: STATE.gps.lng })
+          .then(aRes => {
+            if (aRes && aRes.ok && aRes.address) {
+              STATE.gps.address = aRes.address;
+              if (STATE.photos.length > 0) schedulePreviewRefresh();
+            }
+          })
+          .catch(() => {});
+      }
       for (const file of toAdd) {
         let captureDate = new Date();
         let exifFound = false;
@@ -1975,6 +2128,14 @@
         return;
       }
 
+      // หากผู้ใช้กดส่งเร็วมากก่อนที่การเชื่อมต่อ LIFF พื้นหลังจะเสร็จ ให้รอจนได้ idToken ก่อนเริ่มอัปโหลด
+      if (!STATE.idToken && STATE.authPromise) {
+        showFormAlert("⏳ กำลังยืนยันตัวตน LINE สักครู่...");
+        const authOk = await STATE.authPromise;
+        showFormAlert("");
+        if (!authOk || !STATE.idToken) return;
+      }
+
       STATE.uploading = true;
       updateSendButtonState();
       document.getElementById("screenForm").classList.add("hidden");
@@ -2150,6 +2311,19 @@
         });
         STATE.photos = [];
 
+        // ซิงก์แคชในเครื่องแบบเงียบๆ หลังบันทึกสำเร็จ เพื่อให้อัปเดตรายการงานค้างล่าสุดไว้พร้อมสำหรับการเปิดครั้งถัดไป
+        if (!STATE.demoMode && STATE.idToken) {
+          callApi({ psAction: "bootstrap" })
+            .then(freshBoot => {
+              if (freshBoot && freshBoot.ok) {
+                saveCachedBootstrap(freshBoot);
+                STATE.openTasks = freshBoot.openTasks || STATE.openTasks;
+                STATE.mainTasks = freshBoot.mainTasks || STATE.mainTasks;
+              }
+            })
+            .catch(() => {});
+        }
+
         document.getElementById("screenUpload").classList.add("hidden");
         document.getElementById("successCode").textContent = res.verificationCode || batch.verificationCode;
         document.getElementById("successDetails").innerHTML =
@@ -2201,14 +2375,17 @@
     function resetForNewSubmission() {
       STATE.previewCode = generateVerificationCode();
       STATE.activeBatch = null;
+      STATE.njJobCodeTouched = false;
       document.getElementById("noteInput").value = "";
       document.getElementById("njDescription").value = "";
       document.getElementById("screenSuccess").classList.add("hidden");
       document.getElementById("screenForm").classList.remove("hidden");
       document.getElementById("footerBar").classList.remove("hidden");
+      renderTaskList("PROGRESS");
+      renderTaskList("FINANCE");
       renderThumbnails();
       updateSendButtonState();
-      refreshGpsLocation(true);
+      refreshGpsLocation(false);
     }
 
     function showFatalError(title, desc) {

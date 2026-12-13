@@ -704,6 +704,7 @@ function createMainTask(token, payload) {
       now
     ]);
 
+    invalidateStaffWorkloadCache_();
     return {
       success: true,
       mainTask: {
@@ -740,6 +741,7 @@ function updateMainTask(token, payload) {
           folder.setName(formatFolderName_(newSeq, newTitle));
         } catch (e) {}
       }
+      invalidateStaffWorkloadCache_();
       return { success: true };
     }
   }
@@ -1411,6 +1413,7 @@ function saveTeamPreset(token, payload) {
         sheet.getRange(i + 1, 2).setValue(name);
         sheet.getRange(i + 1, 3).setValue(membersStr);
         sheet.getRange(i + 1, 4).setValue(payload.is_active !== false);
+        invalidateStaffWorkloadCache_();
         return { success: true, team_id: payload.team_id };
       }
     }
@@ -1423,6 +1426,7 @@ function saveTeamPreset(token, payload) {
   }
   const newId = 'TM-' + padZero_(maxNum + 1, 3);
   sheet.appendRow([newId, name, membersStr, true, now]);
+  invalidateStaffWorkloadCache_();
   return { success: true, team_id: newId };
 }
 
@@ -1433,6 +1437,7 @@ function deleteTeamPreset(token, teamId) {
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(teamId)) {
       sheet.deleteRow(i + 1);
+      invalidateStaffWorkloadCache_();
       return { success: true };
     }
   }
@@ -1469,6 +1474,7 @@ function deleteStaffMember(token, staffId) {
   }
 
   sheet.deleteRow(targetRow);
+  invalidateStaffWorkloadCache_();
   return { success: true };
 }
 
@@ -1496,6 +1502,7 @@ function saveStaffMember(token, payload) {
         const lineUid = String(payload.line_user_id || '').trim();
         sheet.getRange(i + 1, 7).setValue(isAct);
         sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(lineUid);
+        invalidateStaffWorkloadCache_();
         if (lineUid) { try { syncUserRichMenu_(lineUid, isAct ? role : 'INACTIVE'); } catch (e) {} }
         return { success: true };
       }
@@ -1516,6 +1523,7 @@ function saveStaffMember(token, payload) {
   ]]);
   sheet.getRange(newRow, 4).setNumberFormat('@').setValue(pin);
   sheet.getRange(newRow, 8).setNumberFormat('@').setValue(newLineUid);
+  invalidateStaffWorkloadCache_();
   if (newLineUid) { try { syncUserRichMenu_(newLineUid, role); } catch (e) {} }
   return { success: true, staff_id: newId };
 }
@@ -1534,6 +1542,7 @@ function saveSystemSettings(token, payload) {
       setSettingValue_(key, String(payload[key]));
     }
   });
+  invalidateStaffWorkloadCache_();
   return { success: true };
 }
 
@@ -1823,8 +1832,7 @@ function getStaffWorkloadMap_() {
 function invalidateStaffWorkloadCache_() {
   try {
     const c = CacheService.getScriptCache();
-    c.remove('STAFF_WORKLOAD_CACHE');
-    c.remove('OPEN_TASKS_CACHE');
+    c.removeAll(['STAFF_WORKLOAD_CACHE', 'OPEN_TASKS_CACHE', 'PS_BOOT_BUNDLE_V1', 'PS_SETTINGS_V1']);
   } catch (e) {}
 }
 
