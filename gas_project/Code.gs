@@ -549,7 +549,12 @@ function getDashboardData(token) {
     .filter(m => isTrue_(m.is_active))
     .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
 
-  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS);
+  const activeMainMap = {};
+  mainTasks.forEach(m => { activeMainMap[String(m.main_task_id)] = true; });
+
+  // กรองเฉพาะงานย่อยที่อยู่ภายใต้งานหลักที่ยังใช้งานอยู่ (ป้องกันงานค้างจากงานหลักที่ถูกลบไปแล้ว)
+  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => Boolean(activeMainMap[String(t.main_task_id)]));
   const logs = getSheetObjects_(SHEETS.TASK_LOGS);
 
   // นับจำนวนรูปภาพและจำนวนประวัติอัปเดตต่อ task_id
@@ -611,10 +616,15 @@ function getReportData(token) {
     .filter(m => isTrue_(m.is_active))
     .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
 
-  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS).map(t => ({
-    ...t,
-    progress: Number(t.progress) || 0
-  }));
+  const activeMainMap = {};
+  mainTasks.forEach(m => { activeMainMap[String(m.main_task_id)] = true; });
+
+  const subTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => Boolean(activeMainMap[String(t.main_task_id)]))
+    .map(t => ({
+      ...t,
+      progress: Number(t.progress) || 0
+    }));
 
   const logs = getSheetObjects_(SHEETS.TASK_LOGS).map(l => {
     let fileIds = [];
@@ -742,13 +752,66 @@ function deleteMainTask(token, mainTaskId) {
   const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
   const data = sheet.getDataRange().getValues();
 
+  let found = false;
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(mainTaskId)) {
-      sheet.getRange(i + 1, 7).setValue(false); // Soft delete
-      return { success: true };
+      sheet.getRange(i + 1, 7).setValue(false); // Soft delete MainTask
+      found = true;
+      break;
     }
   }
-  throw new Error('ไม่พบงานหลักที่ต้องการลบ');
+  if (!found) throw new Error('ไม่พบงานหลักที่ต้องการลบ');
+
+  // ลบรายการย่อย (SubTasks) ที่สังกัดงานหลักนี้ด้วย เพื่อไม่ให้เหลือเป็นงานค้างในกราฟ/การ์ดแจ้งเตือน
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  if (subSheet && subSheet.getLastRow() > 1) {
+    const subData = subSheet.getDataRange().getValues();
+    for (let r = subData.length - 1; r >= 1; r--) {
+      if (String(subData[r][1]) === String(mainTaskId)) {
+        subSheet.deleteRow(r + 1);
+      }
+    }
+  }
+  invalidateStaffWorkloadCache_();
+  return { success: true };
+}
+
+/**
+ * ฟังก์ชันสำหรับกดรันทำความสะอาดรายการย่อยที่ค้างจากงานหลักที่ถูกลบไปแล้ว (รันจาก Apps Script ได้ทันที)
+ */
+function cleanupOrphanSubTasks() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const activeMap = getActiveMainTaskIdMap_();
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  let removed = 0;
+  if (subSheet && subSheet.getLastRow() > 1) {
+    const subData = subSheet.getDataRange().getValues();
+    for (let r = subData.length - 1; r >= 1; r--) {
+      const mtId = String(subData[r][1] || '').trim();
+      if (!mtId || !activeMap[mtId]) {
+        subSheet.deleteRow(r + 1);
+        removed++;
+      }
+    }
+  }
+  invalidateStaffWorkloadCache_();
+  Logger.log('cleanupOrphanSubTasks: removed ' + removed + ' orphan row(s)');
+  return { success: true, removed: removed };
+}
+
+function getActiveMainTaskIdMap_() {
+  const map = {};
+  getSheetObjects_(SHEETS.MAIN_TASKS).forEach(m => {
+    if (isTrue_(m.is_active) && m.main_task_id) {
+      map[String(m.main_task_id)] = true;
+    }
+  });
+  return map;
+}
+
+function getActiveSubTasks_() {
+  const activeMap = getActiveMainTaskIdMap_();
+  return getSheetObjects_(SHEETS.SUB_TASKS).filter(t => Boolean(activeMap[String(t.main_task_id)]));
 }
 
 // ============================================================================
@@ -1737,14 +1800,17 @@ function getStaffWorkloadMap_() {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const activeMainMap = getActiveMainTaskIdMap_();
   const map = {};
   if (sheet && sheet.getLastRow() > 1) {
-    // อ่านเฉพาะคอลัมน์ E (ผู้รับผิดชอบ), F (ความเร่งด่วน), G (สถานะ) เพื่อความเร็วสูงสุด
-    const vals = sheet.getRange(2, 5, sheet.getLastRow() - 1, 3).getValues();
+    // อ่านคอลัมน์ B (main_task_id) ถึง G (สถานะ) เพื่อกรองเฉพาะงานหลักที่ยังใช้งานอยู่
+    const vals = sheet.getRange(2, 2, sheet.getLastRow() - 1, 6).getValues();
     for (let i = 0; i < vals.length; i++) {
-      const status = String(vals[i][2] || '').trim();
+      const mtId = String(vals[i][0] || '').trim();
+      if (!activeMainMap[mtId]) continue;
+      const status = String(vals[i][5] || '').trim();
       if (status === 'เสร็จสิ้น' || status === 'ยกเลิก') continue;
-      const names = parseAssignees_(vals[i][0]);
+      const names = parseAssignees_(vals[i][3]);
       for (let k = 0; k < names.length; k++) {
         map[names[k]] = (map[names[k]] || 0) + 1;
       }
@@ -1802,7 +1868,7 @@ function getOpenTasksCache_() {
   if (cached) {
     try { return JSON.parse(cached); } catch (e) {}
   }
-  const openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+  const openTasks = getActiveSubTasks_()
     .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก' && t.status !== 'รออนุมัติแผน')
     .map(t => ({
       task_id: t.task_id,

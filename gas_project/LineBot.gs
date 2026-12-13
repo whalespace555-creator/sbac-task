@@ -383,7 +383,7 @@ function handleLineMessage_(channelToken, ev) {
       }]);
       return;
     }
-    const openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    const openTasks = getActiveSubTasks_()
       .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
       .slice(0, 15);
     if (!openTasks.length) {
@@ -1241,7 +1241,7 @@ function sendDailyScheduleSummary() {
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+  const openTasks = getActiveSubTasks_()
     .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
   const staffList = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
 
@@ -1306,6 +1306,8 @@ function runPeriodicTaskAlerts() {
 
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
+    const mtObj = mainMap[row[1]];
+    if (!mtObj || !isTrue_(mtObj.is_active)) continue;
     const status = String(row[6] || '').trim();
     if (status === 'เสร็จสิ้น' || status === 'ยกเลิก') continue;
 
@@ -3194,7 +3196,7 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
 
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const todayDate = new Date(todayIso + 'T00:00:00');
-  let openTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+  let openTasks = getActiveSubTasks_()
     .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
 
   if (filterBySelf) {
@@ -3382,7 +3384,7 @@ function replyMenuTasksByStaff_(channelToken, replyToken, staffId) {
 
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const todayDate = new Date(todayIso + 'T00:00:00');
-  const list = getSheetObjects_(SHEETS.SUB_TASKS)
+  const list = getActiveSubTasks_()
     .filter(t => isAssignedTo_(t.assignee, staff.name) && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
     .map(t => {
       let lateDays = 0;
