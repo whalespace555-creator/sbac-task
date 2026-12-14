@@ -1264,9 +1264,10 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
     now
   ]);
 
-  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ ยกเว้นขอโอนเงินใช้พื้นหลังเหลืองตัวอักษรแดงเข้ม
+  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ขอโอนเงิน = แดงเข้ม, โอนเงินเรียบร้อย = เขียวเข้ม)
   const isTransfer = (draft.tag === 'โอนเงินมาหน่อย');
-  const txtColor = isTransfer ? '#991b1b' : '#000000';
+  const isTransferDone = (draft.tag === 'โอนเงินเรียบร้อย');
+  const txtColor = isTransfer ? '#991b1b' : (isTransferDone ? '#166534' : '#000000');
   const theme = getTagHeaderTheme_(draft.tag);
   const bodyRows = [
     { type: 'text', text: '💰 หมวด: การเบิกเงิน / จัดซื้อทั่วไป (เติมน้ำมัน)', weight: 'bold', size: 'sm', wrap: true, color: txtColor },
@@ -1690,21 +1691,22 @@ function getLineStatusTheme_(status, dueDate) {
 function buildStatusResponseFlex_(info) {
   const combinedHint = (String(info.statusTag || '') + ' ' + String(info.status || '') + ' ' + String(info.title || '') + ' ' + String(info.event || '')).trim();
   const isTransferReq = Boolean(info.isTransferRequest || combinedHint.includes('โอนเงินมาหน่อย') || combinedHint.includes('ขอโอนเงิน'));
+  const isTransferDone = Boolean(!isTransferReq && combinedHint.includes('โอนเงินเรียบร้อย'));
   const isFinance = Boolean(
-    info.isFinance || isTransferReq ||
+    info.isFinance || isTransferReq || isTransferDone ||
     combinedHint.includes('ขอซื้ออะไหล่') || combinedHint.includes('อนุมัติให้ซื้อของ') ||
     combinedHint.includes('อนุมัติซื้ออะไหล่') || combinedHint.includes('ไม่อนุมัติซื้ออะไหล่') ||
-    combinedHint.includes('โอนเงินเรียบร้อย') || combinedHint.includes('รับของเรียบร้อย') ||
-    combinedHint.includes('การเบิกเงิน')
+    combinedHint.includes('รับของเรียบร้อย') || combinedHint.includes('การเบิกเงิน')
   );
 
-  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ยกเว้นขอโอนเงิน = พื้นหลังเหลืองตัวอักษรแดงเข้ม!)
+  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ขอโอนเงิน = แดงเข้ม #991b1b, โอนเงินเรียบร้อย = เขียวเข้ม #166534)
+  const finTextColor = isTransferReq ? '#991b1b' : (isTransferDone ? '#166534' : '#000000');
   const theme = isFinance
     ? {
         headerBg: '#facc15',
-        headerTextColor: isTransferReq ? '#991b1b' : '#000000',
+        headerTextColor: finTextColor,
         bodyBg: '#fef08a',
-        textColor: isTransferReq ? '#991b1b' : '#000000',
+        textColor: finTextColor,
         label: String(info.statusTag || info.status || 'การเบิกเงิน')
       }
     : Object.assign({ headerTextColor: '#ffffff' }, getLineStatusTheme_(info.status, info.dueDate));
