@@ -614,7 +614,7 @@ function psHandleComplete_(body, settings, actor) {
         taskId, mainTaskId, subNo, desc, assigneeStr,
         psLimit_(body.priority, 20) || 'ปกติ', 'รอดำเนินการ', 0, dueDate,
         finalNote, nowStr, nowStr, '', 'NONE', false, false, false, 0,
-        fileUrls[0] || '', location, false, jobCode, '', ''
+        fileUrls[0] || '', location, false, jobCode, '', '', actor.staffName || ''
       ]);
       invalidateStaffWorkloadCache_();
 
@@ -633,9 +633,12 @@ function psHandleComplete_(body, settings, actor) {
         dueDate: dueDate,
         assignee: assigneeStr || 'ยังไม่ระบุ',
         status: 'รอเริ่มงาน',
+        statusTag: 'เปิดงานใหม่',
         note: finalNote,
         photoCount: received,
         updatedBy: actor.staffName,
+        assignedBy: actor.staffName || '',
+        notifyCategory: 'NEW_JOB',
         folderUrl: folderInfo.url,
         photoFileId: fileIds[0] || '',
         notifyAssigneeDirect: true,
@@ -712,12 +715,17 @@ function psHandleComplete_(body, settings, actor) {
         taskDesc: note || statusTag || 'รายการเบิกเงิน / เติมน้ำมัน',
         assignee: actor.staffName,
         status: statusTag || 'การเบิกเงิน',
+        statusTag: statusTag || 'การเบิกเงิน',
         note: finalNote,
         photoCount: received,
         updatedBy: actor.staffName,
+        notifyCategory: 'FINANCE',
+        isFinance: true,
+        isTransferRequest: (statusTag === 'โอนเงินมาหน่อย'),
+        isTaskLinked: false,
         folderUrl: folderInfo.url,
         photoFileId: fileIds[0] || '',
-        notifyAssigneeDirect: true,
+        notifyAssigneeDirect: false,
         actorLineUserId: actor.lineUserId,
         forceLine: true
       };
@@ -793,33 +801,50 @@ function psHandleComplete_(body, settings, actor) {
       subSheet.getRange(rowIdx, 12).setValue(nowStr);
       invalidateStaffWorkloadCache_();
 
+      const finTags = ['ขอซื้ออะไหล่', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินมาหน่อย', 'โอนเงินเรียบร้อย', 'รับของเรียบร้อย'];
+      const isFinAction = (mode === 'FINANCE' || finTags.indexOf(statusTag) > -1);
+      const isTransferReq = (statusTag === 'โอนเงินมาหน่อย');
+      const taskAssigner = resolveTaskAssignerName_(taskRow, taskId);
       const jobCode = String(taskRow[21] || '').trim();
       if (triggerPartsApproval) {
         partsApprovalJob = {
           taskId: taskId,
+          jobCode: jobCode,
           requesterLineId: actor.lineUserId,
           folderInfo: folderInfo,
           taskDesc: taskRow[3],
+          assignee: taskRow[4] || actor.staffName,
+          assignedBy: taskAssigner,
           senderName: actor.staffName,
           note: finalNote,
+          photoCount: received,
           driveFileId: fileIds[0] || ''
         };
       } else {
+        const shouldPushAssignees = isFinAction
+          ? (statusTag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || statusTag === 'โอนเงินเรียบร้อย')
+          : (statusTag === 'ปิดงาน' || statusTag === 'ยกเลิกงาน');
         notifyJob = {
-          event: '📷 ' + (statusTag || 'อัปเดตงาน') + ' (Photo Stamp ' + received + ' รูป)',
+          event: (isFinAction ? '💰 ' : '📷 ') + (statusTag || 'อัปเดตงาน') + ' (Photo Stamp ' + received + ' รูป)',
           mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
           taskDesc: taskRow[3],
           jobCode: jobCode,
           location: taskRow[19] || '',
           dueDate: taskRow[8] ? String(taskRow[8]).slice(0, 10) : '',
           assignee: taskRow[4] || actor.staffName,
-          status: newStatus + ' (' + newProgress + '%)',
+          status: isFinAction ? statusTag : (newStatus + ' (' + newProgress + '%)'),
+          statusTag: statusTag || newStatus,
           note: finalNote,
           photoCount: received,
           updatedBy: actor.staffName,
+          assignedBy: taskAssigner,
+          notifyCategory: isFinAction ? 'FINANCE' : 'PROGRESS',
+          isFinance: isFinAction,
+          isTransferRequest: isTransferReq,
+          isTaskLinked: true,
           folderUrl: folderInfo.url,
           photoFileId: fileIds[0] || '',
-          notifyAssigneeDirect: notifyAssigneeDirect,
+          notifyAssigneeDirect: shouldPushAssignees,
           actorLineUserId: actor.lineUserId,
           forceLine: true
         };
@@ -845,20 +870,16 @@ function psHandleComplete_(body, settings, actor) {
     lock.releaseLock();
   }
 
-  // ส่งแจ้งเตือน LINE นอก Lock (ส่งเข้ากลุ่ม + หัวหน้างาน + Admin + ช่างที่เกี่ยวข้องทุกคน พร้อมสรุปผลส่งกลับหน้าจอ)
+  // ส่งแจ้งเตือน LINE นอก Lock ตามกฎข้อ 1-4 (เจาะจงผู้รับ ไม่หว่าน Admin/หัวหน้าคนอื่น และห้ามส่งปุ่มอนุมัติให้ช่าง!)
   let lineNotifyInfo = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   try {
     if (partsApprovalJob && channelToken) {
-      const card = buildPartsApprovalFlex_(
-        partsApprovalJob.taskId, partsApprovalJob.requesterLineId,
-        partsApprovalJob.folderInfo, partsApprovalJob.taskDesc,
-        partsApprovalJob.senderName, partsApprovalJob.note, partsApprovalJob.driveFileId
-      );
-      lineNotifyInfo = psPushToSupervisorsAndGroup_(channelToken, settings, [card], actor.lineUserId);
+      lineNotifyInfo = psDispatchPartsApproval_(channelToken, partsApprovalJob, actor.lineUserId);
     } else if (notifyJob) {
       lineNotifyInfo = sendNotification_(notifyJob) || lineNotifyInfo;
     } else if (attPushText && channelToken) {
-      lineNotifyInfo = psPushToSupervisorsAndGroup_(channelToken, settings, [{ type: 'text', text: attPushText }], actor.lineUserId);
+      // กฎ 4a.ii & 4c: แจ้งการมาทำงาน -> ส่งเฉพาะหัวหน้างานที่มอบหมายงานให้ช่างคนนั้น + ยืนยันให้ช่าง (ห้ามส่ง Admin!)
+      lineNotifyInfo = psPushAttendanceToSupervisors_(channelToken, actor.staffName, [{ type: 'text', text: attPushText }], actor.lineUserId);
     }
   } catch (notifyErr) {
     console.error('PhotoStamp LINE notify non-blocking error: ' + notifyErr.message);
@@ -870,19 +891,83 @@ function psHandleComplete_(body, settings, actor) {
   return resultObj;
 }
 
-function psPushToSupervisorsAndGroup_(channelToken, settings, messages, actorLineUserId) {
+/**
+ * ส่งคำขอซื้ออะไหล่แบบแยกการ์ดตามสิทธิ์:
+ * - Admin: ได้การ์ดเหลืองอักษรดำพร้อมปุ่ม ✅ อนุมัติ / ❌ ไม่อนุมัติ
+ * - ช่างผู้ขอ & หัวหน้างานที่มอบหมายงานนั้น (ถ้าไม่ใช่ Admin): ได้การ์ดเหลืองอักษรดำแบบอ่านอย่างเดียว (ไม่มีปุ่มอนุมัติ!)
+ */
+function psDispatchPartsApproval_(channelToken, job, actorLineUserId) {
+  const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
+  if (!channelToken) { report.skippedReason = 'NO_TOKEN'; return report; }
+
+  const approvalCard = buildPartsApprovalFlex_(
+    job.taskId, job.requesterLineId, job.folderInfo,
+    job.taskDesc, job.senderName, job.note, job.driveFileId
+  );
+  const infoCard = buildStatusResponseFlex_({
+    title: '🛒 ส่งคำขอซื้ออะไหล่เรียบร้อย (รอ Admin อนุมัติ)',
+    mainTaskTitle: job.folderInfo.seqNo + '. ' + job.folderInfo.title,
+    taskDesc: job.taskDesc,
+    jobCode: job.jobCode || '',
+    assignee: job.assignee || job.senderName,
+    status: 'ขอซื้ออะไหล่ (รออนุมัติ)',
+    statusTag: 'ขอซื้ออะไหล่',
+    note: job.note || '',
+    photoCount: job.photoCount || 0,
+    updatedBy: job.senderName,
+    folderUrl: job.folderInfo.url || '',
+    isFinance: true
+  });
+
+  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+  const adminIds = new Set();
+  activeStaff.forEach(s => {
+    if (String(s.role || '').trim().toUpperCase() === 'ADMIN') adminIds.add(String(s.line_user_id).trim());
+  });
+
+  const infoIds = new Set();
+  if (actorLineUserId && isValidLineTargetId_(actorLineUserId) && !adminIds.has(String(actorLineUserId).trim())) {
+    infoIds.add(String(actorLineUserId).trim());
+  }
+  const assigner = String(job.assignedBy || '').trim();
+  if (assigner) {
+    const supMatch = activeStaff.find(s =>
+      String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === assigner
+    );
+    if (supMatch && !adminIds.has(String(supMatch.line_user_id).trim())) {
+      infoIds.add(String(supMatch.line_user_id).trim());
+    }
+  }
+
+  report.targetCount = adminIds.size + infoIds.size;
+  adminIds.forEach(aid => {
+    try {
+      sendLinePush_(channelToken, aid, [approvalCard]);
+      report.sentCount++;
+    } catch (err) {
+      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
+    }
+  });
+  infoIds.forEach(uid => {
+    try {
+      sendLinePush_(channelToken, uid, [infoCard]);
+      report.sentCount++;
+    } catch (err) {
+      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
+    }
+  });
+  return report;
+}
+
+/**
+ * ส่งการแจ้งการมาทำงาน (มา/กลับ/ลา) เฉพาะหัวหน้างานที่มอบหมายงานให้ช่างคนนั้น + ยืนยันผู้ส่ง (ห้ามส่ง Admin!)
+ */
+function psPushAttendanceToSupervisors_(channelToken, staffName, messages, actorLineUserId) {
   const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   if (!channelToken) { report.skippedReason = 'NO_TOKEN'; return report; }
   const targets = new Set();
-  const gid = String((settings && settings['LINE_GROUP_ID']) || '').trim();
-  if (isValidLineTargetId_(gid)) targets.add(gid);
   if (actorLineUserId && isValidLineTargetId_(actorLineUserId)) targets.add(String(actorLineUserId).trim());
-
-  getSheetObjects_(SHEETS.STAFF).forEach(s => {
-    if (!isTrue_(s.is_active) || !isValidLineTargetId_(s.line_user_id)) return;
-    const r = String(s.role || '').trim().toUpperCase();
-    if (r === 'ADMIN' || r === 'SUPERVISOR') targets.add(String(s.line_user_id).trim());
-  });
+  resolveAttendanceSupervisorIds_(staffName).forEach(uid => targets.add(uid));
 
   report.targetCount = targets.size;
   targets.forEach(toId => {

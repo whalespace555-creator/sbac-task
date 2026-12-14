@@ -109,7 +109,7 @@ function setupDatabase() {
     'created_at', 'updated_at', 'scheduled_at', 'notify_lead_type',
     'notified_prejob', 'notified_delay', 'notified_completion',
     'rework_count', 'initial_photo_url', 'location', 'is_hidden',
-    'job_code', 'plan_submitted_by', 'plan_cutoff_at'
+    'job_code', 'plan_submitted_by', 'plan_cutoff_at', 'assigned_by'
   ], '#0f766e');
 
   ensureSheet_(ss, SHEETS.TASK_LOGS, [
@@ -888,7 +888,8 @@ function createSubTask(token, payload) {
       false,
       jobCode,
       '',
-      ''
+      '',
+      user.name || ''
     ];
 
     if (!row[3]) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
@@ -909,6 +910,9 @@ function createSubTask(token, payload) {
       scheduledAt: row[12],
       note: row[9],
       updatedBy: user.name,
+      assignedBy: user.name || '',
+      notifyCategory: 'NEW_JOB',
+      includeAdmins: isEmergency,
       folderUrl: mainTask.drive_folder_url || '',
       photoFileId: initPhotoFileId,
       notifyAssigneeDirect: true
@@ -1008,6 +1012,11 @@ function updateSubTask(token, payload) {
         });
       }
 
+      if (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR') {
+        ensureSubTasksExtraColumns_();
+        sheet.getRange(i + 1, 25).setValue(user.name || '');
+      }
+
       if (oldStatus !== newStatus || scheduleChanged) {
         let evTitle = 'แก้ไขข้อมูลงาน';
         if (newStatus === 'ยกเลิก') evTitle = '❌ แจ้งยกเลิกงานด่วน';
@@ -1017,14 +1026,18 @@ function updateSubTask(token, payload) {
           event: evTitle,
           mainTaskTitle: mtTitle,
           taskDesc: payload.description || data[i][3],
+          jobCode: String(data[i][21] || '').trim(),
           location: payload.location !== undefined ? String(payload.location || '').trim() : (data[i][19] || ''),
           dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
           assignee: newAssignee || 'ยังไม่ระบุ',
           status: newStatus,
+          statusTag: newStatus,
           priority: payload.priority || data[i][5],
           scheduledAt: newScheduled,
           note: payload.remarks || '',
           updatedBy: user.name,
+          assignedBy: resolveTaskAssignerName_(data[i], payload.task_id) || user.name,
+          notifyCategory: 'PROGRESS',
           folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
           notifyAssigneeDirect: true
         });
@@ -1261,20 +1274,24 @@ function addTaskProgress(token, payload) {
     subSheet.getRange(rowIdx, 12).setValue(now);
     invalidateStaffWorkloadCache_();
 
-    // ส่งแจ้งเตือน Email / LINE OA (หากหัวหน้าปิดงานเสร็จสิ้น ให้แจ้งเตือนตรงถึงช่างที่รับผิดชอบด้วย)
+    // ส่งแจ้งเตือน Email / LINE OA ตามกฎการส่งแบบเจาะจงผู้รับ
     const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
     sendNotification_({
       event: isClosed ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')'),
       mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
       taskDesc: taskRow[3],
+      jobCode: String(taskRow[21] || '').trim(),
       location: taskRow[19] || '',
       dueDate: taskRow[8] || '',
       assignee: taskRow[4] || user.name,
       status: statusAfter + ' (' + progress + '%)',
+      statusTag: statusAfter,
       priority: taskRow[5],
       note: payload.note || '-',
       photoCount: uploadedFileIds.length,
       updatedBy: user.name,
+      assignedBy: resolveTaskAssignerName_(taskRow, payload.task_id),
+      notifyCategory: 'PROGRESS',
       folderUrl: folderInfo.url,
       photoFileId: uploadedFileIds.length ? uploadedFileIds[0] : '',
       notifyAssigneeDirect: isClosed
@@ -1610,6 +1627,96 @@ function isValidLineTargetId_(id) {
   return /^[CUR][0-9a-fA-F]{10,}$/.test(String(id || '').trim());
 }
 
+/**
+ * ตรวจสอบว่าสถานะในกลุ่ม "ความก้าวหน้างาน" นี้ต้องแจ้งเตือน Admin หรือไม่
+ * กฎ 4a.i: ไม่ต้องส่งไปที่ Admin ยกเว้น เสร็จแล้วคับ (รอตรวจรับ), รออะไหล่, ติดปัญหา (รอตัดสินใจ), ยกเลิกงาน (ยกเลิก)
+ */
+function shouldNotifyAdminForProgress_(statusTag, statusStr) {
+  const combined = (String(statusTag || '') + ' ' + String(statusStr || '')).trim();
+  return combined.includes('เสร็จแล้วคับ') ||
+    combined.includes('รอตรวจรับ') ||
+    combined.includes('รออะไหล่') ||
+    combined.includes('ติดปัญหา') ||
+    combined.includes('รอตัดสินใจ') ||
+    combined.includes('ยกเลิก');
+}
+
+/**
+ * หาชื่อหัวหน้างานที่มอบหมายงานนั้น (จากคอลัมน์ assigned_by -> plan_submitted_by -> TaskLogs แรกสุดที่เป็นหัวหน้างาน)
+ */
+function resolveTaskAssignerName_(taskRow, taskId) {
+  if (taskRow) {
+    const colAssignedBy = String(taskRow[24] || '').trim();
+    if (colAssignedBy) return colAssignedBy;
+    const colPlanBy = String(taskRow[22] || '').trim();
+    if (colPlanBy) return colPlanBy;
+  }
+  if (!taskId) return '';
+  try {
+    const supNames = {};
+    getSheetObjects_(SHEETS.STAFF).forEach(s => {
+      if (isTrue_(s.is_active) && String(s.role || '').trim().toUpperCase() === 'SUPERVISOR') {
+        supNames[String(s.name || '').trim()] = true;
+      }
+    });
+    const logs = getSheetObjects_(SHEETS.TASK_LOGS);
+    for (let i = 0; i < logs.length; i++) {
+      if (String(logs[i].task_id) === String(taskId)) {
+        const by = String(logs[i].updated_by || '').trim();
+        if (supNames[by]) return by;
+      }
+    }
+  } catch (e) {}
+  return '';
+}
+
+/**
+ * หา LINE User ID ของหัวหน้างานที่มอบหมายงานให้ช่างคนนั้น (สำหรับแจ้งการมาทำงาน: ไม่ส่ง Admin และไม่ส่งหัวหน้าคนอื่น)
+ */
+function resolveAttendanceSupervisorIds_(staffName) {
+  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+  const supByName = {};
+  const allSupIds = [];
+  activeStaff.forEach(s => {
+    const r = String(s.role || '').trim().toUpperCase();
+    if (r === 'SUPERVISOR') {
+      const uid = String(s.line_user_id).trim();
+      supByName[String(s.name || '').trim()] = uid;
+      allSupIds.push(uid);
+    }
+  });
+  if (!allSupIds.length) return [];
+
+  const matchedOpen = new Set();
+  const matchedAny = new Set();
+  const cleanStaff = String(staffName || '').trim();
+  if (cleanStaff) {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const activeMain = getActiveMainTaskIdMap_();
+    if (subSheet && subSheet.getLastRow() > 1) {
+      const data = subSheet.getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        const r = data[i];
+        if (!activeMain[String(r[1] || '').trim()]) continue;
+        if (!isAssignedTo_(r[4], cleanStaff)) continue;
+        const assigner = String(r[24] || r[22] || '').trim();
+        if (assigner && supByName[assigner]) {
+          matchedAny.add(supByName[assigner]);
+          const st = String(r[6] || '').trim();
+          if (st !== 'เสร็จสิ้น' && st !== 'ยกเลิก') {
+            matchedOpen.add(supByName[assigner]);
+          }
+        }
+      }
+    }
+  }
+  if (matchedOpen.size > 0) return Array.from(matchedOpen);
+  if (matchedAny.size > 0) return Array.from(matchedAny);
+  // Fallback กรณีช่างยังไม่มีงานที่บันทึกชื่อผู้มอบหมาย (ยังคงไม่ส่งให้ Admin!)
+  return allSupIds.length === 1 ? allSupIds : [];
+}
+
 function sendNotification_(info) {
   const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   try {
@@ -1645,7 +1752,7 @@ function sendNotification_(info) {
       }
     }
 
-    // 2) LINE OA (ส่งเป็นการ์ด Flex สีพื้นหลังตามสถานะงาน เข้ากลุ่มกลาง + หัวหน้างาน + Admin + ช่างผู้รับผิดชอบ)
+    // 2) LINE OA — ระบบคัดกรองผู้รับแบบเจาะจงตามกฎ (ลดการแจ้งเตือนรบกวน Admin และหัวหน้างานคนอื่น)
     const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
     if (!channelToken) {
       report.skippedReason = 'NO_TOKEN';
@@ -1656,6 +1763,8 @@ function sendNotification_(info) {
       return report;
     }
 
+    const category = String(info.notifyCategory || 'PROGRESS').trim().toUpperCase();
+    const isFinance = Boolean(info.isFinance || category === 'FINANCE');
     const flexCard = buildStatusResponseFlex_({
       title: '📌 ' + (info.event || 'อัปเดตงาน'),
       mainTaskTitle: info.mainTaskTitle || '-',
@@ -1666,10 +1775,14 @@ function sendNotification_(info) {
       scheduledAt: info.scheduledAt || '',
       assignee: info.assignee || 'ยังไม่ระบุ',
       status: info.status || 'รอดำเนินการ',
+      statusTag: info.statusTag || '',
       note: info.note || '',
       photoCount: info.photoCount || 0,
       updatedBy: info.updatedBy || '',
-      folderUrl: info.folderUrl || ''
+      folderUrl: info.folderUrl || '',
+      isFinance: isFinance,
+      isTransferRequest: Boolean(info.isTransferRequest),
+      largeJobCode: Boolean(info.largeJobCode)
     });
 
     const messages = [flexCard];
@@ -1694,15 +1807,16 @@ function sendNotification_(info) {
       (info.folderUrl ? '\n📁 โฟลเดอร์รูป: ' + info.folderUrl : '');
 
     const targetIds = new Set();
-    const rawGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
-    if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
+    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+    const adminStaff = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'ADMIN');
+    const supStaff = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR');
+
+    // A) ผู้กดส่ง / ผู้ขอเบิก (ถ้าส่งมาจาก LIFF ที่ไม่มี replyToken)
     if (info.actorLineUserId && isValidLineTargetId_(info.actorLineUserId)) {
       targetIds.add(String(info.actorLineUserId).trim());
     }
 
-    const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
-
-    // ส่งส่วนตัวถึงช่างทุกคนที่รับผิดชอบงานนั้น (trim ชื่อทั้งสองฝั่งป้องกันช่องว่างท้ายชื่อในชีต)
+    // B) ช่างผู้รับผิดชอบ (กรณีเปิดงานใหม่ / ปิดงาน / อนุมัติ / โอนเงิน / อัปเดตทีม)
     if (info.notifyAssigneeDirect && info.assignee) {
       const assigneeNames = parseAssignees_(info.assignee);
       assigneeNames.forEach(aName => {
@@ -1712,13 +1826,52 @@ function sendNotification_(info) {
       });
     }
 
-    // ส่งส่วนตัวถึงหัวหน้างาน (SUPERVISOR) และ Admin ทุกคนที่มี LINE User ID
-    activeStaff.forEach(s => {
-      const r = String(s.role || '').trim().toUpperCase();
-      if (r === 'ADMIN' || r === 'SUPERVISOR') {
-        targetIds.add(String(s.line_user_id).trim());
+    // C) กฎการส่งหา Admin (ข้อ 4a):
+    // - FINANCE: ส่ง Admin ทุกครั้ง (4a.iii)
+    // - ATTENDANCE: ห้ามส่ง Admin (4a.ii)
+    // - PROGRESS: ส่ง Admin เฉพาะ เสร็จแล้วคับ (รอตรวจรับ), รออะไหล่, ติดปัญหา (รอตัดสินใจ), ยกเลิกงาน (4a.i)
+    // - ADVANCE_PLAN / เคสด่วนพิเศษที่ระบุ includeAdmins: ส่ง Admin
+    let notifyAdmins = false;
+    if (category === 'FINANCE') {
+      notifyAdmins = true;
+    } else if (category === 'ATTENDANCE') {
+      notifyAdmins = false;
+    } else if (category === 'PROGRESS') {
+      notifyAdmins = shouldNotifyAdminForProgress_(info.statusTag, info.status);
+    } else if (category === 'ADVANCE_PLAN' || info.includeAdmins === true) {
+      notifyAdmins = true;
+    }
+    if (notifyAdmins) {
+      adminStaff.forEach(s => targetIds.add(String(s.line_user_id).trim()));
+    }
+
+    // D) กฎการส่งหาหัวหน้างาน (ข้อ 4b & 4c):
+    // - ส่งเฉพาะ "หัวหน้างานที่เป็นคนมอบหมายงานนั้น" เท่านั้น (ไม่ส่งรบกวนหัวหน้างานคนอื่น!)
+    // - กรณีกลุ่มการเบิกเงิน (FINANCE): ส่งให้หัวหน้างานที่มอบหมายงานนั้น เฉพาะกรณีที่ผูกกับใบงาน (isTaskLinked)
+    const assignerName = String(info.assignedBy || '').trim();
+    const shouldCheckSupervisor =
+      category === 'PROGRESS' ||
+      category === 'NEW_JOB' ||
+      category === 'ADVANCE_PLAN' ||
+      (category === 'FINANCE' && Boolean(info.isTaskLinked));
+
+    if (shouldCheckSupervisor && supStaff.length > 0) {
+      if (assignerName) {
+        const matchedSup = supStaff.find(s => String(s.name || '').trim() === assignerName);
+        if (matchedSup) {
+          targetIds.add(String(matchedSup.line_user_id).trim());
+        }
+      } else if (supStaff.length === 1 && category !== 'FINANCE') {
+        // กรณีงานเก่าก่อนมีคอลัมน์ assigned_by และในระบบมีหัวหน้างานเพียง 1 คน
+        targetIds.add(String(supStaff[0].line_user_id).trim());
       }
-    });
+    }
+
+    // กรณีระบบยังไม่ได้ผูก LINE User ID รายบุคคลเลย (targetIds ว่าง) จึงค่อย fallback ไปกลุ่มกลาง (ยกเว้น Attendance)
+    if (targetIds.size === 0 && category !== 'ATTENDANCE') {
+      const rawGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
+      if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
+    }
 
     report.targetCount = targetIds.size;
     targetIds.forEach(toId => {
@@ -1905,7 +2058,7 @@ function ensureSubTasksExtraColumns_() {
     'created_at', 'updated_at', 'scheduled_at', 'notify_lead_type',
     'notified_prejob', 'notified_delay', 'notified_completion',
     'rework_count', 'initial_photo_url', 'location', 'is_hidden',
-    'job_code', 'plan_submitted_by', 'plan_cutoff_at'
+    'job_code', 'plan_submitted_by', 'plan_cutoff_at', 'assigned_by'
   ], '#0f766e');
 }
 
@@ -2406,7 +2559,7 @@ function submitLiffAdvancePlan(payload) {
     taskId, mainTaskId, subNo, desc, assigneeStr,
     p.priority || 'ปกติ', 'รออนุมัติแผน', 0, scheduledDate, remarks || 'แผนมอบหมายงานล่วงหน้า (รออนุมัติ)',
     now, now, scheduledAt, 'NONE', false, false, false, 0, driveFileUrl, location, false,
-    jobCode, planMeta.actorName || 'หัวหน้างาน', planCutoffAt
+    jobCode, planMeta.actorName || 'หัวหน้างาน', planCutoffAt, planMeta.actorName || 'หัวหน้างาน'
   ]);
   invalidateStaffWorkloadCache_();
 
@@ -2451,7 +2604,8 @@ function submitLiffAdvancePlan(payload) {
       status: 'รออนุมัติแผน',
       note: 'หาก Admin ไม่ดำเนินการ ระบบจะส่งให้ช่างอัตโนมัติเวลา ' + planCutoffAt,
       updatedBy: planMeta.actorName || 'หัวหน้างาน',
-      folderUrl: folderInfo.url
+      folderUrl: folderInfo.url,
+      largeJobCode: true
     });
     try { sendLinePush_(channelToken, planMeta.chatId, [confirmCard]); } catch (e) {}
   }
@@ -2574,7 +2728,7 @@ function approveAdvancePlan_(taskId, approverName, isAutoDispatch, customNote) {
     'รอดำเนินการ', noteText, approverName || 'Admin', '[]', '[]', now
   ]);
 
-  // ส่งการ์ดมอบหมายงานเข้า LINE ของช่างทุกคนที่เกี่ยวข้อง + หัวหน้างาน + กลุ่ม
+  // ส่งการ์ดมอบหมายงานเข้า LINE ของช่างทุกคนที่เกี่ยวข้อง + หัวหน้างานที่เสนอแผน + Admin (รหัสงานใหญ่พิเศษ!)
   sendNotification_({
     event: isAutoDispatch ? '⏰ มอบหมายงานล่วงหน้าอัตโนมัติ (ครบเวลาตัดรอบ)' : '✅ อนุมัติแผนงาน — มอบหมายงานใหม่',
     mainTaskTitle: mtTitle,
@@ -2588,6 +2742,9 @@ function approveAdvancePlan_(taskId, approverName, isAutoDispatch, customNote) {
     priority: row[5] || 'ปกติ',
     note: noteText + (row[9] ? ' | ' + row[9] : ''),
     updatedBy: approverName || 'Admin',
+    assignedBy: resolveTaskAssignerName_(row, taskId),
+    notifyCategory: 'ADVANCE_PLAN',
+    largeJobCode: true,
     folderUrl: mt ? (mt.drive_folder_url || '') : '',
     notifyAssigneeDirect: true
   });

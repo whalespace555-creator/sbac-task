@@ -852,7 +852,12 @@ function handleLinePostback_(channelToken, ev) {
     subSheet.getRange(rowIdx, 12).setValue(now);
     invalidateStaffWorkloadCache_();
 
-    // ตอบกลับด้วย Flex Card สีพื้นหลังตามสถานะงาน
+    const finTags = ['ขอซื้ออะไหล่', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินมาหน่อย', 'โอนเงินเรียบร้อย', 'รับของเรียบร้อย'];
+    const isFinTag = finTags.indexOf(draft.tag) > -1;
+    const isTransferReq = (draft.tag === 'โอนเงินมาหน่อย');
+    const taskAssigner = resolveTaskAssignerName_(taskRow, taskId);
+
+    // ตอบกลับด้วย Flex Card (กลุ่มเบิกเงินใช้พื้นเหลืองอักษรดำ / ขอโอนเงินใช้พื้นเหลืองอักษรแดงเข้ม)
     const replyCard = buildStatusResponseFlex_({
       title: 'บันทึก "' + draft.tag + '" เรียบร้อย',
       mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
@@ -861,27 +866,59 @@ function handleLinePostback_(channelToken, ev) {
       location: taskRow[19] || '',
       dueDate: taskRow[8] || '',
       assignee: taskRow[4] || draft.senderName,
-      status: newStatus,
-      progress: newProgress,
+      status: isFinTag ? draft.tag : newStatus,
+      statusTag: draft.tag,
+      progress: isFinTag ? undefined : newProgress,
       note: draft.note || '',
       updatedBy: draft.senderName,
       folderUrl: folderInfo.url,
-      photoUploaded: Boolean(driveFileUrl)
+      photoUploaded: Boolean(driveFileUrl),
+      isFinance: isFinTag,
+      isTransferRequest: isTransferReq
     });
     sendLineReply_(channelToken, replyToken, [replyCard]);
 
-    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่ง Flex Card ปุ่มอนุมัติเข้ากลุ่มแอดมิน
-    const settings = getSettingsMap_();
-    const adminGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
-    if (triggerPartsApproval && adminGroupId) {
+    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่งการ์ดปุ่มอนุมัติให้เฉพาะ Admin และส่งการ์ดอ่านอย่างเดียวให้หัวหน้างานที่มอบหมายงานนั้น
+    if (triggerPartsApproval) {
       const approvalCard = buildPartsApprovalFlex_(taskId, draft.userId || chatId, folderInfo, taskRow[3], draft.senderName, draft.note, driveFileId);
-      sendLinePush_(channelToken, adminGroupId, [approvalCard]);
+      const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+      const adminIds = new Set();
+      activeStaff.forEach(s => {
+        if (String(s.role || '').trim().toUpperCase() === 'ADMIN') adminIds.add(String(s.line_user_id).trim());
+      });
+      adminIds.forEach(aid => {
+        try { sendLinePush_(channelToken, aid, [approvalCard]); } catch (e) {}
+      });
+      if (taskAssigner) {
+        const supMatch = activeStaff.find(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === taskAssigner);
+        if (supMatch) {
+          const supUid = String(supMatch.line_user_id).trim();
+          if (!adminIds.has(supUid) && supUid !== String(draft.userId || '').trim()) {
+            const supInfoCard = buildStatusResponseFlex_({
+              title: '🛒 แจ้งขอซื้ออะไหล่ (งานที่คุณมอบหมาย)',
+              mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+              taskDesc: taskRow[3],
+              jobCode: taskRow[21] || '',
+              location: taskRow[19] || '',
+              assignee: taskRow[4] || draft.senderName,
+              status: 'ขอซื้ออะไหล่ (รอ Admin อนุมัติ)',
+              statusTag: 'ขอซื้ออะไหล่',
+              note: draft.note || '',
+              updatedBy: draft.senderName,
+              folderUrl: folderInfo.url,
+              photoUploaded: Boolean(driveFileUrl),
+              isFinance: true
+            });
+            try { sendLinePush_(channelToken, supUid, [supInfoCard]); } catch (e) {}
+          }
+        }
+      }
     } else {
       const isClosedBySupervisor = (newStatus === 'เสร็จสิ้น');
       const isCancelledBySupervisor = (newStatus === 'ยกเลิก');
       const eventTitle = isClosedBySupervisor
         ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย'
-        : (isCancelledBySupervisor ? '❌ หัวหน้างานยกเลิกงาน' : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')'));
+        : (isCancelledBySupervisor ? '❌ หัวหน้างานยกเลิกงาน' : (isFinTag ? ('💰 ' + draft.tag) : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')')));
       sendNotification_({
         event: eventTitle,
         mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
@@ -890,10 +927,16 @@ function handleLinePostback_(channelToken, ev) {
         location: taskRow[19] || '',
         dueDate: taskRow[8] || '',
         assignee: taskRow[4] || draft.senderName,
-        status: newStatus + ' (' + newProgress + '%)',
+        status: isFinTag ? draft.tag : (newStatus + ' (' + newProgress + '%)'),
+        statusTag: draft.tag,
         note: draft.note || '-',
         photoCount: driveFileId ? 1 : 0,
         updatedBy: draft.senderName,
+        assignedBy: taskAssigner,
+        notifyCategory: isFinTag ? 'FINANCE' : 'PROGRESS',
+        isFinance: isFinTag,
+        isTransferRequest: isTransferReq,
+        isTaskLinked: true,
         folderUrl: folderInfo.url,
         photoFileId: driveFileId,
         notifyAssigneeDirect: notifyAssigneeDirect
@@ -902,23 +945,41 @@ function handleLinePostback_(channelToken, ev) {
     return;
   }
 
-  // 4.5 แอดมินกดอนุมัติ / ไม่อนุมัติซื้ออะไหล่ -> แจ้งกลับ LINE ช่างทันที
+  // 4.5 แอดมินกดอนุมัติ / ไม่อนุมัติซื้ออะไหล่ -> ล็อกห้ามช่างอนุมัติเอง + แจ้งกลับด้วยการ์ดเหลืองอักษรดำ
   if (action === 'PARTS_OK' || action === 'PARTS_NO') {
     const taskId = parts[1];
     const requesterLineId = parts[2];
     const approved = (action === 'PARTS_OK');
     const approverStaff = findStaffByLineId_(userId);
+    const approverRole = approverStaff ? String(approverStaff.role || '').trim().toUpperCase() : '';
     const approverName = approverStaff ? approverStaff.name : getLineDisplayName_(channelToken, userId, groupId);
+
+    // ป้องกันช่างกดอนุมัติคำขอซื้ออะไหล่เอง (สงวนสิทธิ์เฉพาะ Admin และห้ามผู้ขอเบิกอนุมัติเองถ้าไม่ใช่ Admin)
+    if (approverRole !== 'ADMIN' && approverRole !== 'SUPERVISOR') {
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '⛔ ช่างไม่สามารถกดอนุมัติคำขอซื้ออะไหล่/เบิกเงินเองได้ครับ (สงวนสิทธิ์เฉพาะ Admin ผู้อนุมัติเท่านั้น)'
+      }]);
+      return;
+    }
+    if (String(userId || '').trim() === String(requesterLineId || '').trim() && approverRole !== 'ADMIN') {
+      sendLineReply_(channelToken, replyToken, [{
+        type: 'text',
+        text: '⛔ ผู้ขอซื้ออะไหล่ไม่สามารถกดอนุมัติคำขอของตัวเองได้ครับ กรุณารอ Admin อนุมัติ'
+      }]);
+      return;
+    }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
     const data = subSheet.getDataRange().getValues();
-    let taskDesc = taskId, mainTaskId = '';
+    let taskDesc = taskId, mainTaskId = '', taskRowFound = null;
     const now = formatDateTime_(new Date());
 
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(taskId)) {
+        taskRowFound = data[i];
         taskDesc = data[i][3];
         mainTaskId = data[i][1];
         if (approved) subSheet.getRange(i + 1, 7).setValue('กำลังดำเนินการ');
@@ -936,14 +997,40 @@ function handleLinePostback_(channelToken, ev) {
       approverName, '[]', '[]', now
     ]);
 
-    const resultText = approved
-      ? '✅ อนุมัติซื้ออะไหล่แล้ว!\n📝 งาน: ' + taskDesc + '\n👑 อนุมัติโดย: ' + approverName + '\nสามารถดำเนินการสั่งซื้อ/เปลี่ยนอะไหล่ต่อได้เลยครับ'
-      : '❌ ไม่อนุมัติคำขอซื้ออะไหล่\n📝 งาน: ' + taskDesc + '\n👑 โดย: ' + approverName + '\nกรุณาติดต่อหัวหน้างานเพิ่มเติม';
+    const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
+    const mtTitle = mtObj ? (mtObj.seq_no + '. ' + mtObj.title) : (mainTaskId || 'การเบิกเงิน / ซื้ออะไหล่');
+    const resultCard = buildStatusResponseFlex_({
+      title: approved ? '✅ อนุมัติซื้ออะไหล่แล้ว' : '❌ ไม่อนุมัติคำขอซื้ออะไหล่',
+      mainTaskTitle: mtTitle,
+      taskDesc: taskDesc,
+      jobCode: taskRowFound ? String(taskRowFound[21] || '').trim() : '',
+      assignee: taskRowFound ? (taskRowFound[4] || '-') : '-',
+      status: approved ? 'อนุมัติซื้ออะไหล่แล้ว' : 'ไม่อนุมัติซื้ออะไหล่',
+      statusTag: approved ? 'อนุมัติซื้ออะไหล่' : 'ไม่อนุมัติซื้ออะไหล่',
+      note: approved ? 'สามารถดำเนินการสั่งซื้อ/เปลี่ยนอะไหล่ต่อได้เลยครับ' : 'กรุณาติดต่อ Admin / หัวหน้างานเพิ่มเติม',
+      updatedBy: approverName,
+      folderUrl: mtObj ? (mtObj.drive_folder_url || '') : '',
+      isFinance: true
+    });
 
-    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: resultText }]);
-    if (requesterLineId && requesterLineId !== chatId) {
-      sendLinePush_(channelToken, requesterLineId, [{ type: 'text', text: resultText }]);
+    sendLineReply_(channelToken, replyToken, [resultCard]);
+    const pushTargets = new Set();
+    if (requesterLineId && isValidLineTargetId_(requesterLineId) && requesterLineId !== chatId) {
+      pushTargets.add(String(requesterLineId).trim());
     }
+    const taskAssigner = taskRowFound ? resolveTaskAssignerName_(taskRowFound, taskId) : '';
+    if (taskAssigner) {
+      const supMatch = getSheetObjects_(SHEETS.STAFF).find(s =>
+        isTrue_(s.is_active) && String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' &&
+        String(s.name || '').trim() === taskAssigner && isValidLineTargetId_(s.line_user_id)
+      );
+      if (supMatch && String(supMatch.line_user_id).trim() !== chatId) {
+        pushTargets.add(String(supMatch.line_user_id).trim());
+      }
+    }
+    pushTargets.forEach(uid => {
+      try { sendLinePush_(channelToken, uid, [resultCard]); } catch (e) {}
+    });
     return;
   }
 
@@ -1146,11 +1233,13 @@ function recordAttendanceFromLine_(channelToken, replyToken, chatId, userId, sta
     (driveFileUrl ? '\n📷 ดูภาพ: ' + driveFileUrl : '');
   sendLineReply_(channelToken, replyToken, [{ type: 'text', text: reply }]);
 
-  const settings = getSettingsMap_();
-  const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
-  if (groupId && groupId !== chatId) {
-    sendLinePush_(channelToken, groupId, [{ type: 'text', text: reply }]);
-  }
+  // กฎ 4a.ii & 4c: แจ้งการมาทำงานส่งเฉพาะหัวหน้างานที่มอบหมายงานให้ช่างคนนั้นเท่านั้น (ห้ามส่งไปที่ Admin!)
+  const supIds = resolveAttendanceSupervisorIds_(staffName);
+  supIds.forEach(sid => {
+    if (sid && sid !== chatId) {
+      try { sendLinePush_(channelToken, sid, [{ type: 'text', text: reply }]); } catch (e) {}
+    }
+  });
 }
 
 function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
@@ -1175,38 +1264,41 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
     now
   ]);
 
+  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ ยกเว้นขอโอนเงินใช้พื้นหลังเหลืองตัวอักษรแดงเข้ม
+  const isTransfer = (draft.tag === 'โอนเงินมาหน่อย');
+  const txtColor = isTransfer ? '#991b1b' : '#000000';
   const theme = getTagHeaderTheme_(draft.tag);
   const bodyRows = [
-    { type: 'text', text: '💰 หมวด: การเบิกเงิน / จัดซื้อทั่วไป (เติมน้ำมัน)', weight: 'bold', size: 'sm', wrap: true, color: '#0f172a' },
-    { type: 'text', text: '📌 สถานะ: ' + draft.tag, size: 'sm', weight: 'bold', color: theme.bg, margin: 'xs', wrap: true },
-    { type: 'text', text: '👤 ผู้บันทึก: ' + draft.senderName, size: 'xs', color: '#334155', margin: 'xs' },
-    { type: 'text', text: '🕒 เวลา: ' + now, size: 'xs', color: '#64748b', margin: 'xs' }
+    { type: 'text', text: '💰 หมวด: การเบิกเงิน / จัดซื้อทั่วไป (เติมน้ำมัน)', weight: 'bold', size: 'sm', wrap: true, color: txtColor },
+    { type: 'text', text: '📌 สถานะ: ' + draft.tag, size: 'sm', weight: 'bold', color: txtColor, margin: 'xs', wrap: true },
+    { type: 'text', text: '👤 ผู้บันทึก: ' + draft.senderName, size: 'xs', color: txtColor, margin: 'xs' },
+    { type: 'text', text: '🕒 เวลา: ' + now, size: 'xs', color: txtColor, margin: 'xs' }
   ];
-  if (draft.note) bodyRows.push({ type: 'text', text: '💬 รายละเอียด: ' + draft.note, size: 'xs', wrap: true, color: '#334155', margin: 'xs' });
-  if (driveFileUrl) bodyRows.push({ type: 'text', text: '📷 แนบหลักฐานลง Drive เรียบร้อย', size: 'xs', color: '#1d4ed8', margin: 'xs' });
+  if (draft.note) bodyRows.push({ type: 'text', text: '💬 รายละเอียด: ' + draft.note, size: 'xs', wrap: true, color: txtColor, margin: 'xs' });
+  if (driveFileUrl) bodyRows.push({ type: 'text', text: '📷 แนบหลักฐานลง Drive เรียบร้อย', size: 'xs', weight: 'bold', color: txtColor, margin: 'xs' });
 
   const bubble = {
     type: 'bubble',
     header: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: theme.bg,
+      backgroundColor: '#facc15',
       contents: [
-        { type: 'text', text: theme.icon + ' ' + draft.tag, color: '#ffffff', weight: 'bold', size: 'md', wrap: true }
+        { type: 'text', text: theme.icon + ' ' + draft.tag, color: txtColor, weight: 'bold', size: 'md', wrap: true }
       ]
     },
     body: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: theme.sub,
+      backgroundColor: '#fef08a',
       contents: bodyRows
     }
   };
-  if (folderInfo && folderInfo.url) {
+  if (folderInfo && folderInfo.url && String(folderInfo.url).startsWith('https://')) {
     bubble.footer = {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: theme.sub,
+      backgroundColor: '#fef08a',
       contents: [{
         type: 'button',
         style: 'secondary',
@@ -1216,19 +1308,27 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
     };
   }
 
-  const flexMsg = { type: 'flex', altText: draft.tag + ' โดย ' + draft.senderName, contents: bubble };
+  const flexMsg = { type: 'flex', altText: truncateStr_(draft.tag + ' โดย ' + draft.senderName, 300), contents: bubble };
   sendLineReply_(channelToken, replyToken, [flexMsg]);
 
-  const settings = getSettingsMap_();
-  const adminGroupId = String(settings['LINE_GROUP_ID'] || '').trim();
-  if (adminGroupId && adminGroupId !== chatId) {
-    const pushMsgs = [flexMsg];
-    if (driveFileId) {
-      const thumb = 'https://drive.google.com/thumbnail?id=' + driveFileId + '&sz=w1000';
-      pushMsgs.unshift({ type: 'image', originalContentUrl: thumb, previewImageUrl: thumb });
-    }
-    sendLinePush_(channelToken, adminGroupId, pushMsgs);
+  // กฎ 4a.iii & 4b: เบิกเงินทั่วไป (ไม่ผูกงาน) -> ส่งเฉพาะ Admin ที่ทำหน้าที่อนุมัติ
+  const pushMsgs = [flexMsg];
+  if (driveFileId) {
+    const thumb = 'https://drive.google.com/thumbnail?id=' + driveFileId + '&sz=w1000';
+    pushMsgs.push({ type: 'image', originalContentUrl: thumb, previewImageUrl: thumb });
   }
+  getSheetObjects_(SHEETS.STAFF).forEach(s => {
+    if (!isTrue_(s.is_active) || !isValidLineTargetId_(s.line_user_id)) return;
+    if (String(s.role || '').trim().toUpperCase() !== 'ADMIN') return;
+    const aid = String(s.line_user_id).trim();
+    if (aid && aid !== chatId) {
+      try {
+        sendLinePush_(channelToken, aid, pushMsgs);
+      } catch (e) {
+        try { sendLinePush_(channelToken, aid, [flexMsg]); } catch (e2) {}
+      }
+    }
+  });
 }
 
 // ============================================================================
@@ -1476,7 +1576,7 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     taskId, state.mainTaskId, subNo, state.description, assigneeName,
     'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
     now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || '', false,
-    jobCode, '', ''
+    jobCode, '', '', state.senderName || ''
   ]);
   invalidateStaffWorkloadCache_();
 
@@ -1511,7 +1611,7 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     try { sendLinePush_(channelToken, state.chatId, [replyCard]); } catch (e) {}
   }
 
-  // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างาน (พร้อมภาพหน้างาน)
+  // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างานผู้มอบหมาย (พร้อมภาพหน้างาน)
   sendNotification_({
     event: '🆕 มอบหมายงานใหม่ (New Job Ticket)',
     mainTaskTitle: state.mainTaskTitle,
@@ -1524,6 +1624,8 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     priority: 'ปกติ',
     note: 'เปิดงานผ่าน LINE OA',
     updatedBy: state.senderName,
+    assignedBy: state.senderName || '',
+    notifyCategory: 'NEW_JOB',
     folderUrl: folderInfo.url,
     photoFileId: driveFileId,
     notifyAssigneeDirect: true
@@ -1586,23 +1688,76 @@ function getLineStatusTheme_(status, dueDate) {
 }
 
 function buildStatusResponseFlex_(info) {
-  const theme = getLineStatusTheme_(info.status, info.dueDate);
+  const combinedHint = (String(info.statusTag || '') + ' ' + String(info.status || '') + ' ' + String(info.title || '') + ' ' + String(info.event || '')).trim();
+  const isTransferReq = Boolean(info.isTransferRequest || combinedHint.includes('โอนเงินมาหน่อย') || combinedHint.includes('ขอโอนเงิน'));
+  const isFinance = Boolean(
+    info.isFinance || isTransferReq ||
+    combinedHint.includes('ขอซื้ออะไหล่') || combinedHint.includes('อนุมัติให้ซื้อของ') ||
+    combinedHint.includes('อนุมัติซื้ออะไหล่') || combinedHint.includes('ไม่อนุมัติซื้ออะไหล่') ||
+    combinedHint.includes('โอนเงินเรียบร้อย') || combinedHint.includes('รับของเรียบร้อย') ||
+    combinedHint.includes('การเบิกเงิน')
+  );
+
+  // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ยกเว้นขอโอนเงิน = พื้นหลังเหลืองตัวอักษรแดงเข้ม!)
+  const theme = isFinance
+    ? {
+        headerBg: '#facc15',
+        headerTextColor: isTransferReq ? '#991b1b' : '#000000',
+        bodyBg: '#fef08a',
+        textColor: isTransferReq ? '#991b1b' : '#000000',
+        label: String(info.statusTag || info.status || 'การเบิกเงิน')
+      }
+    : Object.assign({ headerTextColor: '#ffffff' }, getLineStatusTheme_(info.status, info.dueDate));
+
   const bodyRows = [];
   if (info.jobCode) {
-    bodyRows.push({ type: 'text', text: '🏷️ รหัสงาน: ' + info.jobCode + ' (แปะบนภาพ Timemark เพื่อส่งงานไวขึ้น)', weight: 'bold', size: 'xs', color: '#1d4ed8', wrap: true });
+    if (info.largeJobCode) {
+      // กฎข้อ 3: ขยายรหัสงานให้ใหญ่เด่นชัด เฉพาะการ์ดอนุมัติงานล่วงหน้า (ทั้งฝั่ง Admin และหัวหน้างาน)
+      bodyRows.push({
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#eef2ff',
+        borderColor: '#4338ca',
+        borderWidth: '2px',
+        cornerRadius: '10px',
+        paddingAll: '10px',
+        margin: 'none',
+        contents: [
+          { type: 'text', text: '🏷️ รหัสงาน', size: 'xs', weight: 'bold', color: '#4338ca', align: 'center' },
+          { type: 'text', text: String(info.jobCode), size: '3xl', weight: 'bold', color: '#1e1b4b', align: 'center', margin: 'xs' }
+        ]
+      });
+    } else {
+      bodyRows.push({
+        type: 'text',
+        text: '🏷️ รหัสงาน: ' + info.jobCode + (isFinance ? '' : ' (แปะบนภาพ Timemark เพื่อส่งงานไวขึ้น)'),
+        weight: 'bold',
+        size: 'xs',
+        color: isFinance ? theme.textColor : '#1d4ed8',
+        wrap: true
+      });
+    }
   }
+  const cMain = isFinance ? theme.textColor : '#0f172a';
+  const cSub = isFinance ? theme.textColor : '#1e293b';
+  const cLoc = isFinance ? theme.textColor : '#0369a1';
+  const cMuted = isFinance ? theme.textColor : '#334155';
+  const cNote = isFinance ? theme.textColor : '#475569';
+  const cPhoto = isFinance ? theme.textColor : '#1d4ed8';
+  const cBy = isFinance ? theme.textColor : '#64748b';
+
   bodyRows.push(
-    { type: 'text', text: '📂 งานหลัก: ' + info.mainTaskTitle, weight: 'bold', size: 'sm', wrap: true, color: '#0f172a', margin: info.jobCode ? 'xs' : 'none' },
-    { type: 'text', text: '📝 รายการ: ' + info.taskDesc, size: 'sm', wrap: true, margin: 'xs', color: '#1e293b' }
+    { type: 'text', text: '📂 งานหลัก: ' + (info.mainTaskTitle || '-'), weight: 'bold', size: 'sm', wrap: true, color: cMain, margin: info.jobCode ? 'sm' : 'none' },
+    { type: 'text', text: '📝 รายการ: ' + (info.taskDesc || '-'), size: 'sm', wrap: true, margin: 'xs', color: cSub }
   );
-  if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: '#0369a1' });
-  bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee), size: 'xs', wrap: true, margin: 'xs', color: '#334155' });
+  if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: cLoc });
+  bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee), size: 'xs', wrap: true, margin: 'xs', color: cMuted });
   bodyRows.push({ type: 'text', text: '📊 สถานะ: ' + theme.label + (info.progress !== undefined ? ' (' + info.progress + '%)' : ''), weight: 'bold', size: 'sm', margin: 'xs', color: theme.textColor });
-  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: '#334155' });
-  if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: '#334155' });
-  if (info.note && info.note !== '-') bodyRows.push({ type: 'text', text: '💬 บันทึก: ' + info.note, size: 'xs', wrap: true, margin: 'xs', color: '#475569' });
-  if (info.photoUploaded || info.photoCount) bodyRows.push({ type: 'text', text: '📷 แนบภาพหลักฐานลง Drive เรียบร้อย' + (info.photoCount ? ' (' + info.photoCount + ' รูป)' : ''), size: 'xs', margin: 'xs', color: '#1d4ed8' });
-  if (info.updatedBy) bodyRows.push({ type: 'text', text: '👤 ผู้บันทึก: ' + info.updatedBy, size: 'xxs', margin: 'sm', color: '#64748b' });
+  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: cMuted });
+  if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: cMuted });
+  if (info.note && info.note !== '-') bodyRows.push({ type: 'text', text: '💬 บันทึก: ' + info.note, size: 'xs', wrap: true, margin: 'xs', color: cNote });
+  if (info.photoUploaded || info.photoCount) bodyRows.push({ type: 'text', text: '📷 แนบภาพหลักฐานลง Drive เรียบร้อย' + (info.photoCount ? ' (' + info.photoCount + ' รูป)' : ''), size: 'xs', weight: isFinance ? 'bold' : 'regular', margin: 'xs', color: cPhoto });
+  if (info.updatedBy) bodyRows.push({ type: 'text', text: '👤 ผู้บันทึก: ' + info.updatedBy, size: 'xxs', margin: 'sm', color: cBy });
 
   const bubble = {
     type: 'bubble',
@@ -1611,7 +1766,7 @@ function buildStatusResponseFlex_(info) {
       layout: 'vertical',
       backgroundColor: theme.headerBg,
       contents: [
-        { type: 'text', text: truncateStr_(info.title || info.event || 'อัปเดตสถานะงาน', 42), color: '#ffffff', weight: 'bold', size: 'md', wrap: true }
+        { type: 'text', text: truncateStr_(info.title || info.event || 'อัปเดตสถานะงาน', 42), color: theme.headerTextColor || '#ffffff', weight: 'bold', size: 'md', wrap: true }
       ]
     },
     body: {
@@ -2627,9 +2782,23 @@ function buildJobCodeConfirmFlex_(draftId, tag, task, senderName, hasPhoto) {
  * การ์ดขออนุมัติแผนงานล่วงหน้า (1 การ์ดต่อ 1 งาน ส่งเข้า LINE ของ Admin)
  */
 function buildAdvancePlanApprovalFlex_(planInfo) {
+  // กฎข้อ 3: ขยายขนาดตัวอักษรรหัสงานให้ใหญ่เห็นเด่นชัดบนการ์ดอนุมัติงานล่วงหน้าฝั่ง Admin
   const bodyRows = [
-    { type: 'text', text: '🏷️ รหัสงาน: ' + (planInfo.jobCode || '-'), size: 'xs', weight: 'bold', color: '#4338ca' },
-    { type: 'text', text: '📂 งานหลัก: ' + (planInfo.mainTaskTitle || '-'), size: 'sm', weight: 'bold', color: '#0f172a', wrap: true, margin: 'xs' },
+    {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#eef2ff',
+      borderColor: '#4338ca',
+      borderWidth: '2px',
+      cornerRadius: '10px',
+      paddingAll: '10px',
+      margin: 'none',
+      contents: [
+        { type: 'text', text: '🏷️ รหัสงาน', size: 'xs', weight: 'bold', color: '#4338ca', align: 'center' },
+        { type: 'text', text: String(planInfo.jobCode || '-'), size: '3xl', weight: 'bold', color: '#1e1b4b', align: 'center', margin: 'xs' }
+      ]
+    },
+    { type: 'text', text: '📂 งานหลัก: ' + (planInfo.mainTaskTitle || '-'), size: 'sm', weight: 'bold', color: '#0f172a', wrap: true, margin: 'md' },
     { type: 'text', text: '📝 รายละเอียด: ' + (planInfo.taskDesc || '-'), size: 'sm', color: '#1e293b', wrap: true, margin: 'xs' }
   ];
   if (planInfo.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + planInfo.location, size: 'xs', color: '#0369a1', wrap: true, margin: 'xs' });
@@ -2873,11 +3042,12 @@ function getTaskCandidatesForTag_(tag, senderStaff) {
 }
 
 function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, senderName, note, driveFileId) {
+  // กฎข้อ 2: การ์ดขอซื้ออะไหล่ในกลุ่มการเบิกเงินใช้พื้นหลังเหลือง + ตัวอักษรดำ (ส่งให้เฉพาะ Admin อนุมัติ)
   const bodyContents = [
-    { type: 'text', text: '📂 ' + folderInfo.seqNo + '. ' + folderInfo.title, weight: 'bold', size: 'sm', wrap: true },
-    { type: 'text', text: '📝 ' + taskDesc, size: 'sm', wrap: true, margin: 'xs', color: '#334155' },
-    { type: 'text', text: '👷 ผู้ขอ: ' + senderName, size: 'xs', margin: 'sm', color: '#64748b' },
-    { type: 'text', text: '💬 รายละเอียด: ' + (note || 'ดูตามภาพแนบ'), size: 'xs', wrap: true, color: '#64748b' }
+    { type: 'text', text: '📂 ' + folderInfo.seqNo + '. ' + folderInfo.title, weight: 'bold', size: 'sm', wrap: true, color: '#000000' },
+    { type: 'text', text: '📝 ' + taskDesc, size: 'sm', wrap: true, margin: 'xs', color: '#000000' },
+    { type: 'text', text: '👷 ผู้ขอ: ' + senderName, size: 'xs', weight: 'bold', margin: 'sm', color: '#000000' },
+    { type: 'text', text: '💬 รายละเอียด: ' + (note || 'ดูตามภาพแนบ'), size: 'xs', wrap: true, color: '#000000' }
   ];
 
   const bubble = {
@@ -2885,16 +3055,17 @@ function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, 
     header: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: '#ea580c',
+      backgroundColor: '#facc15',
       contents: [
-        { type: 'text', text: '🛒 ขออนุมัติซื้ออะไหล่', color: '#ffffff', weight: 'bold', size: 'md' }
+        { type: 'text', text: '🛒 ขออนุมัติซื้ออะไหล่ (สำหรับ Admin)', color: '#000000', weight: 'bold', size: 'md' }
       ]
     },
-    body: { type: 'box', layout: 'vertical', contents: bodyContents },
+    body: { type: 'box', layout: 'vertical', backgroundColor: '#fef08a', contents: bodyContents },
     footer: {
       type: 'box',
       layout: 'horizontal',
       spacing: 'sm',
+      backgroundColor: '#fef08a',
       contents: [
         {
           type: 'button',
@@ -2920,14 +3091,16 @@ function buildPartsApprovalFlex_(taskId, requesterLineId, folderInfo, taskDesc, 
       url: 'https://drive.google.com/thumbnail?id=' + driveFileId + '&sz=w1000',
       size: 'full',
       aspectRatio: '16:9',
-      aspectMode: 'cover',
-      action: { type: 'uri', uri: folderInfo.url }
+      aspectMode: 'cover'
     };
+    if (folderInfo && folderInfo.url && String(folderInfo.url).startsWith('https://')) {
+      bubble.hero.action = { type: 'uri', uri: folderInfo.url };
+    }
   }
 
   return {
     type: 'flex',
-    altText: 'ขออนุมัติซื้ออะไหล่: ' + taskDesc,
+    altText: truncateStr_('ขออนุมัติซื้ออะไหล่: ' + (taskDesc || ''), 300),
     contents: bubble
   };
 }
