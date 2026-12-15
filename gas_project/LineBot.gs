@@ -1915,7 +1915,8 @@ function buildMainTaskPickerFlex_(draftId, mainTasks, hasPhoto) {
 }
 
 function buildLocationPickerFlex_(draftId, mainTaskTitle, subtitleText) {
-  const buttons = PRESET_LOCATIONS.map(loc => ({
+  const locList = (typeof getPresetLocations_ === 'function' ? getPresetLocations_() : PRESET_LOCATIONS).slice(0, 18);
+  const buttons = locList.map(loc => ({
     type: 'button',
     style: 'secondary',
     height: 'sm',

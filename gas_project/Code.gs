@@ -176,6 +176,7 @@ function setupDatabase() {
     ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
+    ['PRESET_LOCATIONS', '', 'รายชื่อสถานที่ของหน่วยงาน (ขึ้นบรรทัดใหม่หรือคั่นด้วย , — เว้นว่างจะใช้ค่าเริ่มต้นในโค้ด)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
     ['GEMINI_MODEL', 'gemini-3.5-flash-lite', 'ชื่อโมเดล Gemini สำหรับ OCR (ค่าเริ่มต้น gemini-3.5-flash-lite)']
@@ -603,7 +604,7 @@ function getDashboardData(token) {
     user: user,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
-    presetLocations: PRESET_LOCATIONS,
+    presetLocations: getPresetLocations_(settings),
     mainTasks: mainTasks,
     subTasks: enrichedSubTasks,
     staffList: staffList,
@@ -1395,12 +1396,146 @@ function formatFolderName_(seqNo, title) {
 // ============================================================================
 function getAdminSettingsBundle(token) {
   requireAuth_(token, 'ADMIN');
+  const settings = getSettingsMap_();
   return {
     success: true,
     staffList: getSheetObjects_(SHEETS.STAFF),
     teams: getAllTeamsList_(),
-    settings: getSettingsMap_()
+    settings: settings,
+    presetLocations: getPresetLocations_(settings),
+    defaultPresetLocations: PRESET_LOCATIONS
   };
+}
+
+function getPresetLocations_(settingsMap) {
+  try {
+    const s = settingsMap || getSettingsMap_();
+    const raw = String(s['PRESET_LOCATIONS'] || '').trim();
+    if (!raw) return PRESET_LOCATIONS.slice();
+    const seen = {};
+    const out = [];
+    raw.split(/[\r\n,，]+/).forEach(item => {
+      const clean = String(item || '').trim();
+      if (clean && !seen[clean]) {
+        seen[clean] = true;
+        out.push(clean);
+      }
+    });
+    return out.length ? out : PRESET_LOCATIONS.slice();
+  } catch (e) {
+    return PRESET_LOCATIONS.slice();
+  }
+}
+
+/**
+ * นำเข้าชื่องานหลักชุดใหญ่จาก Template / Excel / CSV (ADMIN ONLY)
+ * - replaceExisting: ปิดการใช้งานงานหลักชุดเดิมทั้งหมดก่อนนำเข้า (ไม่ลบประวัติเก่า)
+ * - createDriveFolders: สร้างโฟลเดอร์ Google Drive ให้อัตโนมัติทุกข้อ
+ */
+function importMainTasksFromTemplate(token, payload) {
+  requireAuth_(token, 'ADMIN');
+  const p = payload || {};
+  const rawList = Array.isArray(p.titles) ? p.titles : String(p.rawText || '').split(/\r?\n/);
+  const replaceExisting = Boolean(p.replaceExisting);
+  const createFolders = p.createDriveFolders !== false;
+  const dept = String(p.department || 'งานอาคารสถานที่').trim() || 'งานอาคารสถานที่';
+
+  // ทำความสะอาดรายชื่อ + ตัดหัวตาราง CSV + ตัดเลขนำหน้า (เช่น "1. " หรือ "1,") + กันซ้ำ
+  const headerWords = ['ชื่องานหลัก', 'งานหลัก', 'title', 'main_task', 'main_task_title', 'ลำดับ'];
+  const cleanTitles = [];
+  const seenTitle = {};
+  rawList.forEach(line => {
+    let txt = String(line || '').replace(/^\uFEFF/, '').trim();
+    if (!txt) return;
+    // กรณีวางหรืออัปโหลด CSV แบบ "1,งานซ่อมไฟฟ้า" ให้ดึงคอลัมน์ชื่องานหลัก
+    if (/^\d+\s*[,;\t]\s*.+$/.test(txt)) {
+      txt = txt.replace(/^\d+\s*[,;\t]\s*/, '').trim();
+    } else if (/^\d+\.\s+.+$/.test(txt)) {
+      txt = txt.replace(/^\d+\.\s+/, '').trim();
+    }
+    txt = txt.replace(/^["']|["']$/g, '').trim();
+    if (!txt) return;
+    if (headerWords.indexOf(txt.toLowerCase()) > -1) return;
+    if (!seenTitle[txt]) {
+      seenTitle[txt] = true;
+      cleanTitles.push(txt);
+    }
+  });
+
+  if (!cleanTitles.length) {
+    throw new Error('ไม่พบรายชื่องานหลักที่จะนำเข้า กรุณากรอกหรือเลือกไฟล์อย่างน้อย 1 รายการ');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+    const data = sheet.getDataRange().getValues();
+    const now = formatDateTime_(new Date());
+
+    let maxIdNum = 0;
+    let maxSeqNo = 0;
+    const activeTitleSet = {};
+
+    for (let i = 1; i < data.length; i++) {
+      const m = String(data[i][0] || '').match(/(\d+)$/);
+      if (m) maxIdNum = Math.max(maxIdNum, Number(m[1]));
+      if (replaceExisting) {
+        if (isTrue_(data[i][6])) {
+          sheet.getRange(i + 1, 7).setValue(false);
+        }
+      } else if (isTrue_(data[i][6])) {
+        maxSeqNo = Math.max(maxSeqNo, Number(data[i][1]) || 0);
+        activeTitleSet[String(data[i][2] || '').trim()] = true;
+      }
+    }
+
+    let importedCount = 0;
+    let folderCount = 0;
+    let skippedCount = 0;
+    const rowsToAppend = [];
+
+    cleanTitles.forEach(title => {
+      if (!replaceExisting && activeTitleSet[title]) {
+        skippedCount++;
+        return;
+      }
+      maxIdNum++;
+      maxSeqNo++;
+      const mtId = 'MT-' + padZero_(maxIdNum, 3);
+      let fId = '';
+      let fUrl = '';
+      if (createFolders) {
+        try {
+          const cf = createDriveFolderForMainTask_(maxSeqNo, title);
+          fId = cf.id || '';
+          fUrl = cf.url || '';
+          if (fId) folderCount++;
+        } catch (e) {
+          Logger.log('importMainTasks folder warn for ' + title + ': ' + e.message);
+        }
+      }
+      rowsToAppend.push([mtId, maxSeqNo, title, dept, fId, fUrl, true, now]);
+      importedCount++;
+    });
+
+    if (rowsToAppend.length > 0) {
+      const startRow = sheet.getLastRow() + 1;
+      sheet.getRange(startRow, 1, rowsToAppend.length, 8).setValues(rowsToAppend);
+    }
+
+    invalidateStaffWorkloadCache_();
+    return {
+      success: true,
+      importedCount: importedCount,
+      folderCount: folderCount,
+      skippedCount: skippedCount,
+      replacedExisting: replaceExisting
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function ensureTeamsSheet_() {
@@ -1564,7 +1699,7 @@ function saveSystemSettings(token, payload) {
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
-    'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME',
+    'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {
@@ -2428,7 +2563,7 @@ function getLiffPickerData(params) {
       suggestedJobCode: generateNextJobCode_(),
       defaultScheduledDate: tomorrowIso,
       mainTasks: mainTasks,
-      presetLocations: PRESET_LOCATIONS,
+      presetLocations: getPresetLocations_(settings),
       currentAssignees: [],
       staffList: staffCards,
       teams: teams
@@ -2454,7 +2589,7 @@ function getLiffPickerData(params) {
       orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
       cutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00'),
       mainTasks: mainTasks,
-      presetLocations: PRESET_LOCATIONS,
+      presetLocations: getPresetLocations_(settings),
       jobInfo: {
         taskId: task.task_id,
         mainTaskId: task.main_task_id,

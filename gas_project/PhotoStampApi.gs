@@ -262,6 +262,7 @@ function psGetSharedBootstrapBundle_() {
     staffByLineId: staffByLineId,
     linkedStaff: linkedStaff,
     teams: teams,
+    presetLocations: getPresetLocations_(settings),
     suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2)
   };
 
@@ -349,7 +350,7 @@ function psHandleBootstrap_(body, bundle, actor) {
     myRoutineCount: myRoutineCount,
     totalRoutineCount: totalRoutineCount,
     routineDate: bundle.routineDate || todayIso,
-    presetLocations: PRESET_LOCATIONS,
+    presetLocations: bundle.presetLocations || getPresetLocations_(),
     staffList: bundle.linkedStaff || [],
     teams: bundle.teams || [],
     suggestedJobCode: bundle.suggestedJobCode || 'J01',

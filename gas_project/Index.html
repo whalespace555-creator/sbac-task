@@ -903,6 +903,9 @@
         <button id="tabBtnTeams" onclick="switchSettingsTab('teams')"
           class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">🤝 ทีมช่างประจำ
           (Presets)</button>
+        <button id="tabBtnOrgData" onclick="switchSettingsTab('orgdata')"
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">📥 งานหลัก &
+          สถานที่</button>
       </div>
       <div class="p-5 overflow-y-auto">
         <!-- TAB 1: NOTIFICATIONS -->
@@ -1154,6 +1157,68 @@
               </thead>
               <tbody id="teamsTableBody" class="divide-y divide-slate-100"></tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- TAB 4: ORG LOCATIONS & BULK MAIN TASKS TEMPLATE IMPORT -->
+        <div id="orgDataTabPanel" class="hidden space-y-5">
+          <!-- A) ตั้งค่ารายชื่อสถานที่ (Location Tags) -->
+          <div class="p-4 rounded-xl border border-sky-200 bg-sky-50/40 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="font-bold text-sm text-sky-900">📍 ตั้งค่ารายชื่อสถานที่ของหน่วยงาน (Location Tags)</h4>
+              <span id="locCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">0 สถานที่</span>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              พิมพ์หรือวางรายชื่อสถานที่ <b>1 บรรทัดต่อ 1 สถานที่</b> (หรือคั่นด้วยเครื่องหมายจุลภาค <code>,</code>) — ระบบจะอัปเดตปุ่มเลือกสถานที่ทั้งบน Web App, LiffPicker และ LINE Photo Stamp ทันที<br>
+              <span class="text-emerald-700 font-semibold">✅ ปลอดภัย:</span> การแก้ไขหรือลบรายชื่อที่นี่ <b>ไม่ลบหรือกระทบชื่องานเก่า</b> ที่เคยบันทึกสถานที่ไปแล้ว
+            </p>
+            <textarea id="setPresetLocations" rows="6" oninput="updateLocCountBadge()"
+              placeholder="อาคาร 1&#10;อาคาร 2&#10;อาคาร 3&#10;โรงอาหาร..."
+              class="w-full rounded-lg border border-sky-300 px-3 py-2 text-sm bg-white font-sans"></textarea>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="savePresetLocationsBtn()"
+                class="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold">💾 บันทึกรายชื่อสถานที่</button>
+              <button type="button" onclick="restoreDefaultLocationsBtn()"
+                class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold">↩️ คืนค่าเริ่มต้นของระบบ</button>
+            </div>
+          </div>
+
+          <!-- B) นำเข้าชื่องานหลักชุดใหญ่ (Bulk Import / CSV Template) -->
+          <div class="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="font-bold text-sm text-indigo-900">📥 นำเข้าชื่องานหลักชุดใหญ่ (Template / Excel / CSV)</h4>
+              <button type="button" onclick="downloadMainTasksCsvTemplate()"
+                class="px-3 py-1.5 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 text-xs font-bold">
+                ⬇️ ดาวน์โหลดไฟล์ CSV ตัวอย่าง (Template)
+              </button>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              เหมาะสำหรับตั้งค่าระบบให้หน่วยงานใหม่: อัปโหลดไฟล์ <b>.CSV / .TXT</b> หรือก๊อปปี้รายชื่องานหลักจาก Excel/Word มาวางได้เลย (<b>1 บรรทัด = 1 งานหลัก</b>, ตัดเลขลำดับนำหน้าเช่น <code>1.</code> ให้อัตโนมัติ)
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="bulkMainCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" onchange="handleMainTaskTemplateFile(event)"
+                class="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer">
+              <span id="bulkMainLineCount" class="text-xs font-bold text-indigo-800"></span>
+            </div>
+            <textarea id="bulkMainTasksInput" rows="7" oninput="updateBulkMainCount()"
+              placeholder="วางรายชื่องานหลักที่นี่ (1 บรรทัดต่อ 1 งานหลัก) เช่น&#10;1. งานระบบไฟฟ้าและแสงสว่าง&#10;2. งานระบบประปาและระบายน้ำ&#10;3. งานเครื่องปรับอากาศ (แอร์)&#10;4. งานกล้องวงจรปิด (CCTV)"
+              class="w-full rounded-lg border border-indigo-300 px-3 py-2 text-sm bg-white"></textarea>
+            <div class="space-y-2 text-xs">
+              <label class="flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
+                <input id="bulkCreateFolders" type="checkbox" checked class="w-4 h-4 accent-indigo-700">
+                <span>📁 สร้างโฟลเดอร์ Google Drive ให้อัตโนมัติครบทุกงานหลัก</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer text-rose-700 font-semibold">
+                <input id="bulkReplaceExisting" type="checkbox" class="w-4 h-4 accent-rose-600">
+                <span>🗑️ ปิดงานหลักชุดเดิมทั้งหมดก่อนนำเข้า (ติ๊กข้อนี้เมื่อต้องการล้างงานตัวอย่างเพื่อเริ่มใช้งานหน่วยงานใหม่)</span>
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" onclick="runBulkMainTasksImport()"
+                class="px-5 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold shadow-sm">🚀 นำเข้างานหลักทั้งหมด</button>
+              <button type="button" onclick="document.getElementById('bulkMainTasksInput').value='';document.getElementById('bulkMainCsvFile').value='';updateBulkMainCount();"
+                class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">ล้างช่องข้อความ</button>
+            </div>
           </div>
         </div>
       </div>
@@ -2694,6 +2759,13 @@
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
         document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
+        STATE.defaultPresetLocations = bundle.defaultPresetLocations || [];
+        const activeLocs = bundle.presetLocations || STATE.presetLocations || [];
+        const locEl = document.getElementById('setPresetLocations');
+        if (locEl) {
+          locEl.value = activeLocs.join('\n');
+          updateLocCountBadge();
+        }
         renderAdminStaffTable(bundle.staffList || []);
         renderAdminTeamsTable(bundle.teams || []);
         resetTeamPresetForm();
@@ -2710,12 +2782,157 @@
       document.getElementById('settingsForm').classList.toggle('hidden', tab !== 'notif');
       document.getElementById('staffTabPanel').classList.toggle('hidden', tab !== 'staff');
       document.getElementById('teamsTabPanel').classList.toggle('hidden', tab !== 'teams');
+      document.getElementById('orgDataTabPanel').classList.toggle('hidden', tab !== 'orgdata');
       const activeCls = 'px-4 py-2 text-sm font-semibold border-b-2 border-blue-700 text-blue-800';
       const idleCls = 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500';
       document.getElementById('tabBtnNotif').className = tab === 'notif' ? activeCls : idleCls;
       document.getElementById('tabBtnStaff').className = tab === 'staff' ? activeCls : idleCls;
       document.getElementById('tabBtnTeams').className = tab === 'teams' ? activeCls : idleCls;
+      document.getElementById('tabBtnOrgData').className = tab === 'orgdata' ? activeCls : idleCls;
       if (tab === 'teams') renderTeamMembersChecklist();
+      if (tab === 'orgdata') { updateLocCountBadge(); updateBulkMainCount(); }
+    }
+
+    function parseLinesUnique_(raw) {
+      const seen = new Set();
+      const out = [];
+      String(raw || '').split(/[\r\n,，]+/).forEach(x => {
+        const clean = x.trim();
+        if (clean && !seen.has(clean)) { seen.add(clean); out.push(clean); }
+      });
+      return out;
+    }
+
+    function updateLocCountBadge() {
+      const el = document.getElementById('setPresetLocations');
+      const badge = document.getElementById('locCountBadge');
+      if (!el || !badge) return;
+      const list = parseLinesUnique_(el.value);
+      badge.textContent = `${list.length} สถานที่`;
+    }
+
+    async function savePresetLocationsBtn() {
+      const list = parseLinesUnique_(document.getElementById('setPresetLocations').value);
+      if (!list.length) {
+        Swal.fire('กรุณากรอกสถานที่', 'กรุณาระบุชื่อสถานที่อย่างน้อย 1 รายการ (หรือกด "คืนค่าเริ่มต้น")', 'warning');
+        return;
+      }
+      try {
+        showLoader('กำลังบันทึกรายชื่อสถานที่...');
+        await callServer('saveSystemSettings', STATE.token, { PRESET_LOCATIONS: list.join('\n') });
+        document.getElementById('setPresetLocations').value = list.join('\n');
+        updateLocCountBadge();
+        await loadDashboard();
+        Swal.fire({ icon: 'success', title: `บันทึกสถานที่ ${list.length} แห่งเรียบร้อย`, text: 'อัปเดตทั้ง Web App และ LINE เรียบร้อยแล้ว (งานเก่ายังคงแสดงชื่อสถานที่เดิม)', timer: 1800, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('บันทึกไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function restoreDefaultLocationsBtn() {
+      const defs = STATE.defaultPresetLocations && STATE.defaultPresetLocations.length
+        ? STATE.defaultPresetLocations
+        : ['อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ', 'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'];
+      document.getElementById('setPresetLocations').value = defs.join('\n');
+      updateLocCountBadge();
+    }
+
+    function downloadMainTasksCsvTemplate() {
+      const csvLines = [
+        'ลำดับ,ชื่องานหลัก',
+        '1,งานระบบไฟฟ้าและแสงสว่าง',
+        '2,งานระบบประปาและระบายน้ำ',
+        '3,งานระบบปรับอากาศ (แอร์)',
+        '4,งานกล้องวงจรปิดและเครือข่าย (CCTV/LAN)',
+        '5,งานซ่อมบำรุงอาคารและภูมิทัศน์'
+      ];
+      const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'main_tasks_template.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function handleMainTaskTemplateFile(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '').replace(/^\uFEFF/, '');
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const parsed = [];
+        lines.forEach((l, idx) => {
+          let t = l;
+          if (/^\d+\s*[,;\t]\s*.+$/.test(t)) t = t.replace(/^\d+\s*[,;\t]\s*/, '').trim();
+          else if (idx === 0 && /(ชื่องานหลัก|ลำดับ|title)/i.test(t)) return;
+          t = t.replace(/^["']|["']$/g, '').trim();
+          if (t) parsed.push(t);
+        });
+        document.getElementById('bulkMainTasksInput').value = parsed.join('\n');
+        updateBulkMainCount();
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function updateBulkMainCount() {
+      const raw = (document.getElementById('bulkMainTasksInput') && document.getElementById('bulkMainTasksInput').value) || '';
+      const cnt = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean).length;
+      const el = document.getElementById('bulkMainLineCount');
+      if (el) el.textContent = cnt > 0 ? `พร้อมนำเข้า ${cnt} รายการ` : '';
+    }
+
+    async function runBulkMainTasksImport() {
+      const rawText = (document.getElementById('bulkMainTasksInput').value || '').trim();
+      if (!rawText) {
+        Swal.fire('ยังไม่มีรายการ', 'กรุณาวางรายชื่องานหลักหรือเลือกไฟล์ CSV Template ก่อนครับ', 'warning');
+        return;
+      }
+      const replaceExisting = document.getElementById('bulkReplaceExisting').checked;
+      const createDriveFolders = document.getElementById('bulkCreateFolders').checked;
+      const previewLines = rawText.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+      const cf = await Swal.fire({
+        title: `ยืนยันนำเข้างานหลัก ${previewLines.length} รายการ?`,
+        html: replaceExisting
+          ? '<span style="color:#be123c;font-weight:bold;">⚠️ คุณเลือก "ปิดงานหลักชุดเดิมทั้งหมดก่อนนำเข้า"</span><br>งานหลักชุดเดิมจะถูกซ่อนและแทนที่ด้วยชุดใหม่นี้ทันที'
+          : 'ระบบจะเพิ่มรายการงานหลักชุดใหม่ต่อท้ายรายการเดิม (ข้ามชื่อที่ซ้ำให้อัตโนมัติ)',
+        icon: replaceExisting ? 'warning' : 'question',
+        showCancelButton: true,
+        confirmButtonColor: replaceExisting ? '#e11d48' : '#4338ca',
+        confirmButtonText: '🚀 ยืนยันนำเข้า',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+
+      try {
+        showLoader('กำลังนำเข้างานหลักและสร้างโฟลเดอร์ Google Drive...');
+        const res = await callServer('importMainTasksFromTemplate', STATE.token, {
+          rawText: rawText,
+          replaceExisting: replaceExisting,
+          createDriveFolders: createDriveFolders
+        });
+        document.getElementById('bulkMainTasksInput').value = '';
+        document.getElementById('bulkMainCsvFile').value = '';
+        document.getElementById('bulkReplaceExisting').checked = false;
+        updateBulkMainCount();
+        await loadDashboard();
+        Swal.fire({
+          icon: 'success',
+          title: 'นำเข้างานหลักสำเร็จ!',
+          html: `• เพิ่มงานหลักใหม่: <b>${res.importedCount}</b> รายการ<br>• สร้างโฟลเดอร์ Drive: <b>${res.folderCount}</b> โฟลเดอร์` +
+            (res.skippedCount > 0 ? `<br>• ข้ามรายการชื่อซ้ำ: <b>${res.skippedCount}</b> รายการ` : '')
+        });
+      } catch (err) {
+        Swal.fire('นำเข้าไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     function renderTeamMembersChecklist() {
