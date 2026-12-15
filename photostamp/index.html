@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>ถ่ายภาพประทับตรา & ส่งงาน — SBAC Photo Stamp</title>
+  <title>ถ่ายภาพประทับตรา & ส่งงาน</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet"
@@ -748,7 +748,7 @@
         <span id="syncBadge" class="hidden"
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄
           ซิงก์...</span>
-        <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">SBAC</span>
+        <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -783,7 +783,7 @@
       <div id="demoBanner" class="banner demo hidden">
         🧪 <b>โหมดทดลองหน้าจอและดูภาพตัวอย่างลายน้ำ (Preview Mode)</b><br>
         ลองกด <b>📷 ถ่ายรูป</b> หรือ <b>🖼️ เลือกจากแกลเลอรี</b> เพื่อดูภาพตัวอย่างลายน้ำ พ.ศ. + GPS ได้ทันที! (เมื่อใส่
-        <code>CONFIG.LIFF_ID</code> และ <code>API_URL</code> จริงจะเชื่อมฐานข้อมูล SBAC อัตโนมัติ)
+        <code>CONFIG.LIFF_ID</code> และ <code>API_URL</code> จริงจะเชื่อมฐานข้อมูลระบบอัตโนมัติ)
       </div>
       <div id="gpsHintBanner" class="banner warn hidden">
         📍 ไม่พบตำแหน่ง GPS (จะประทับว่า <b>"ไม่พบตำแหน่ง"</b>) — กรุณาเปิดสิทธิ์ตำแหน่งสำหรับ LINE ในการตั้งค่าเครื่อง
@@ -1115,7 +1115,8 @@
     const STATE = {
       demoMode: false,
       idToken: "",
-      orgName: "งานอาคารสถานที่ SBAC",
+      orgName: "ระบบติดตามงาน",
+      codePrefix: "SB",
       staff: { staffName: "ผู้ทดสอบระบบ", role: "SUPERVISOR", lineUserId: "DEMO", isLinked: true },
       mainTasks: [],
       openTasks: [],
@@ -1179,7 +1180,8 @@
     function generateVerificationCode() {
       let s = "";
       for (let i = 0; i < 5; i++) s += CODE_ALPHABET.charAt(Math.floor(Math.random() * CODE_ALPHABET.length));
-      return "SB-" + s;
+      const pfx = String(STATE.codePrefix || "SB").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "SB";
+      return pfx + "-" + s;
     }
 
     function generateUuidV4() {
@@ -1240,7 +1242,7 @@
       if (jInp) jInp.addEventListener("input", () => { STATE.njJobCodeTouched = true; });
 
       const usp = new URLSearchParams(window.location.search);
-      const isUnconfigured = (!CONFIG.LIFF_ID || CONFIG.LIFF_ID === "YOUR_LIFF_ID" || !CONFIG.API_URL || CONFIG.API_URL.includes("YOUR_SBAC_DEPLOYMENT_ID"));
+      const isUnconfigured = (!CONFIG.LIFF_ID || CONFIG.LIFF_ID === "YOUR_LIFF_ID" || !CONFIG.API_URL || CONFIG.API_URL.includes("YOUR_SBAC_DEPLOYMENT_ID") || CONFIG.API_URL.includes("YOUR_DEPLOYMENT_ID"));
 
       if (isUnconfigured || usp.get("demo") === "1") {
         startDemoPreviewMode();
@@ -1373,7 +1375,12 @@
       const mtSel = document.getElementById("njMainTask");
       const prevMtVal = mtSel ? mtSel.value : "";
 
-      STATE.orgName = boot.orgName || "งานอาคารสถานที่";
+      STATE.orgName = boot.orgName || "ระบบติดตามงาน";
+      const nextPfx = String(boot.codePrefix || "SB").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "SB";
+      if (nextPfx !== STATE.codePrefix) {
+        STATE.codePrefix = nextPfx;
+        if (!STATE.uploading) STATE.previewCode = generateVerificationCode();
+      }
       STATE.staff = boot.staff || STATE.staff;
       STATE.mainTasks = boot.mainTasks || [];
       STATE.openTasks = boot.openTasks || [];
@@ -1385,6 +1392,7 @@
       STATE.enableAddress = boot.enableAddress !== false;
 
       document.getElementById("orgBadge").textContent = STATE.orgName;
+      document.title = `ถ่ายภาพประทับตรา & ส่งงาน — ${STATE.orgName}`;
       const uRole = String((STATE.staff && STATE.staff.role) || "STAFF").toUpperCase();
       const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : "ช่าง"));
       document.getElementById("staffLabel").textContent = `👤 ${STATE.staff.staffName} (${roleLabel})`;
@@ -2437,7 +2445,7 @@
       }
 
       if (STATE.demoMode) {
-        alert("🧪 โหมดทดสอบ: ภาพตัวอย่างประทับตราของคุณพร้อมแล้ว! (แตะที่รูปเพื่อซูมดูลายน้ำเต็มจอได้เลย) — เมื่อใส่ CONFIG.LIFF_ID และ API_URL จริง ภาพทั้งหมดจะถูกส่งเข้าโฟลเดอร์งานหลักและอัปเดตฐานข้อมูล SBAC อัตโนมัติครับ");
+        alert("🧪 โหมดทดสอบ: ภาพตัวอย่างประทับตราของคุณพร้อมแล้ว! (แตะที่รูปเพื่อซูมดูลายน้ำเต็มจอได้เลย) — เมื่อใส่ CONFIG.LIFF_ID และ API_URL จริง ภาพทั้งหมดจะถูกส่งเข้าโฟลเดอร์งานหลักและอัปเดตฐานข้อมูลระบบอัตโนมัติครับ");
         return;
       }
 
@@ -2588,7 +2596,7 @@
     async function finalizeSubmission() {
       const batch = STATE.activeBatch;
       const mtSelVal = document.getElementById("njMainTask").value;
-      document.getElementById("uploadHeading").textContent = "📝 กำลังอัปเดตฐานข้อมูล SBAC และส่งแจ้งเตือน LINE...";
+      document.getElementById("uploadHeading").textContent = "📝 กำลังอัปเดตฐานข้อมูลและส่งแจ้งเตือน LINE...";
 
       try {
         const res = await callApi({

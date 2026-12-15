@@ -910,9 +910,18 @@
       <div class="p-5 overflow-y-auto">
         <!-- TAB 1: NOTIFICATIONS -->
         <form id="settingsForm" class="space-y-4">
-          <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อหน่วยงาน / หัวเว็บ</label>
-            <input id="setOrgName" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ ชื่อระบบ / ชื่อหน่วยงาน (แสดงบนหน้า Login, หัวเว็บ, รายงาน, LINE & Photo Stamp)</label>
+              <input id="setOrgName" type="text" placeholder="เช่น ระบบ BP Smart Task, งานอาคารสถานที่ SBAC"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">🔖 รหัสย่อระบบ (2–4 ตัวอังกฤษ)</label>
+              <input id="setCodePrefix" type="text" maxlength="4" placeholder="เช่น SB, BP"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
+              <p class="text-[11px] text-slate-400 mt-0.5">ขึ้นต้นรหัสภาพ เช่น BP-XXXXX</p>
+            </div>
           </div>
 
           <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
@@ -1458,7 +1467,8 @@
         showLoader('กำลังเชื่อมต่อระบบ...');
         const initInfo = await callServer('getPublicInitInfo');
         STATE.orgName = initInfo.orgName;
-        document.getElementById('loginOrgName').textContent = 'ระบบบันทึกและติดตาม' + initInfo.orgName;
+        document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
+        document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
 
         const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
         const sel = document.getElementById('loginStaffSelect');
@@ -1567,6 +1577,8 @@
         ];
 
         document.getElementById('navOrgName').textContent = data.orgName;
+        document.getElementById('loginOrgName').textContent = data.orgName;
+        document.title = data.orgName || 'ระบบบันทึกและติดตามงาน';
         if (data.rootFolderUrl) {
           const link = document.getElementById('rootDriveLink');
           link.href = data.rootFolderUrl;
@@ -2738,6 +2750,9 @@
         const bundle = await callServer('getAdminSettingsBundle', STATE.token);
         const s = bundle.settings || {};
         document.getElementById('setOrgName').value = s.ORG_NAME || '';
+        if (document.getElementById('setCodePrefix')) {
+          document.getElementById('setCodePrefix').value = (s.CODE_PREFIX || 'SB').toUpperCase();
+        }
         document.getElementById('setEmailEnabled').checked = String(s.EMAIL_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setEmailRecipients').value = s.EMAIL_RECIPIENTS || '';
         const lineRaw = String(s.LINE_ENABLED || '').trim().toUpperCase();
@@ -3042,8 +3057,12 @@
       e.preventDefault();
       try {
         showLoader('กำลังบันทึกการตั้งค่า...');
+        const newOrgName = document.getElementById('setOrgName').value.trim();
+        const rawPrefix = (document.getElementById('setCodePrefix') && document.getElementById('setCodePrefix').value) || 'SB';
+        const cleanPrefix = rawPrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SB';
         await callServer('saveSystemSettings', STATE.token, {
-          ORG_NAME: document.getElementById('setOrgName').value.trim(),
+          ORG_NAME: newOrgName,
+          CODE_PREFIX: cleanPrefix,
           EMAIL_ENABLED: document.getElementById('setEmailEnabled').checked ? 'TRUE' : 'FALSE',
           EMAIL_RECIPIENTS: document.getElementById('setEmailRecipients').value.trim(),
           LINE_ENABLED: document.getElementById('setLineEnabled').checked ? 'TRUE' : 'OFF',
@@ -3059,6 +3078,12 @@
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
           GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
         });
+        if (newOrgName) {
+          STATE.orgName = newOrgName;
+          document.getElementById('navOrgName').textContent = newOrgName;
+          document.getElementById('loginOrgName').textContent = newOrgName;
+          document.title = newOrgName;
+        }
         Swal.fire({ icon: 'success', title: 'บันทึกการตั้งค่าเรียบร้อย', timer: 1500, showConfirmButton: false });
       } catch (err) {
         Swal.fire('ข้อผิดพลาด', err.message, 'error');

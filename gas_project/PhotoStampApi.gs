@@ -249,8 +249,10 @@ function psGetSharedBootstrapBundle_() {
     }
   } catch (e) {}
 
+  const cleanCodePrefix = String(settings['CODE_PREFIX'] || 'SB').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SB';
   const bundle = {
-    orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    orgName: settings['ORG_NAME'] || 'ระบบติดตามงาน',
+    codePrefix: cleanCodePrefix,
     loginChannelId: String(settings['LINE_LOGIN_CHANNEL_ID'] || props['LINE_LOGIN_CHANNEL_ID'] || '').trim(),
     photoStampLiffId: String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim(),
     requireAllowlist: String(settings['PS_REQUIRE_ALLOWLIST'] || props['REQUIRE_ALLOWLIST'] || 'FALSE').trim().toUpperCase() === 'TRUE',
@@ -340,7 +342,8 @@ function psHandleBootstrap_(body, bundle, actor) {
   return {
     ok: true,
     serverTime: psFormatIso_(new Date()),
-    orgName: bundle.orgName || 'งานอาคารสถานที่',
+    orgName: bundle.orgName || 'ระบบติดตามงาน',
+    codePrefix: bundle.codePrefix || 'SB',
     staff: actor,
     mainTasks: bundle.mainTasks || [],
     openTasks: openTasks,

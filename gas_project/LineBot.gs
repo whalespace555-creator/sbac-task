@@ -239,10 +239,11 @@ function handleLineMessage_(channelToken, ev) {
 
   // คำสั่งคู่มือ
   if (lowerText === '/help' || lowerText === 'help' || lowerText === 'คู่มือ') {
+    const helpOrg = (getSettingsMap_()['ORG_NAME'] || 'ระบบติดตามงาน').trim();
     sendLineReply_(channelToken, replyToken, [{
       type: 'text',
       text:
-        '🤖 คู่มือใช้งาน LINE OA งานอาคารสถานที่ SBAC\n' +
+        '🤖 คู่มือใช้งาน LINE OA — ' + helpOrg + '\n' +
         '━━━━━━━━━━━━━━━\n' +
         '📷 ส่งภาพหน้างาน -> การ์ดปุ่มสีใหญ่ "ความก้าวหน้างาน" เด้งทันที (กด 1 คลิก!)\n' +
         '🏷️ หากแปะรหัสงาน (เช่น J01) บนภาพ Timemark ระบบจะค้นหางานให้อัตโนมัติ\n' +
@@ -3394,9 +3395,10 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
     { type: 'button', style: 'primary', color: '#b45309', height: 'sm', margin: 'xs', action: { type: 'postback', label: '💰 การเบิกเงิน / ซื้อของ', displayText: '✔ เปิดเมนูการเบิกเงิน', data: 'MENU_ACT|GROUP_FIN' } }
   );
 
+  const menuOrgName = truncateStr_((getSettingsMap_()['ORG_NAME'] || 'ติดตามงาน').trim(), 28);
   return {
     type: 'flex',
-    altText: 'เมนูคำสั่งระบบติดตามงานอาคารสถานที่',
+    altText: 'เมนูคำสั่ง — ' + menuOrgName,
     contents: {
       type: 'bubble',
       header: {
@@ -3404,7 +3406,7 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
         layout: 'vertical',
         backgroundColor: '#1e3a8a',
         contents: [
-          { type: 'text', text: '📋 เมนูติดตามงาน SBAC', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: '📋 ' + menuOrgName, color: '#ffffff', weight: 'bold', size: 'md', wrap: true },
           { type: 'text', text: isStaffPrivate ? ('👷 โหมดช่าง: ' + senderStaff.name) : '👑 โหมดภาพรวมทั้งหมด', color: '#bfdbfe', size: 'xs', margin: 'xs' }
         ]
       },

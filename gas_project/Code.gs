@@ -86,9 +86,11 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
+  const settings = getSettingsMap_();
+  const appTitle = String(settings['ORG_NAME'] || 'ระบบบันทึกและติดตามงาน').trim() || 'ระบบบันทึกและติดตามงาน';
   return HtmlService.createTemplateFromFile('Index')
     .evaluate()
-    .setTitle('ระบบบันทึกและติดตามงานอาคารสถานที่')
+    .setTitle(appTitle)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -158,7 +160,8 @@ function setupDatabase() {
 
   // 2.3 บันทึกค่าตั้งต้นใน Settings (เฉพาะ key ที่ยังไม่มี)
   const defaultSettings = [
-    ['ORG_NAME', 'งานอาคารสถานที่ SBAC', 'ชื่อหน่วยงานที่แสดงบนหัวเว็บ'],
+    ['ORG_NAME', 'งานอาคารสถานที่ SBAC', 'ชื่อระบบ / ชื่อหน่วยงานที่แสดงบนหน้า Login, หัวเว็บ, รายงาน, LINE และ Photo Stamp'],
+    ['CODE_PREFIX', 'SB', 'รหัสย่อระบบ 2-4 ตัวอักษรภาษาอังกฤษสำหรับรหัสยืนยันภาพ (เช่น SB, BP)'],
     ['ROOT_FOLDER_ID', rootFolderId, 'Google Drive Folder ID หลักสำหรับเก็บรูปภาพ'],
     ['ROOT_FOLDER_URL', rootFolder.getUrl(), 'ลิงก์โฟลเดอร์หลักบน Google Drive'],
     ['EMAIL_ENABLED', 'FALSE', 'เปิดแจ้งเตือนทาง Email (TRUE/FALSE)'],
@@ -1696,7 +1699,7 @@ function saveStaffMember(token, payload) {
 function saveSystemSettings(token, payload) {
   requireAuth_(token, 'ADMIN');
   const allowedKeys = [
-    'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
+    'ORG_NAME', 'CODE_PREFIX', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
     'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
@@ -1718,10 +1721,11 @@ function testNotificationChannel(token, channel) {
   if (channel === 'EMAIL') {
     const recipients = String(settings['EMAIL_RECIPIENTS'] || '').trim();
     if (!recipients) throw new Error('กรุณาระบุอีเมลผู้รับแจ้งเตือนและกดบันทึกก่อนทดสอบ');
+    const orgTitle = settings['ORG_NAME'] || 'ระบบติดตามงาน';
     MailApp.sendEmail({
       to: recipients,
-      subject: '[ทดสอบ] ระบบบันทึกและติดตามงานอาคารสถานที่',
-      htmlBody: '<p>ทดสอบการแจ้งเตือนทางอีเมลจากระบบ <b>' + (settings['ORG_NAME'] || 'งานอาคารสถานที่') + '</b> สำเร็จ!<br>ทดสอบโดย: ' + user.name + '</p>'
+      subject: '[ทดสอบ] ' + orgTitle,
+      htmlBody: '<p>ทดสอบการแจ้งเตือนทางอีเมลจากระบบ <b>' + escapeHtml_(orgTitle) + '</b> สำเร็จ!<br>ทดสอบโดย: ' + escapeHtml_(user.name) + '</p>'
     });
     return { success: true, message: 'ส่งอีเมลทดสอบไปยัง ' + recipients + ' เรียบร้อยแล้ว' };
   }
