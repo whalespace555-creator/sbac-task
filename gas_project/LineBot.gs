@@ -3839,7 +3839,7 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
       size: { width: 2500, height: 843 },
       selected: true,
       name: 'Facility_RichMenu_Housekeeper',
-      chatBarText: '🧹 เมนูงานประจำแม่บ้าน',
+      chatBarText: '🧹 เมนูแม่บ้าน',
       areas: [
         {
           bounds: { x: 0, y: 0, width: 833, height: 843 },
