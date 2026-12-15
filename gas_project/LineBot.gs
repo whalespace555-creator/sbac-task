@@ -1429,7 +1429,9 @@ function runPeriodicTaskAlerts() {
     const remarks = row[9];
     const scheduledRaw = row[12];
     const leadType = String(row[13] || 'NONE');
-    const notifiedPre = isTrue_(row[14]);
+    const notifiedPreRaw = String(row[14] || '').trim().toUpperCase();
+    const notifiedPreDone = (row[14] === true || notifiedPreRaw === 'TRUE' || notifiedPreRaw === 'ALL_SENT');
+    const notified1DSent = (notifiedPreRaw === '1D_SENT');
     const notifiedDelay = isTrue_(row[15]);
     const notifiedComp = isTrue_(row[16]);
     const mt = mainMap[row[1]];
@@ -1442,12 +1444,26 @@ function runPeriodicTaskAlerts() {
 
     const diffMins = (schedDate.getTime() - now.getTime()) / 60000;
 
-    // A) แจ้งเตือนงานล่วงหน้า (Pre-Job Reminder) — ส่งครบทุกคนในทีม
-    if (!notifiedPre && leadType !== 'NONE') {
+    // A) แจ้งเตือนงานล่วงหน้า (Pre-Job Reminder) — รองรับทั้ง 1D_AND_1H (เตือน 1 วัน + 1 ชม.), 1_DAY, 1_HOUR, EVENING_BEFORE
+    if (!notifiedPreDone && leadType !== 'NONE') {
       let shouldNotify = false;
-      if (leadType === '1_HOUR' && diffMins <= 60 && diffMins > 0) shouldNotify = true;
-      else if (leadType === '1_DAY' && diffMins <= 1440 && diffMins > 0) shouldNotify = true;
-      else if (leadType === 'EVENING_BEFORE') {
+      let nextPreFlag = true;
+      let preHeaderLabel = '🔔 แจ้งเตือนงานนัดหมายล่วงหน้า (Pre-Job Reminder)';
+      if (leadType === '1D_AND_1H') {
+        if (!notified1DSent && diffMins <= 1440 && diffMins > 90) {
+          shouldNotify = true;
+          nextPreFlag = '1D_SENT';
+          preHeaderLabel = '🗓️ เตือนงานนัดหมายพรุ่งนี้ (ล่วงหน้า 1 วัน)';
+        } else if (diffMins <= 60 && diffMins > 0) {
+          shouldNotify = true;
+          nextPreFlag = true;
+          preHeaderLabel = '⏰ เตือนงานนัดหมายใกล้ถึงเวลา (อีก 1 ชั่วโมง)';
+        }
+      } else if (leadType === '1_HOUR' && diffMins <= 60 && diffMins > 0) {
+        shouldNotify = true;
+      } else if (leadType === '1_DAY' && diffMins <= 1440 && diffMins > 0) {
+        shouldNotify = true;
+      } else if (leadType === 'EVENING_BEFORE') {
         const tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
         if (schedDate.toDateString() === tomorrow.toDateString() && nowHour >= 17 && nowHour <= 19) shouldNotify = true;
@@ -1455,10 +1471,12 @@ function runPeriodicTaskAlerts() {
 
       if (shouldNotify) {
         const preMsg =
-          '🔔 แจ้งเตือนงานล่วงหน้า (Pre-Job Reminder)\n' +
+          preHeaderLabel + '\n' +
           '━━━━━━━━━━━━━━━\n' +
+          (row[21] ? '🏷️ รหัสงาน: ' + row[21] + '\n' : '') +
           '📂 งานหลัก: ' + mtTitle + '\n' +
           '📝 รายการ: ' + taskDesc + '\n' +
+          (row[19] ? '📍 สถานที่: ' + row[19] + '\n' : '') +
           '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(assignee) + '\n' +
           '⏰ เวลานัดหมาย: ' + String(scheduledRaw) + '\n' +
           (remarks ? '💬 หมายเหตุ: ' + remarks + '\n' : '') +
@@ -1467,15 +1485,15 @@ function runPeriodicTaskAlerts() {
         techLineIds.forEach(uid => {
           try { sendLinePush_(channelToken, uid, [{ type: 'text', text: preMsg }]); } catch (e) {}
         });
-        if (groupId && techLineIds.indexOf(groupId) === -1) {
+        if (!techLineIds.length && groupId) {
           try { sendLinePush_(channelToken, groupId, [{ type: 'text', text: preMsg }]); } catch (e) {}
         }
-        subSheet.getRange(i + 1, 15).setValue(true);
+        subSheet.getRange(i + 1, 15).setValue(nextPreFlag);
       }
     }
 
     // B) แจ้งเตือนงานล่าช้า (Delay Alert: เลยเวลานัดเกิน 15 นาที แต่ยังไม่เริ่มทำ)
-    if (!notifiedDelay && status === 'รอดำเนินการ' && diffMins <= -15) {
+    if (!notifiedDelay && (status === 'รอดำเนินการ' || status === 'นัดหมายล่วงหน้า') && diffMins <= -15) {
       const delayMsg =
         '⚠️ แจ้งเตือนงานล่าช้า (Delay Alert)\n' +
         '📝 งาน: ' + taskDesc + '\n' +
@@ -1502,6 +1520,11 @@ function runPeriodicTaskAlerts() {
       subSheet.getRange(i + 1, 17).setValue(true);
     }
   }
+
+  // สรุปงานประจำวันส่งเข้า LINE หัวหน้างาน (ทำงานเฉพาะเมื่อตั้งเวลา ROUTINE_SUMMARY_TIME ใน Settings)
+  try {
+    if (typeof maybeSendDailyRoutineSummary_ === 'function') maybeSendDailyRoutineSummary_(settings);
+  } catch (e) {}
 
   // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างเปิดกล้องได้ไวโดยไม่สะดุดอ่านชีต)
   try {
@@ -1653,6 +1676,10 @@ function getLineStatusTheme_(status, dueDate) {
   if (raw.includes('รออนุมัติแผน')) {
     return { headerBg: '#4f46e5', bodyBg: '#eef2ff', textColor: '#3730a3', label: 'รออนุมัติแผน' };
   }
+  // สีฟ้าอมเขียว = นัดหมายล่วงหน้าข้ามวัน
+  if (raw.includes('นัดหมายล่วงหน้า')) {
+    return { headerBg: '#0891b2', bodyBg: '#ecfeff', textColor: '#155e75', label: 'นัดหมายล่วงหน้า' };
+  }
   // สีเทา = ยกเลิกงาน
   if (raw.includes('ยกเลิก')) {
     return { headerBg: '#64748b', bodyBg: '#f1f5f9', textColor: '#334155', label: display };
@@ -1780,19 +1807,35 @@ function buildStatusResponseFlex_(info) {
   };
 
   const cleanFolderUrl = String(info.folderUrl || '').trim();
+  const footerBtns = [];
+  if (info.quickAction && info.quickAction.uri && String(info.quickAction.uri).startsWith('https://')) {
+    footerBtns.push({
+      type: 'button',
+      style: 'primary',
+      color: info.quickAction.color || '#10b981',
+      height: 'sm',
+      action: {
+        type: 'uri',
+        label: truncateStr_(info.quickAction.label || 'ดำเนินการต่อ', 38),
+        uri: String(info.quickAction.uri)
+      }
+    });
+  }
   if (cleanFolderUrl.startsWith('https://')) {
+    footerBtns.push({
+      type: 'button',
+      style: 'secondary',
+      height: 'sm',
+      margin: footerBtns.length ? 'xs' : 'none',
+      action: { type: 'uri', label: '📁 เปิดโฟลเดอร์รูปภาพใน Drive', uri: cleanFolderUrl }
+    });
+  }
+  if (footerBtns.length) {
     bubble.footer = {
       type: 'box',
       layout: 'vertical',
       backgroundColor: theme.bodyBg,
-      contents: [
-        {
-          type: 'button',
-          style: 'secondary',
-          height: 'sm',
-          action: { type: 'uri', label: '📁 เปิดโฟลเดอร์รูปภาพใน Drive', uri: cleanFolderUrl }
-        }
-      ]
+      contents: footerBtns
     };
   }
 
@@ -2342,11 +2385,11 @@ function getTagHeaderTheme_(tag) {
   if (t === 'ปิดงาน' || t === 'เสร็จสิ้น') return { bg: '#15803d', sub: '#dcfce7', icon: '✅' };
   if (t === 'ยกเลิกงาน') return { bg: '#475569', sub: '#f1f5f9', icon: '❌' };
   // กลุ่มที่ 3: การเบิกเงิน
-  if (t === 'ขอซื้ออะไหล่' || t === 'ซื้ออะไหล่') return { bg: '#ea580c', sub: '#ffedd5', icon: '🛒' };
-  if (t === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') return { bg: '#059669', sub: '#d1fae5', icon: '✅' };
-  if (t === 'โอนเงินมาหน่อย') return { bg: '#d97706', sub: '#fef3c7', icon: '💸' };
-  if (t === 'โอนเงินเรียบร้อย') return { bg: '#16a34a', sub: '#dcfce7', icon: '🏦' };
-  if (t === 'รับของเรียบร้อย') return { bg: '#0f766e', sub: '#ccfbf1', icon: '📦' };
+  if (t === 'ขอซื้ออะไหล่' || t === 'ซื้ออะไหล่' || t === 'ขอซื้ออะไหล่/เติมน้ำมัน') return { bg: '#c2410c', sub: '#ffedd5', icon: '🛒' };
+  if (t === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') return { bg: '#5b21b6', sub: '#ede9fe', icon: '✅' };
+  if (t === 'โอนเงินมาหน่อย') return { bg: '#b45309', sub: '#fef3c7', icon: '💸' };
+  if (t === 'โอนเงินเรียบร้อย') return { bg: '#10b981', sub: '#d1fae5', icon: '🏦' };
+  if (t === 'รับของเรียบร้อย') return { bg: '#15803d', sub: '#dcfce7', icon: '📦' };
   return { bg: '#1e3a8a', sub: '#dbeafe', icon: '📌' };
 }
 
@@ -2667,18 +2710,18 @@ function buildFinanceGroupFlex_(hasPhoto, isSupervisorOrAdmin) {
     action: { type: 'message', label: label, text: text }
   });
 
-  // หัวหน้างาน / Admin เห็นครบ 5 ปุ่ม | ช่างเห็นเฉพาะ ขอซื้ออะไหล่, โอนเงินมาหน่อย, รับของเรียบร้อย
+  // หัวหน้างาน / Admin เห็นครบ 5 ปุ่ม | ช่างเห็นเฉพาะ ขอซื้ออะไหล่/เติมน้ำมัน, โอนเงินมาหน่อย, รับของเรียบร้อย
   const buttons = [
-    mkBigBtn('🛒 ขอซื้ออะไหล่', 'ขอซื้ออะไหล่', '#ea580c')
+    mkBigBtn('🛒 ขอซื้ออะไหล่/เติมน้ำมัน', 'ขอซื้ออะไหล่', '#c2410c')
   ];
   if (isSupervisorOrAdmin) {
-    buttons.push(mkBigBtn('✅ อนุมัติให้ซื้อของ/เติมน้ำมัน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', '#059669'));
+    buttons.push(mkBigBtn('✅ อนุมัติให้ซื้อของ/เติมน้ำมัน', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', '#5b21b6'));
   }
-  buttons.push(mkBigBtn('💸 โอนเงินมาหน่อย', 'โอนเงินมาหน่อย', '#d97706'));
+  buttons.push(mkBigBtn('💸 โอนเงินมาหน่อย', 'โอนเงินมาหน่อย', '#b45309'));
   if (isSupervisorOrAdmin) {
-    buttons.push(mkBigBtn('🏦 โอนเงินเรียบร้อย', 'โอนเงินเรียบร้อย', '#15803d'));
+    buttons.push(mkBigBtn('🏦 โอนเงินเรียบร้อย', 'โอนเงินเรียบร้อย', '#10b981'));
   }
-  buttons.push(mkBigBtn('📦 รับของเรียบร้อย', 'รับของเรียบร้อย', '#0f766e'));
+  buttons.push(mkBigBtn('📦 รับของ/ส่งใบเสร็จ', 'รับของเรียบร้อย', '#15803d'));
 
   return {
     type: 'flex',
@@ -3004,8 +3047,8 @@ function detectLineCommand_(rawText) {
   }
 
   // กลุ่มที่ 3: การเบิกเงิน
-  if (clean.indexOf('ขอซื้ออะไหล่') > -1 || /^ซื้ออะไหล่(\s+.*)?$/.test(clean)) {
-    return { type: 'TASK_TAG', tag: 'ขอซื้ออะไหล่', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(ขอซื้ออะไหล่|ซื้ออะไหล่)/g, '').trim() };
+  if (clean.indexOf('ขอซื้ออะไหล่') > -1 || clean.indexOf('ขอเติมน้ำมัน') > -1 || /^ซื้ออะไหล่(\s+.*)?$/.test(clean)) {
+    return { type: 'TASK_TAG', tag: 'ขอซื้ออะไหล่', group: 'FINANCE', allowGeneral: true, note: clean.replace(/(ขอซื้ออะไหล่\/เติมน้ำมัน|ขอซื้ออะไหล่|ขอเติมน้ำมัน|ซื้ออะไหล่)/g, '').trim() };
   }
   if (clean.indexOf('อนุมัติให้ซื้อของ') > -1 || clean.indexOf('อนุมัติซื้อ') > -1) {
     return { type: 'TASK_TAG', tag: 'อนุมัติให้ซื้อของ/เติมน้ำมัน', group: 'FINANCE', supervisorOnly: true, allowGeneral: true, note: clean.replace(/(อนุมัติให้ซื้อของ\/เติมน้ำมัน|อนุมัติให้ซื้อของ|อนุมัติซื้อ\/น้ำมัน|อนุมัติซื้อ)/g, '').trim() };
@@ -3674,12 +3717,14 @@ function installLineRichMenus(token, payload) {
   const mode = String((payload && payload.mode) || 'ROLE_BASED').toUpperCase() === 'SINGLE' ? 'SINGLE' : 'ROLE_BASED';
   const supImgB64 = String((payload && payload.supImageBase64) || '').trim();
   const staffImgB64 = String((payload && payload.staffImageBase64) || '').trim();
+  const hkImgB64 = String((payload && payload.hkImageBase64) || '').trim();
   if (!supImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับหัวหน้างาน');
   if (mode === 'ROLE_BASED' && !staffImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับช่าง');
 
   const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
   const oldSupId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
   const oldStaffId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
+  const oldHkId = String(settings['RICH_MENU_HK_ID'] || '').trim();
 
   // 1) สร้างและอัปโหลด Rich Menu ชุดหัวหน้างาน (แถว 1: ถ่ายรูปทำงาน / การมาทำงาน / เบิกเงิน | แถว 2 เฉพาะหัวหน้า: ส่งแผนล่วงหน้า / งานด่วน / เกินกำหนด)
   const supMenuDef = buildRichMenuDefinition_('SUP', psLiffId);
@@ -3687,14 +3732,19 @@ function installLineRichMenus(token, payload) {
   uploadLineRichMenuImage_(channelToken, newSupId, supImgB64);
 
   let newStaffId = '';
+  let newHkId = '';
   const allStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && /^U[0-9a-fA-F]{10,}$/.test(String(s.line_user_id || '').trim()));
   const supUserIds = Array.from(new Set(allStaff.filter(s => {
     const r = String(s.role || '').toUpperCase();
     return r === 'ADMIN' || r === 'SUPERVISOR';
   }).map(s => String(s.line_user_id).trim())));
+  const hkUserIds = Array.from(new Set(allStaff.filter(s => {
+    const r = String(s.role || '').toUpperCase();
+    return r === 'HOUSEKEEPER';
+  }).map(s => String(s.line_user_id).trim())));
   const staffUserIds = Array.from(new Set(allStaff.filter(s => {
     const r = String(s.role || '').toUpperCase();
-    return r !== 'ADMIN' && r !== 'SUPERVISOR';
+    return r !== 'ADMIN' && r !== 'SUPERVISOR' && r !== 'HOUSEKEEPER';
   }).map(s => String(s.line_user_id).trim())));
 
   if (mode === 'ROLE_BASED') {
@@ -3703,16 +3753,24 @@ function installLineRichMenus(token, payload) {
     newStaffId = createLineRichMenu_(channelToken, staffMenuDef);
     uploadLineRichMenuImage_(channelToken, newStaffId, staffImgB64);
 
+    // 3) สร้างและอัปโหลด Rich Menu ชุดแม่บ้าน 3 ปุ่มใหญ่ (ส่งงานประจำวัน / การมาทำงาน / แจ้งซ่อม)
+    if (hkImgB64) {
+      const hkMenuDef = buildRichMenuDefinition_('HOUSEKEEPER', psLiffId);
+      newHkId = createLineRichMenu_(channelToken, hkMenuDef);
+      uploadLineRichMenuImage_(channelToken, newHkId, hkImgB64);
+    }
+
     // ตั้งค่าเริ่มต้น (Default) เป็นชุดช่าง เพื่อความปลอดภัยสำหรับผู้ใช้ใหม่ที่ยังไม่ผูกสิทธิ์
     setDefaultLineRichMenu_(channelToken, newStaffId);
 
-    // ผูกชุดหัวหน้างานให้กับ Admin + Supervisor ทุกคน และผูกชุดช่างให้กับช่างทุกคน
+    // ผูกชุดหัวหน้างาน, ชุดช่าง, และชุดแม่บ้านแยกตามสิทธิ์
     if (supUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newSupId, supUserIds);
     if (staffUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newStaffId, staffUserIds);
+    if (newHkId && hkUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newHkId, hkUserIds);
   } else {
     // โหมดชุดเดียวเหมือนกันทุกคน (แถว 2 ล็อกสิทธิ์บนเซิร์ฟเวอร์เฉพาะหัวหน้างาน)
     setDefaultLineRichMenu_(channelToken, newSupId);
-    const allIds = Array.from(new Set(supUserIds.concat(staffUserIds)));
+    const allIds = Array.from(new Set(supUserIds.concat(staffUserIds).concat(hkUserIds)));
     if (allIds.length > 0) {
       try { bulkUnlinkLineRichMenu_(channelToken, allIds); } catch (e) { Logger.log('bulkUnlink warn: ' + e.message); }
     }
@@ -3723,6 +3781,7 @@ function installLineRichMenus(token, payload) {
   setSettingValue_('RICH_MENU_MODE', mode);
   setSettingValue_('RICH_MENU_SUP_ID', newSupId);
   setSettingValue_('RICH_MENU_STAFF_ID', newStaffId);
+  setSettingValue_('RICH_MENU_HK_ID', newHkId);
   invalidateStaffWorkloadCache_();
 
   // ลบ Rich Menu เก่าที่ระบบเคยสร้างไว้ เพื่อไม่ให้เปลืองโควต้า
@@ -3732,14 +3791,19 @@ function installLineRichMenus(token, payload) {
   if (oldStaffId && oldStaffId !== newStaffId && oldStaffId !== oldSupId) {
     try { deleteLineRichMenu_(channelToken, oldStaffId); } catch (e) {}
   }
+  if (oldHkId && oldHkId !== newHkId && oldHkId !== oldSupId && oldHkId !== oldStaffId) {
+    try { deleteLineRichMenu_(channelToken, oldHkId); } catch (e) {}
+  }
 
   return {
     success: true,
     mode: mode,
     supMenuId: newSupId,
     staffMenuId: newStaffId,
+    hkMenuId: newHkId,
     linkedSupervisors: supUserIds.length,
     linkedStaff: staffUserIds.length,
+    linkedHousekeepers: hkUserIds.length,
     usesPhotoStampLiff: Boolean(psLiffId)
   };
 }
@@ -3752,11 +3816,14 @@ function syncUserRichMenu_(lineUserId, role) {
   const mode = String(settings['RICH_MENU_MODE'] || '').trim().toUpperCase();
   const supMenuId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
   const staffMenuId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
+  const hkMenuId = String(settings['RICH_MENU_HK_ID'] || '').trim();
   if (!channelToken || !supMenuId) return;
 
   if (mode === 'ROLE_BASED' && staffMenuId) {
     const r = String(role || 'STAFF').toUpperCase();
-    const targetId = (r === 'ADMIN' || r === 'SUPERVISOR') ? supMenuId : staffMenuId;
+    const targetId = (r === 'ADMIN' || r === 'SUPERVISOR')
+      ? supMenuId
+      : (r === 'HOUSEKEEPER' && hkMenuId ? hkMenuId : staffMenuId);
     linkSingleUserRichMenu_(channelToken, uid, targetId);
   } else if (mode === 'SINGLE') {
     unlinkSingleUserRichMenu_(channelToken, uid);
@@ -3765,6 +3832,36 @@ function syncUserRichMenu_(lineUserId, role) {
 
 function buildRichMenuDefinition_(variant, photoStampLiffId) {
   const liffBase = photoStampLiffId ? ('https://liff.line.me/' + encodeURIComponent(photoStampLiffId)) : '';
+
+  // ชุดแม่บ้าน 3 ปุ่มใหญ่ (1 แถว ขนาดกะทัดรัด 2500x843 ใช้งานง่ายสุดๆ)
+  if (variant === 'HOUSEKEEPER') {
+    return {
+      size: { width: 2500, height: 843 },
+      selected: true,
+      name: 'Facility_RichMenu_Housekeeper',
+      chatBarText: '🧹 เมนูงานประจำแม่บ้าน',
+      areas: [
+        {
+          bounds: { x: 0, y: 0, width: 833, height: 843 },
+          action: liffBase
+            ? { type: 'uri', label: 'ส่งงานประจำวัน', uri: liffBase + '?tab=ROUTINE' }
+            : { type: 'postback', label: 'ส่งงานประจำวัน', displayText: '✔ เปิดรายการงานประจำวัน', data: 'MENU_ACT|OPEN_CAMERA' }
+        },
+        {
+          bounds: { x: 833, y: 0, width: 833, height: 843 },
+          action: liffBase
+            ? { type: 'uri', label: 'การมาทำงาน', uri: liffBase + '?tab=ATTENDANCE' }
+            : { type: 'postback', label: 'การมาทำงาน', displayText: '✔ เปิดเมนูการมาทำงาน', data: 'MENU_ACT|GROUP_ATT' }
+        },
+        {
+          bounds: { x: 1666, y: 0, width: 834, height: 843 },
+          action: liffBase
+            ? { type: 'uri', label: 'แจ้งซ่อม/พบปัญหา', uri: liffBase + '?tab=NEW_JOB' }
+            : { type: 'message', label: 'แจ้งซ่อม/พบปัญหา', text: 'เปิดงานใหม่' }
+        }
+      ]
+    };
+  }
 
   const row1Col1Action = liffBase
     ? { type: 'uri', label: 'ถ่ายรูปทำงาน', uri: liffBase + '?tab=PROGRESS' }

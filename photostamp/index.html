@@ -7,8 +7,11 @@
   <title>ถ่ายภาพประทับตรา & ส่งงาน — SBAC Photo Stamp</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet"></noscript>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet"
+    media="print" onload="this.media='all'">
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+  </noscript>
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     :root {
@@ -98,21 +101,22 @@
 
     /* Mode Tabs */
     .mode-tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
+      display: flex;
+      gap: 5px;
       margin-bottom: 12px;
     }
 
     .mode-tab {
+      flex: 1;
+      min-width: 0;
       min-height: 48px;
-      padding: 6px 4px;
+      padding: 6px 3px;
       border-radius: 12px;
       border: 1.5px solid var(--border);
       background: #fff;
       color: #334155;
       font-family: inherit;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 800;
       cursor: pointer;
       display: flex;
@@ -227,7 +231,7 @@
       font-weight: 800;
       cursor: pointer;
       text-align: center;
-      opacity: 0.78;
+      opacity: 0.9;
       transition: all 0.14s ease;
     }
 
@@ -741,7 +745,9 @@
     <h1 class="topbar-title">
       <span>📷 ถ่ายภาพประทับตรา & ส่งงาน</span>
       <span style="display:inline-flex;align-items:center;gap:6px;">
-        <span id="syncBadge" class="hidden" style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄 ซิงก์...</span>
+        <span id="syncBadge" class="hidden"
+          style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄
+          ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">SBAC</span>
       </span>
     </h1>
@@ -784,16 +790,46 @@
       </div>
       <div id="formAlertBanner" class="banner err hidden"></div>
 
-      <!-- 4 Mode Tabs -->
+      <!-- 5 Mode Tabs (สำหรับแม่บ้านจะซ่อนแท็บซ่อม/เบิกเงินอัตโนมัติ) -->
       <div class="mode-tabs">
         <button type="button" class="mode-tab active" data-mode="PROGRESS"
           onclick="switchMode('PROGRESS')">📋<br>อัปเดตงาน</button>
-        <button type="button" class="mode-tab" data-mode="NEW_JOB"
+        <button type="button" class="mode-tab" data-mode="ROUTINE"
+          onclick="switchMode('ROUTINE')">🔁<br>งานประจำ</button>
+        <button type="button" class="mode-tab" data-mode="NEW_JOB" id="tabBtnNewJob"
           onclick="switchMode('NEW_JOB')">🆕<br>เปิดงานใหม่</button>
         <button type="button" class="mode-tab" data-mode="ATTENDANCE"
           onclick="switchMode('ATTENDANCE')">🕒<br>ลงเวลา</button>
         <button type="button" class="mode-tab" data-mode="FINANCE"
           onclick="switchMode('FINANCE')">💰<br>เบิกเงิน</button>
+      </div>
+
+      <!-- MODE: ROUTINE (งานประจำวัน — ช่าง & แม่บ้าน) -->
+      <div id="panelRoutine" class="hidden">
+        <div class="card">
+          <h2 class="card-title">
+            <span>1. เลือกรายการงานประจำวันนี้ <span style="color:#dc2626;">*</span></span>
+            <span id="routineCountBadge" class="badge-count">0/0 ส่งแล้ว</span>
+          </h2>
+          <div id="routineScopeTabs" class="scope-tabs hidden">
+            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 ของฉัน
+              (<span id="rtScopeMineCount">0</span>)</button>
+            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 ทั้งหมด (<span
+                id="rtScopeAllCount">0</span>)</button>
+          </div>
+          <div id="selectedRoutineBar" class="job-selected-bar hidden">
+            <div style="min-width:0;">
+              <div id="selRoutineMeta" style="font-size:12px;font-weight:800;color:#0f766e;"></div>
+              <div id="selRoutineTitle" style="font-size:14.5px;font-weight:700;color:#0f172a;"></div>
+            </div>
+            <button type="button" class="btn-clear-job" onclick="clearSelectedRoutine()">✕ เปลี่ยน</button>
+          </div>
+          <div id="routineListWrap" class="job-list"></div>
+        </div>
+        <div class="card">
+          <h2 class="card-title"><span>2. สถานะการส่งงานประจำ</span></h2>
+          <div id="routineStatusGrid" class="color-btn-grid"></div>
+        </div>
       </div>
 
       <!-- MODE: PROGRESS -->
@@ -811,8 +847,10 @@
             <span id="openTaskCountBadge" class="badge-count">0 งาน</span>
           </h2>
           <div id="progressScopeTabs" class="scope-tabs hidden">
-            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน (<span id="scopeMineCount">0</span>)</button>
-            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span id="scopeAllCount">0</span>)</button>
+            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน
+              (<span id="scopeMineCount">0</span>)</button>
+            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span
+                id="scopeAllCount">0</span>)</button>
           </div>
           <input id="taskSearch" type="search" class="input"
             placeholder="🔍 ค้นหารหัสงาน (เช่น J01), ชื่องาน, สถานที่..." oninput="renderTaskList('PROGRESS')">
@@ -849,8 +887,32 @@
                 placeholder="เช่น J01" oninput="schedulePreviewRefresh()">
             </div>
             <div>
-              <label class="field-label">📅 กำหนดเสร็จ (ไม่บังคับ)</label>
+              <label class="field-label">🏁 กำหนดเสร็จ (ไม่บังคับ)</label>
               <input id="njDueDate" type="date" class="input">
+            </div>
+          </div>
+
+          <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#ecfeff;border:1.5px solid #06b6d4;">
+            <div style="font-size:13px;font-weight:800;color:#155e75;margin-bottom:6px;">🗓️ นัดหมายเข้าหน้างานล่วงหน้า (เว้นว่าง = มอบหมายทำทันที)</div>
+            <div class="grid-2">
+              <div>
+                <label class="field-label" style="margin-top:0;color:#0e7490;">วัน-เวลานัดเข้าทำ</label>
+                <input id="njScheduledAt" type="datetime-local" class="input" style="font-size:13.5px;padding:7px 8px;"
+                  onchange="onScheduledAtChange()">
+              </div>
+              <div>
+                <label class="field-label" style="margin-top:0;color:#0e7490;">🔔 เตือนช่างก่อนนัด</label>
+                <select id="njNotifyLeadType" class="select" style="font-size:13px;padding:7px 8px;">
+                  <option value="1D_AND_1H">ก่อน 1 วัน + ก่อน 1 ชม.</option>
+                  <option value="1_DAY">ก่อนวันนัด 1 วัน</option>
+                  <option value="1_HOUR">ก่อนเวลานัด 1 ชม.</option>
+                  <option value="EVENING_BEFORE">เย็นก่อนวันนัด (17-19 น.)</option>
+                  <option value="NONE">แจ้งตอนสร้างเท่านั้น</option>
+                </select>
+              </div>
+            </div>
+            <div id="njApptHint" style="font-size:11.5px;color:#0e7490;margin-top:5px;">
+              💡 หากใส่วันนัดหมายล่วงหน้า สามารถกดบันทึกได้ทันทีโดย <b>ไม่บังคับแนบรูปภาพ</b>
             </div>
           </div>
 
@@ -880,13 +942,31 @@
                 style="color:#dc2626;">*</span></span></h2>
           <div id="financeBtnGrid" class="color-btn-grid"></div>
         </div>
+        <div id="finTargetStaffCard" class="card hidden" style="border-color:#a855f7;background:#faf5ff;">
+          <h2 class="card-title" style="color:#581c87;">
+            <span>👤 ส่งแจ้งกลับถึงคนขับ / ช่าง (ไม่ผูกใบงาน)</span>
+          </h2>
+          <div style="font-size:12px;color:#6b21a8;margin-bottom:6px;">
+            แตะเลือกชื่อผู้รับแจ้งเพื่อให้ LINE เด้งการ์ด/สลิปตรงเข้าห้องแชตของคนขับหรือช่างคนนั้นทันที
+          </div>
+          <div id="finTargetStaffChips" class="chips-wrap"></div>
+        </div>
+        <div id="finNoWatermarkCard" class="card" style="padding:10px 14px;background:#fefce8;border-color:#eab308;">
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;font-weight:700;color:#713f12;line-height:1.4;">
+            <input id="finSkipGalleryWatermark" type="checkbox" checked onchange="schedulePreviewRefresh()"
+              style="width:20px;height:20px;margin-top:2px;accent-color:#b45309;flex-shrink:0;">
+            <span>🛡️ ไม่ประทับลายน้ำบนภาพที่เลือกจากแกลเลอรี <span style="font-weight:500;color:#854d0e;">(กันแถบข้อความบัง QR Code / สลิปโอนเงิน — ส่วนรูปถ่ายสดมิเตอร์/ใบเสร็จยังคงประทับเวลา พ.ศ. ตามปกติ)</span></span>
+          </label>
+        </div>
         <div class="card">
           <h2 class="card-title">
             <span>ผูกกับใบงาน (เว้นว่าง = เบิกทั่วไป / เติมน้ำมัน)</span>
           </h2>
           <div id="financeScopeTabs" class="scope-tabs hidden">
-            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน (<span id="finScopeMineCount">0</span>)</button>
-            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span id="finScopeAllCount">0</span>)</button>
+            <button type="button" class="scope-btn active" data-scope="MINE" onclick="setTaskScope('MINE')">👤 งานของฉัน
+              (<span id="finScopeMineCount">0</span>)</button>
+            <button type="button" class="scope-btn" data-scope="ALL" onclick="setTaskScope('ALL')">🌐 งานทั้งหมด (<span
+                id="finScopeAllCount">0</span>)</button>
           </div>
           <input id="finTaskSearch" type="search" class="input" placeholder="🔍 ค้นหางานที่จะเบิกอะไหล่ (ไม่บังคับ)..."
             oninput="renderTaskList('FINANCE')">
@@ -911,7 +991,7 @@
       <!-- PHOTOS + LIVE STAMPED PREVIEW -->
       <div class="card">
         <h2 class="card-title">
-          <span>📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span style="color:#dc2626;">*</span></span>
+          <span id="photoSectionTitle">📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span style="color:#dc2626;">*</span></span>
           <span id="photoCounter" class="badge-count">0/10</span>
         </h2>
         <div class="photo-actions">
@@ -1019,12 +1099,17 @@
       { tag: "อื่นๆ", label: "✏️ อื่นๆ (ระบุ)", bg: "#475569" }
     ];
 
+    const ROUTINE_BUTTONS = [
+      { tag: "เสร็จแล้ว", label: "✅ ทำเสร็จเรียบร้อย", bg: "#15803d" },
+      { tag: "แจ้งผิดปกติ", label: "🚨 แจ้งผิดปกติ / ชำรุด", bg: "#dc2626" }
+    ];
+
     const FINANCE_BUTTONS = [
-      { tag: "ขอซื้ออะไหล่", label: "🛒 ขอซื้ออะไหล่", bg: "#ea580c", supOnly: false },
-      { tag: "อนุมัติให้ซื้อของ/เติมน้ำมัน", label: "✅ อนุมัติซื้อ/เติมน้ำมัน", bg: "#059669", supOnly: true },
-      { tag: "โอนเงินมาหน่อย", label: "💸 โอนเงินมาหน่อย", bg: "#d97706", supOnly: false },
-      { tag: "โอนเงินเรียบร้อย", label: "🏦 โอนเงินเรียบร้อย", bg: "#15803d", supOnly: true },
-      { tag: "รับของเรียบร้อย", label: "📦 รับของเรียบร้อย", bg: "#0f766e", supOnly: false }
+      { tag: "ขอซื้ออะไหล่", label: "🛒 ขอซื้ออะไหล่/เติมน้ำมัน", bg: "#c2410c", supOnly: false },
+      { tag: "อนุมัติให้ซื้อของ/เติมน้ำมัน", label: "✅ อนุมัติซื้อ/เติมน้ำมัน", bg: "#5b21b6", supOnly: true },
+      { tag: "โอนเงินมาหน่อย", label: "💸 โอนเงินมาหน่อย", bg: "#b45309", supOnly: false },
+      { tag: "โอนเงินเรียบร้อย", label: "🏦 โอนเงินเรียบร้อย", bg: "#10b981", supOnly: true },
+      { tag: "รับของเรียบร้อย", label: "📦 รับของ/ส่งใบเสร็จ", bg: "#15803d", supOnly: false }
     ];
 
     const STATE = {
@@ -1034,6 +1119,7 @@
       staff: { staffName: "ผู้ทดสอบระบบ", role: "SUPERVISOR", lineUserId: "DEMO", isLinked: true },
       mainTasks: [],
       openTasks: [],
+      routines: [],
       taskScope: "MINE",
       presetLocations: [],
       staffList: [],
@@ -1041,10 +1127,13 @@
       maxPhotos: CONFIG.MAX_PHOTOS,
       enableAddress: true,
 
-      mode: "PROGRESS", // PROGRESS | NEW_JOB | ATTENDANCE | FINANCE
+      mode: "PROGRESS", // PROGRESS | ROUTINE | NEW_JOB | ATTENDANCE | FINANCE
       selectedStatus: "กำลังทำงาน",
       selectedTask: null,
+      selectedRoutine: null,
       njAssignees: [],
+      finTargetStaff: [],
+      urlPrefillApplied: false,
 
       previewCode: "",
       photos: [], // { uid, file, rawThumbUrl, stampedPreviewUrl, stampedData, source, captureDate, exifFound, rendering, status, errorMsg }
@@ -1126,11 +1215,11 @@
       try {
         if (!boot || !boot.ok) return;
         localStorage.setItem(getBootCacheKey(), JSON.stringify({ ts: Date.now(), boot: boot }));
-      } catch (e) {}
+      } catch (e) { }
     }
 
     function clearCachedBootstrap() {
-      try { localStorage.removeItem(getBootCacheKey()); } catch (e) {}
+      try { localStorage.removeItem(getBootCacheKey()); } catch (e) { }
     }
 
     function setSyncBadge(text, colorHex, autoHideMs) {
@@ -1288,6 +1377,7 @@
       STATE.staff = boot.staff || STATE.staff;
       STATE.mainTasks = boot.mainTasks || [];
       STATE.openTasks = boot.openTasks || [];
+      STATE.routines = boot.routines || [];
       STATE.presetLocations = boot.presetLocations || [];
       STATE.staffList = boot.staffList || [];
       STATE.teams = boot.teams || [];
@@ -1295,19 +1385,35 @@
       STATE.enableAddress = boot.enableAddress !== false;
 
       document.getElementById("orgBadge").textContent = STATE.orgName;
-      const roleLabel = STATE.staff.role === "ADMIN" ? "Admin" : (STATE.staff.role === "SUPERVISOR" ? "หัวหน้างาน" : "ช่าง");
+      const uRole = String((STATE.staff && STATE.staff.role) || "STAFF").toUpperCase();
+      const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : "ช่าง"));
       document.getElementById("staffLabel").textContent = `👤 ${STATE.staff.staffName} (${roleLabel})`;
+
+      // ปรับหน้าตาแท็บสำหรับตำแหน่งแม่บ้าน (เห็นเฉพาะ งานประจำ / ลงเวลา / แจ้งซ่อม)
+      const isHk = (uRole === "HOUSEKEEPER");
+      document.querySelectorAll(".mode-tab").forEach(btn => {
+        const m = btn.dataset.mode;
+        if (isHk && (m === "PROGRESS" || m === "FINANCE")) btn.classList.add("hidden");
+        else btn.classList.remove("hidden");
+      });
+      const njTabBtn = document.getElementById("tabBtnNewJob");
+      if (njTabBtn) njTabBtn.innerHTML = isHk ? "🚨<br>แจ้งซ่อม" : "🆕<br>เปิดงานใหม่";
 
       // ตั้งค่าตัวกรองงานตามสิทธิ์: ช่างเห็นเฉพาะงานของตัวเอง / หัวหน้างานสลับ "งานของฉัน" กับ "งานทั้งหมด" ได้
       const sup = isSupOrAdmin();
       const mineCnt = STATE.openTasks.filter(t => isTaskAssignedToMe(t)).length;
       const allCnt = STATE.openTasks.length;
+      const rtMineCnt = STATE.routines.filter(r => isRoutineAssignedToMe(r)).length;
+      const rtAllCnt = STATE.routines.length;
       document.getElementById("progressScopeTabs").classList.toggle("hidden", !sup);
       document.getElementById("financeScopeTabs").classList.toggle("hidden", !sup);
+      document.getElementById("routineScopeTabs").classList.toggle("hidden", !sup);
       document.getElementById("scopeMineCount").textContent = mineCnt;
       document.getElementById("scopeAllCount").textContent = allCnt;
       document.getElementById("finScopeMineCount").textContent = mineCnt;
       document.getElementById("finScopeAllCount").textContent = allCnt;
+      document.getElementById("rtScopeMineCount").textContent = rtMineCnt;
+      document.getElementById("rtScopeAllCount").textContent = rtAllCnt;
       STATE.taskScope = (preserve && sup) ? prevScope : (sup ? (mineCnt > 0 ? "MINE" : "ALL") : "MINE");
       syncTaskScopeButtons();
 
@@ -1323,19 +1429,22 @@
       }
 
       if (preserve) {
-        STATE.mode = prevMode;
+        STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE")) ? "ROUTINE" : prevMode;
         // ตรวจสอบว่าสถานะที่เลือกไว้ยังได้รับอนุญาตตามสิทธิ์จริงหรือไม่
-        const allowedList = prevMode === "PROGRESS"
+        const allowedList = STATE.mode === "PROGRESS"
           ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
-          : (prevMode === "FINANCE" ? FINANCE_BUTTONS.filter(b => !b.supOnly || sup) : ATTENDANCE_BUTTONS);
-        if (prevMode !== "NEW_JOB" && allowedList.some(b => b.tag === prevStatus)) {
+          : (STATE.mode === "FINANCE" ? FINANCE_BUTTONS.filter(b => !b.supOnly || sup)
+            : (STATE.mode === "ROUTINE" ? ROUTINE_BUTTONS : ATTENDANCE_BUTTONS));
+        if (STATE.mode !== "NEW_JOB" && allowedList.some(b => b.tag === prevStatus)) {
           STATE.selectedStatus = prevStatus;
-        } else if (prevMode === "PROGRESS") {
+        } else if (STATE.mode === "PROGRESS") {
           STATE.selectedStatus = "กำลังทำงาน";
-        } else if (prevMode === "FINANCE") {
+        } else if (STATE.mode === "ROUTINE") {
+          STATE.selectedStatus = "เสร็จแล้ว";
+        } else if (STATE.mode === "FINANCE") {
           STATE.selectedStatus = "ขอซื้ออะไหล่";
         }
-        // ผูกใบงานที่ผู้ใช้แตะเลือกไว้แล้วเข้ากับข้อมูลล่าสุด
+        // ผูกใบงาน/งานประจำที่ผู้ใช้แตะเลือกไว้แล้วเข้ากับข้อมูลล่าสุด
         if (prevTaskId) {
           const freshTask = STATE.openTasks.find(t => t.task_id === prevTaskId) || null;
           STATE.selectedTask = freshTask;
@@ -1343,18 +1452,32 @@
             ["selectedTaskBar", "finSelectedTaskBar"].forEach(id => document.getElementById(id).classList.add("hidden"));
           }
         }
+        if (STATE.selectedRoutine) {
+          const freshRt = STATE.routines.find(r => r.routine_id === STATE.selectedRoutine.routine_id) || null;
+          STATE.selectedRoutine = freshRt;
+          if (!freshRt) document.getElementById("selectedRoutineBar").classList.add("hidden");
+        }
         renderStatusButtons();
       } else {
         const requestedTab = resolveRequestedTab();
-        if (requestedTab) {
+        if (requestedTab && !(isHk && (requestedTab === "PROGRESS" || requestedTab === "FINANCE"))) {
           switchMode(requestedTab);
+        } else if (isHk) {
+          switchMode("ROUTINE");
         } else {
           renderStatusButtons();
         }
       }
 
+      // รองรับลิงก์ปุ่มลัดจาก LINE Card ของ Admin (?tab=FINANCE&finTag=โอนเงินเรียบร้อย&target=ชื่อคนขับ)
+      if (!STATE.urlPrefillApplied) {
+        applyFinanceUrlPrefill(sup);
+      }
+
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
+      renderRoutineList();
+      renderFinTargetStaffChips();
       renderNewJobHelpers();
       renderThumbnails();
       updateSendButtonState();
@@ -1366,18 +1489,42 @@
       document.getElementById("footerBar").classList.remove("hidden");
     }
 
-    function resolveRequestedTab() {
-      const valid = ["PROGRESS", "NEW_JOB", "ATTENDANCE", "FINANCE"];
+    function getUrlParamAny(key) {
       const usp = new URLSearchParams(window.location.search);
-      let tab = String(usp.get("tab") || "").trim().toUpperCase();
-      if (!tab) {
-        const ls = String(usp.get("liff.state") || "").trim();
-        if (ls) {
-          const sp = new URLSearchParams(ls.replace(/^\?/, ""));
-          tab = String(sp.get("tab") || "").trim().toUpperCase();
+      let val = usp.get(key);
+      if (val) return val;
+      const ls = String(usp.get("liff.state") || "").trim();
+      if (ls) {
+        const sp = new URLSearchParams(ls.replace(/^\?/, ""));
+        val = sp.get(key);
+      }
+      return val || "";
+    }
+
+    function resolveRequestedTab() {
+      const valid = ["PROGRESS", "ROUTINE", "NEW_JOB", "ATTENDANCE", "FINANCE"];
+      const tab = String(getUrlParamAny("tab") || "").trim().toUpperCase();
+      return valid.includes(tab) ? tab : "";
+    }
+
+    function applyFinanceUrlPrefill(sup) {
+      const finTag = String(getUrlParamAny("finTag") || "").trim();
+      const target = String(getUrlParamAny("target") || "").trim();
+      if (!finTag && !target) return;
+      if (STATE.mode !== "FINANCE") return;
+      if (finTag) {
+        const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
+        if (allowed.some(b => b.tag === finTag)) {
+          STATE.selectedStatus = finTag;
+          STATE.urlPrefillApplied = true;
         }
       }
-      return valid.includes(tab) ? tab : "";
+      if (target) {
+        STATE.finTargetStaff = [target];
+        STATE.urlPrefillApplied = true;
+      }
+      renderStatusButtons();
+      renderFinTargetStaffChips();
     }
 
     function setTaskScope(scope) {
@@ -1386,6 +1533,7 @@
       syncTaskScopeButtons();
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
+      renderRoutineList();
     }
 
     function syncTaskScopeButtons() {
@@ -1462,11 +1610,13 @@
       STATE.mode = newMode;
       document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === newMode));
       document.getElementById("panelProgress").classList.toggle("hidden", newMode !== "PROGRESS");
+      document.getElementById("panelRoutine").classList.toggle("hidden", newMode !== "ROUTINE");
       document.getElementById("panelNewJob").classList.toggle("hidden", newMode !== "NEW_JOB");
       document.getElementById("panelAttendance").classList.toggle("hidden", newMode !== "ATTENDANCE");
       document.getElementById("panelFinance").classList.toggle("hidden", newMode !== "FINANCE");
 
       if (newMode === "PROGRESS") STATE.selectedStatus = "กำลังทำงาน";
+      else if (newMode === "ROUTINE") STATE.selectedStatus = "เสร็จแล้ว";
       else if (newMode === "NEW_JOB") STATE.selectedStatus = "เปิดงานใหม่";
       else if (newMode === "ATTENDANCE") STATE.selectedStatus = "มา";
       else if (newMode === "FINANCE") STATE.selectedStatus = "ขอซื้ออะไหล่";
@@ -1474,9 +1624,13 @@
       document.getElementById("noteTitle").textContent =
         newMode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ"
           ? "💬 ระบุรายละเอียดการมาทำงาน / การลา *"
-          : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)";
+          : (newMode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ"
+            ? "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *"
+            : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
 
       renderStatusButtons();
+      renderRoutineList();
+      renderFinTargetStaffChips();
       updateSendButtonState();
       schedulePreviewRefresh();
       showFormAlert("");
@@ -1488,6 +1642,11 @@
       document.getElementById("progressStatusGrid").innerHTML = progList.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "PROGRESS" && STATE.selectedStatus === b.tag ? "active" : ""}"
           style="background:${b.bg};" onclick="pickStatus('PROGRESS', ${i})">${b.label}</button>
+      `).join("");
+
+      document.getElementById("routineStatusGrid").innerHTML = ROUTINE_BUTTONS.map((b, i) => `
+        <button type="button" class="color-btn ${STATE.mode === "ROUTINE" && STATE.selectedStatus === b.tag ? "active" : ""}"
+          style="background:${b.bg};" onclick="pickStatus('ROUTINE', ${i})">${b.label}</button>
       `).join("");
 
       document.getElementById("attendanceBtnGrid").innerHTML = ATTENDANCE_BUTTONS.map((b, i) => `
@@ -1506,14 +1665,125 @@
       const sup = isSupOrAdmin();
       const list = mode === "PROGRESS"
         ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
-        : (mode === "ATTENDANCE" ? ATTENDANCE_BUTTONS : FINANCE_BUTTONS.filter(b => !b.supOnly || sup));
+        : (mode === "ROUTINE" ? ROUTINE_BUTTONS
+          : (mode === "ATTENDANCE" ? ATTENDANCE_BUTTONS : FINANCE_BUTTONS.filter(b => !b.supOnly || sup)));
       if (!list[idx]) return;
       STATE.selectedStatus = list[idx].tag;
       document.getElementById("noteTitle").textContent =
         mode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ"
           ? "💬 ระบุรายละเอียดการมาทำงาน / การลา *"
-          : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)";
+          : (mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ"
+            ? "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *"
+            : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
       renderStatusButtons();
+      renderFinTargetStaffChips();
+      updateSendButtonState();
+      schedulePreviewRefresh();
+    }
+
+    function isRoutineAssignedToMe(r) {
+      if (!r) return false;
+      if (typeof r.is_mine === "boolean") return r.is_mine;
+      if (!r.assignee || !STATE.staff) return false;
+      const me = String(STATE.staff.staffName || "").trim().toLowerCase();
+      if (!me) return false;
+      const names = String(r.assignee).split(/[,，、\n]+/).map(x => x.replace(/^[⭐★\s]+/, "").trim().toLowerCase());
+      return names.includes(me);
+    }
+
+    function renderRoutineList() {
+      const wrapEl = document.getElementById("routineListWrap");
+      if (!wrapEl) return;
+      const onlyMine = !isSupOrAdmin() || STATE.taskScope === "MINE";
+      const list = (STATE.routines || [])
+        .filter(r => !onlyMine || isRoutineAssignedToMe(r))
+        .slice()
+        .sort((a, b) => (a.done === b.done ? 0 : (a.done ? 1 : -1)));
+
+      const doneCnt = list.filter(r => r.done).length;
+      const badge = document.getElementById("routineCountBadge");
+      if (badge) badge.textContent = `${doneCnt}/${list.length} ส่งแล้ว`;
+
+      if (!list.length) {
+        wrapEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:13px;color:#64748b;line-height:1.5;">
+          ยังไม่มีรายการงานประจำสำหรับวันนี้${isSupOrAdmin() ? ' (ตั้งค่าได้ที่ปุ่ม 🔁 งานประจำ ใน Web App)' : ''}
+        </div>`;
+        return;
+      }
+
+      STATE._routineFiltered = list;
+      wrapEl.innerHTML = list.map((r, idx) => {
+        const active = STATE.selectedRoutine && STATE.selectedRoutine.routine_id === r.routine_id;
+        const statusIcon = r.done ? (r.log_status === "แจ้งผิดปกติ" ? "🚨 แจ้งผิดปกติ" : "✅ ส่งแล้ว") : "⬜ ยังไม่ส่ง";
+        const badgeStyle = r.done
+          ? (r.log_status === "แจ้งผิดปกติ" ? "background:#fee2e2;color:#b91c1c;" : "background:#dcfce7;color:#166534;")
+          : "background:#fef3c7;color:#92400e;";
+        const doneTimeShort = r.done_at ? String(r.done_at).slice(11, 16) : "";
+        return `
+          <div class="job-item ${active ? "active" : ""}" onclick="pickRoutine(${idx})">
+            <div class="job-item-top">
+              <span style="font-size:11.5px;padding:2px 8px;border-radius:999px;${badgeStyle}">${statusIcon}${doneTimeShort ? " " + doneTimeShort + " น." : ""}</span>
+              <span style="font-size:11.5px;color:#64748b;">⏰ ก่อน ${escapeHtml(r.due_time || "17:00")} น.</span>
+            </div>
+            <div class="job-item-title">${escapeHtml(r.title)}${r.location ? " — " + escapeHtml(r.location) : ""}</div>
+            <div class="job-item-sub">👷 ${escapeHtml(r.assignee || "-")}</div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function pickRoutine(idx) {
+      const r = (STATE._routineFiltered && STATE._routineFiltered[idx]) || null;
+      STATE.selectedRoutine = r;
+      document.getElementById("selectedRoutineBar").classList.toggle("hidden", !r);
+      if (r) {
+        document.getElementById("selRoutineMeta").textContent = `🔁 งานประจำ · ⏰ ก่อน ${r.due_time || "17:00"} น.${r.done ? " (ส่งแล้ววันนี้)" : ""}`;
+        document.getElementById("selRoutineTitle").textContent = `${r.title}${r.location ? " — " + r.location : ""}`;
+      }
+      renderRoutineList();
+      updateSendButtonState();
+      schedulePreviewRefresh();
+      showFormAlert("");
+    }
+
+    function clearSelectedRoutine() {
+      STATE.selectedRoutine = null;
+      document.getElementById("selectedRoutineBar").classList.add("hidden");
+      renderRoutineList();
+      updateSendButtonState();
+      schedulePreviewRefresh();
+    }
+
+    function renderFinTargetStaffChips() {
+      const card = document.getElementById("finTargetStaffCard");
+      const wrap = document.getElementById("finTargetStaffChips");
+      if (!card || !wrap) return;
+      const showCard = STATE.mode === "FINANCE" && isSupOrAdmin() && !STATE.selectedTask &&
+        (STATE.selectedStatus === "อนุมัติให้ซื้อของ/เติมน้ำมัน" || STATE.selectedStatus === "โอนเงินเรียบร้อย");
+      card.classList.toggle("hidden", !showCard);
+      if (!showCard) return;
+
+      const list = STATE.staffList || [];
+      // รวมชื่อที่ถูกส่งมาจาก URL เผื่อยังไม่โหลดเสร็จ
+      const names = list.map(s => s.name);
+      STATE.finTargetStaff.forEach(n => { if (n && !names.includes(n)) names.push(n); });
+      wrap.innerHTML = names.map((nm, i) => {
+        const on = STATE.finTargetStaff.includes(nm);
+        return `<button type="button" class="chip-btn ${on ? "staff-on" : ""}" onclick="toggleFinTargetStaff(${i})">${on ? "✓ " : ""}${escapeHtml(nm)}</button>`;
+      }).join("");
+      STATE._finTargetNames = names;
+    }
+
+    function toggleFinTargetStaff(idx) {
+      const nm = (STATE._finTargetNames && STATE._finTargetNames[idx]) || "";
+      if (!nm) return;
+      const pos = STATE.finTargetStaff.indexOf(nm);
+      if (pos > -1) STATE.finTargetStaff.splice(pos, 1);
+      else STATE.finTargetStaff.push(nm);
+      renderFinTargetStaffChips();
+    }
+
+    function onScheduledAtChange() {
       updateSendButtonState();
       schedulePreviewRefresh();
     }
@@ -1538,7 +1808,10 @@
       const filtered = STATE.openTasks
         .filter(t => (!onlyMine || isTaskAssignedToMe(t)))
         .filter(t => !q || `${t.job_code} ${t.description} ${t.main_task_title} ${t.location} ${t.assignee}`.toLowerCase().includes(q))
-        .sort((a, b) => (isTaskAssignedToMe(b) ? 1 : 0) - (isTaskAssignedToMe(a) ? 1 : 0));
+        .sort((a, b) => {
+          if (Boolean(a.is_future_appt) !== Boolean(b.is_future_appt)) return a.is_future_appt ? 1 : -1;
+          return (isTaskAssignedToMe(b) ? 1 : 0) - (isTaskAssignedToMe(a) ? 1 : 0);
+        });
 
       if (!isFin) document.getElementById("openTaskCountBadge").textContent = filtered.length + " งาน";
 
@@ -1560,11 +1833,14 @@
       wrapEl.innerHTML = STATE[listKey].map((t, idx) => {
         const active = STATE.selectedTask && STATE.selectedTask.task_id === t.task_id;
         const mine = isTaskAssignedToMe(t);
+        const apptBadge = t.is_future_appt
+          ? `<span style="font-size:11px;padding:1px 8px;border-radius:999px;background:#cffafe;color:#155e75;font-weight:800;">🗓️ นัด ${escapeHtml(String(t.scheduled_at || "").slice(0, 16))}</span>`
+          : "";
         return `
-          <div class="job-item ${active ? "active" : ""}" onclick="pickTask('${targetMode}', ${idx})">
+          <div class="job-item ${active ? "active" : ""}" style="${t.is_future_appt ? "background:#f0fdfa;" : ""}" onclick="pickTask('${targetMode}', ${idx})">
             <div class="job-item-top">
               <span>${t.job_code ? "🏷️ " + escapeHtml(t.job_code) + " · " : ""}${escapeHtml(t.status_label || t.status)}</span>
-              ${mine ? '<span class="job-mine-badge">งานของฉัน</span>' : ""}
+              <span style="display:inline-flex;gap:4px;align-items:center;">${apptBadge}${mine ? '<span class="job-mine-badge">งานของฉัน</span>' : ""}</span>
             </div>
             <div class="job-item-title">${escapeHtml(t.description)}</div>
             <div class="job-item-sub">📂 ${escapeHtml(t.main_task_title)}${t.location ? " · 📍 " + escapeHtml(t.location) : ""}${t.assignee ? " · 👷 " + escapeHtml(t.assignee) : ""}</div>
@@ -1589,6 +1865,7 @@
 
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
+      renderFinTargetStaffChips();
       updateSendButtonState();
       schedulePreviewRefresh();
       showFormAlert("");
@@ -1600,6 +1877,7 @@
       document.getElementById("finSelectedTaskBar").classList.add("hidden");
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
+      renderFinTargetStaffChips();
       updateSendButtonState();
       schedulePreviewRefresh();
     }
@@ -1695,7 +1973,7 @@
               if (STATE.photos.length > 0) schedulePreviewRefresh();
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
       for (const file of toAdd) {
         let captureDate = new Date();
@@ -1802,15 +2080,29 @@
     }
 
     function isPhotoOptionalNow() {
-      return STATE.mode === "ATTENDANCE" && ["ลาป่วย", "ลากิจ", "อื่นๆ"].includes(STATE.selectedStatus);
+      if (STATE.mode === "ATTENDANCE" && ["ลาป่วย", "ลากิจ", "อื่นๆ"].includes(STATE.selectedStatus)) return true;
+      if (STATE.mode === "NEW_JOB") {
+        const schedEl = document.getElementById("njScheduledAt");
+        if (schedEl && String(schedEl.value || "").trim()) return true;
+      }
+      return false;
     }
 
     function updateSendButtonState() {
       const btn = document.getElementById("btnSend");
       const photoOptional = isPhotoOptionalNow();
+      const phTitle = document.getElementById("photoSectionTitle");
+      if (phTitle) {
+        phTitle.innerHTML = photoOptional
+          ? '📷 รูปถ่ายหน้างาน <span style="color:#0891b2;font-weight:700;">(ไม่บังคับสำหรับรายการนี้)</span>'
+          : '📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span style="color:#dc2626;">*</span>';
+      }
+
       let valid = (STATE.photos.length > 0 || photoOptional) && !STATE.uploading;
       if (STATE.mode === "PROGRESS") {
         valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedTask);
+      } else if (STATE.mode === "ROUTINE") {
+        valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedRoutine);
       } else if (STATE.mode === "NEW_JOB") {
         const mtVal = document.getElementById("njMainTask").value;
         const newMt = (document.getElementById("njNewMainTitle").value || "").trim();
@@ -1824,11 +2116,12 @@
       if (STATE.demoMode) {
         btn.textContent = STATE.photos.length > 0
           ? `🧪 ทดสอบส่ง (${STATE.photos.length} รูป — Preview Mode)`
-          : (photoOptional ? `🧪 ทดสอบส่ง "${STATE.selectedStatus}" (ไม่แนบภาพ)` : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน");
+          : (photoOptional ? `🧪 ทดสอบบันทึก (ไม่แนบภาพ)` : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน");
       } else {
+        const noPhotoLabel = STATE.mode === "NEW_JOB" ? "🗓️ บันทึกนัดหมายล่วงหน้า (ไม่แนบภาพ)" : `📤 บันทึก "${STATE.selectedStatus}" (ไม่แนบภาพ)`;
         btn.textContent = STATE.photos.length > 0
           ? `📤 ส่งภาพและบันทึกเข้าระบบ (${STATE.photos.length} รูป)`
-          : (photoOptional ? `📤 บันทึก "${STATE.selectedStatus}" (ไม่แนบภาพ)` : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง");
+          : (photoOptional ? noPhotoLabel : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง");
       }
     }
 
@@ -1955,6 +2248,11 @@
     }
 
     function getStampTagLabel() {
+      if (STATE.mode === "ROUTINE") {
+        const r = STATE.selectedRoutine;
+        const rTitle = r ? (r.title + (r.location ? " · " + r.location : "")) : "งานประจำวัน";
+        return `🔁 งานประจำ (${STATE.selectedStatus || "เสร็จแล้ว"}) · ${rTitle}`;
+      }
       if (STATE.mode === "NEW_JOB") {
         const mtSel = document.getElementById("njMainTask");
         const mtText = mtSel.value === "__NEW__"
@@ -1991,6 +2289,17 @@
         canvas.height = targetH;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(decoded.source, 0, 0, targetW, targetH);
+
+        // โหมดเบิกเงิน: ไม่ประทับลายน้ำบนภาพจากแกลเลอรี (กันบัง QR Code / สลิปโอนเงิน) เมื่อเปิดสวิตช์ไว้
+        const skipWmEl = document.getElementById("finSkipGalleryWatermark");
+        const skipWatermark = (STATE.mode === "FINANCE" && photoObj.source === "gallery" && skipWmEl && skipWmEl.checked);
+        if (skipWatermark) {
+          const cleanBlob = await new Promise((resolve, reject) => {
+            canvas.toBlob(b => (b ? resolve(b) : reject(new Error("แปลง JPEG ไม่สำเร็จ"))), "image/jpeg", CONFIG.JPEG_QUALITY);
+          });
+          const cleanB64 = await blobToBase64NoPrefix(cleanBlob);
+          return { blob: cleanBlob, base64: cleanB64, width: targetW, height: targetH, bytes: cleanBlob.size };
+        }
 
         const baseScale = Math.max(0.55, Math.min(1.15, targetW / 1600));
         const bigFontPx = Math.round(40 * baseScale);
@@ -2122,6 +2431,10 @@
         showFormAlert("กรุณากรอกรายละเอียดเพิ่มเติมในช่องหมายเหตุก่อนส่งครับ");
         return;
       }
+      if (STATE.mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ" && !(document.getElementById("noteInput").value || "").trim()) {
+        showFormAlert("กรุณาระบุอาการผิดปกติหรือจุดที่ชำรุดในช่องหมายเหตุก่อนส่งครับ");
+        return;
+      }
 
       if (STATE.demoMode) {
         alert("🧪 โหมดทดสอบ: ภาพตัวอย่างประทับตราของคุณพร้อมแล้ว! (แตะที่รูปเพื่อซูมดูลายน้ำเต็มจอได้เลย) — เมื่อใส่ CONFIG.LIFF_ID และ API_URL จริง ภาพทั้งหมดจะถูกส่งเข้าโฟลเดอร์งานหลักและอัปเดตฐานข้อมูล SBAC อัตโนมัติครับ");
@@ -2181,7 +2494,7 @@
         : "";
       const taskId = (STATE.mode === "PROGRESS" || STATE.mode === "FINANCE") && STATE.selectedTask
         ? STATE.selectedTask.task_id
-        : "";
+        : (STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "");
 
       document.getElementById("uploadHeading").textContent = "📤 กำลังส่งภาพเข้าโฟลเดอร์งานหลักทีละรูป...";
       let authExpired = false;
@@ -2286,13 +2599,17 @@
           mode: STATE.mode,
           statusTag: STATE.selectedStatus,
           taskId: (STATE.mode === "PROGRESS" || STATE.mode === "FINANCE") && STATE.selectedTask ? STATE.selectedTask.task_id : "",
+          routineId: STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "",
           mainTaskId: STATE.mode === "NEW_JOB" ? (mtSelVal === "__NEW__" ? "" : mtSelVal) : "",
           newMainTaskTitle: (STATE.mode === "NEW_JOB" && mtSelVal === "__NEW__") ? (document.getElementById("njNewMainTitle").value || "").trim() : "",
           description: STATE.mode === "NEW_JOB" ? (document.getElementById("njDescription").value || "").trim() : "",
           jobCode: STATE.mode === "NEW_JOB" ? (document.getElementById("njJobCode").value || "").trim() : "",
           dueDate: STATE.mode === "NEW_JOB" ? (document.getElementById("njDueDate").value || "") : "",
+          scheduledAt: STATE.mode === "NEW_JOB" ? ((document.getElementById("njScheduledAt").value || "").replace("T", " ")) : "",
+          notifyLeadType: STATE.mode === "NEW_JOB" ? (document.getElementById("njNotifyLeadType").value || "1D_AND_1H") : "",
           location: STATE.mode === "NEW_JOB" ? (document.getElementById("njLocation").value || "").trim() : "",
           assignees: STATE.mode === "NEW_JOB" ? STATE.njAssignees : [],
+          targetStaff: (STATE.mode === "FINANCE" && !STATE.selectedTask) ? STATE.finTargetStaff : [],
           note: (document.getElementById("noteInput").value || "").trim()
         });
         STATE.uploading = false;
@@ -2319,16 +2636,19 @@
                 saveCachedBootstrap(freshBoot);
                 STATE.openTasks = freshBoot.openTasks || STATE.openTasks;
                 STATE.mainTasks = freshBoot.mainTasks || STATE.mainTasks;
+                STATE.routines = freshBoot.routines || STATE.routines;
               }
             })
-            .catch(() => {});
+            .catch(() => { });
         }
 
         const ln = res.lineNotify || null;
         let lineStatusHtml = "";
         let lineWarnText = "";
         if (ln) {
-          if (ln.skippedReason === "NO_TOKEN") {
+          if (ln.skippedReason === "ROUTINE_SILENT") {
+            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#0f766e;">บันทึกเงียบลงระบบงานประจำ (ไม่หักโควตา LINE)</b><br>`;
+          } else if (ln.skippedReason === "NO_TOKEN") {
             lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ยังไม่ได้ใส่ LINE Channel Access Token</b><br>`;
           } else if (ln.targetCount === 0) {
             lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b45309;">ไม่พบบัญชีที่ผูก LINE User ID</b><br>`;
@@ -2402,11 +2722,15 @@
       STATE.njJobCodeTouched = false;
       document.getElementById("noteInput").value = "";
       document.getElementById("njDescription").value = "";
+      if (document.getElementById("njScheduledAt")) document.getElementById("njScheduledAt").value = "";
+      STATE.selectedRoutine = null;
+      if (document.getElementById("selectedRoutineBar")) document.getElementById("selectedRoutineBar").classList.add("hidden");
       document.getElementById("screenSuccess").classList.add("hidden");
       document.getElementById("screenForm").classList.remove("hidden");
       document.getElementById("footerBar").classList.remove("hidden");
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
+      renderRoutineList();
       renderThumbnails();
       updateSendButtonState();
       refreshGpsLocation(false);

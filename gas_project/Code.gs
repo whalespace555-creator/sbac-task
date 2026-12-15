@@ -12,7 +12,9 @@ const SHEETS = {
   STAFF: 'Staff',
   SETTINGS: 'Settings',
   ATTENDANCE: 'Attendance',
-  TEAMS: 'Teams'
+  TEAMS: 'Teams',
+  ROUTINE_TEMPLATES: 'RoutineTemplates',
+  ROUTINE_LOGS: 'RoutineLogs'
 };
 
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
@@ -134,6 +136,8 @@ function setupDatabase() {
     'team_id', 'name', 'members', 'is_active', 'created_at'
   ], '#0f766e');
 
+  ensureRoutineSheets_();
+
   // 2.2 สร้างโฟลเดอร์หลักบน Google Drive (หากยังไม่มี)
   const settingsMap = getSettingsMap_();
   let rootFolderId = settingsMap['ROOT_FOLDER_ID'];
@@ -169,7 +173,9 @@ function setupDatabase() {
     ['RICH_MENU_MODE', 'ROLE_BASED', 'โหมด Rich Menu (ROLE_BASED = แยกหัวหน้า/ช่าง, SINGLE = ชุดเดียว 6 ปุ่ม)'],
     ['RICH_MENU_SUP_ID', '', 'LINE Rich Menu ID สำหรับหัวหน้างาน/Admin (สร้างอัตโนมัติจาก Web App)'],
     ['RICH_MENU_STAFF_ID', '', 'LINE Rich Menu ID สำหรับช่าง (สร้างอัตโนมัติจาก Web App)'],
+    ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
+    ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
     ['GEMINI_MODEL', 'gemini-3.5-flash-lite', 'ชื่อโมเดล Gemini สำหรับ OCR (ค่าเริ่มต้น gemini-3.5-flash-lite)']
@@ -864,6 +870,13 @@ function createSubTask(token, payload) {
 
     ensureSubTasksExtraColumns_();
     const jobCode = normalizeJobCode_(payload.job_code) || generateNextJobCode_();
+    const scheduledVal = String(payload.scheduled_at || '').trim();
+    const todayIsoLocal = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    const isFutureAppt = Boolean(scheduledVal && scheduledVal.slice(0, 10) > todayIsoLocal);
+    const initialStatus = payload.status
+      ? (payload.status === 'รอดำเนินการ' && isFutureAppt ? 'นัดหมายล่วงหน้า' : payload.status)
+      : (isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ');
+    const leadTypeVal = payload.notify_lead_type || (isFutureAppt ? '1D_AND_1H' : 'NONE');
     const row = [
       taskId,
       payload.main_task_id,
@@ -871,14 +884,14 @@ function createSubTask(token, payload) {
       String(payload.description || '').trim(),
       payload.assignee || '',
       payload.priority || 'ปกติ',
-      payload.status || 'รอดำเนินการ',
+      initialStatus,
       Number(payload.progress) || 0,
       payload.due_date || '',
       payload.remarks || '',
       now,
       now,
-      payload.scheduled_at || '',
-      payload.notify_lead_type || 'NONE',
+      scheduledVal,
+      leadTypeVal,
       false,
       false,
       false,
@@ -1551,7 +1564,7 @@ function saveSystemSettings(token, payload) {
     'ORG_NAME', 'EMAIL_ENABLED', 'EMAIL_RECIPIENTS',
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
-    'PLAN_AUTO_APPROVE_TIME',
+    'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {
@@ -1765,7 +1778,7 @@ function sendNotification_(info) {
 
     const category = String(info.notifyCategory || 'PROGRESS').trim().toUpperCase();
     const isFinance = Boolean(info.isFinance || category === 'FINANCE');
-    const flexCard = buildStatusResponseFlex_({
+    const baseFlexParams = {
       title: '📌 ' + (info.event || 'อัปเดตงาน'),
       mainTaskTitle: info.mainTaskTitle || '-',
       taskDesc: info.taskDesc || '-',
@@ -1783,16 +1796,24 @@ function sendNotification_(info) {
       isFinance: isFinance,
       isTransferRequest: Boolean(info.isTransferRequest),
       largeJobCode: Boolean(info.largeJobCode)
-    });
+    };
+    const flexCard = buildStatusResponseFlex_(baseFlexParams);
+    const adminFlexCard = info.adminQuickAction
+      ? buildStatusResponseFlex_(Object.assign({}, baseFlexParams, { quickAction: info.adminQuickAction }))
+      : flexCard;
 
-    const messages = [flexCard];
-    if (info.photoFileId) {
-      messages.push({
-        type: 'image',
-        originalContentUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w1200',
-        previewImageUrl: 'https://drive.google.com/thumbnail?id=' + info.photoFileId + '&sz=w400'
-      });
-    }
+    // รองรับส่งหลายรูปพร้อมกันใน 1 Push (สูงสุด 3 รูป + 1 Flex = 4 Objects นับเป็น 1 โควตา LINE!)
+    const rawPhotoIds = Array.isArray(info.photoFileIds) && info.photoFileIds.length
+      ? info.photoFileIds
+      : (info.photoFileId ? [info.photoFileId] : []);
+    const uniquePhotoIds = Array.from(new Set(rawPhotoIds.map(x => String(x || '').trim()).filter(Boolean))).slice(0, 3);
+    const imageObjs = uniquePhotoIds.map(fid => ({
+      type: 'image',
+      originalContentUrl: 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w1200',
+      previewImageUrl: 'https://drive.google.com/thumbnail?id=' + fid + '&sz=w400'
+    }));
+    const messages = [flexCard].concat(imageObjs);
+    const adminMessages = [adminFlexCard].concat(imageObjs);
 
     const plainFallbackText =
       '📌 ' + (info.event || 'อัปเดตงาน') + '\n' +
@@ -1873,17 +1894,23 @@ function sendNotification_(info) {
       if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
     }
 
+    const adminIdSet = {};
+    adminStaff.forEach(s => { adminIdSet[String(s.line_user_id).trim()] = true; });
+
     report.targetCount = targetIds.size;
     targetIds.forEach(toId => {
+      const useAdminMsgs = Boolean(info.adminQuickAction && adminIdSet[toId]);
+      const payloadMsgs = useAdminMsgs ? adminMessages : messages;
+      const fallbackCard = useAdminMsgs ? adminFlexCard : flexCard;
       try {
-        sendLinePush_(channelToken, toId, messages);
+        sendLinePush_(channelToken, toId, payloadMsgs);
         report.sentCount++;
       } catch (pushErr) {
         Logger.log('LINE Push primary failed for ' + toId + ': ' + pushErr.message);
         let recovered = false;
-        if (messages.length > 1) {
+        if (payloadMsgs.length > 1) {
           try {
-            sendLinePush_(channelToken, toId, [flexCard]);
+            sendLinePush_(channelToken, toId, [fallbackCard]);
             report.sentCount++;
             recovered = true;
           } catch (e2) {
@@ -2893,4 +2920,275 @@ function submitLiffTeamSwap(payload) {
     removed: diff.removed || [],
     assigneeDisplay: formatAssigneesDisplay_(newAssignees)
   };
+}
+
+// ============================================================================
+// 15. ROUTINE WORK MANAGEMENT (งานประจำวัน / แม่บ้าน — แยกจาก SubTasks)
+// ============================================================================
+function ensureRoutineSheets_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEETS.ROUTINE_TEMPLATES, [
+    'routine_id', 'title', 'location', 'assignee', 'frequency',
+    'frequency_days', 'due_time', 'drive_folder_id', 'drive_folder_url',
+    'is_active', 'created_at'
+  ], '#0f766e');
+  ensureSheet_(ss, SHEETS.ROUTINE_LOGS, [
+    'log_id', 'routine_id', 'work_date', 'title', 'location',
+    'staff_name', 'line_user_id', 'status', 'photo_urls',
+    'verification_code', 'note', 'timestamp'
+  ], '#0369a1');
+}
+
+function isRoutineDueOnDate_(tpl, dateObj) {
+  if (!tpl || !isTrue_(tpl.is_active)) return false;
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  const freq = String(tpl.frequency || 'DAILY').trim().toUpperCase();
+  const dow = d.getDay(); // 0=Sun..6=Sat
+  const dom = d.getDate(); // 1..31
+  if (freq === 'DAILY') return true;
+  if (freq === 'WEEKDAYS') return dow >= 1 && dow <= 5;
+  if (freq === 'WEEKLY') {
+    const rawDays = String(tpl.frequency_days || '').split(/[,;\s]+/).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+    return rawDays.length ? rawDays.indexOf(dow) > -1 : (dow === 1);
+  }
+  if (freq === 'MONTHLY') {
+    const rawDates = String(tpl.frequency_days || '').split(/[,;\s]+/).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+    return rawDates.length ? rawDates.indexOf(dom) > -1 : (dom === 1);
+  }
+  return true;
+}
+
+function getRoutineMonthlyDriveFolder_(dateObj) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  const tz = Session.getScriptTimeZone();
+  const ym = Utilities.formatDate(d, tz, 'yyyy-MM');
+  const rootFolder = createDriveFolderForMainTask_(0, 'งานประจำ_Routine');
+  const parent = DriveApp.getFolderById(rootFolder.id);
+  const existing = parent.getFoldersByName(ym);
+  const sub = existing.hasNext() ? existing.next() : parent.createFolder(ym);
+  try { sub.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return { id: sub.getId(), url: sub.getUrl(), parentUrl: rootFolder.url };
+}
+
+function buildRoutineChecklistForDate_(workDateIso) {
+  ensureRoutineSheets_();
+  const tz = Session.getScriptTimeZone();
+  const targetIso = /^\d{4}-\d{2}-\d{2}$/.test(String(workDateIso || '').trim())
+    ? String(workDateIso).trim()
+    : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const targetDate = new Date(targetIso + 'T09:00:00');
+
+  const templates = getSheetObjects_(SHEETS.ROUTINE_TEMPLATES)
+    .filter(t => isTrue_(t.is_active))
+    .map(t => ({
+      routine_id: String(t.routine_id || ''),
+      title: String(t.title || ''),
+      location: String(t.location || ''),
+      assignee: String(t.assignee || ''),
+      frequency: String(t.frequency || 'DAILY').toUpperCase(),
+      frequency_days: String(t.frequency_days || ''),
+      due_time: String(t.due_time || '17:00'),
+      drive_folder_url: String(t.drive_folder_url || ''),
+      is_active: true,
+      is_due: isRoutineDueOnDate_(t, targetDate)
+    }));
+
+  const logs = getSheetObjects_(SHEETS.ROUTINE_LOGS).filter(l => {
+    const wd = (l.work_date instanceof Date)
+      ? Utilities.formatDate(l.work_date, tz, 'yyyy-MM-dd')
+      : String(l.work_date || '').slice(0, 10);
+    return wd === targetIso;
+  });
+
+  const logByRoutine = {};
+  logs.forEach(l => {
+    const rid = String(l.routine_id || '').trim();
+    if (!rid) return;
+    let urls = [];
+    try { urls = JSON.parse(l.photo_urls || '[]'); } catch (e) { if (l.photo_urls) urls = [String(l.photo_urls)]; }
+    logByRoutine[rid] = {
+      log_id: String(l.log_id || ''),
+      status: String(l.status || 'เสร็จแล้ว'),
+      staff_name: String(l.staff_name || ''),
+      photo_urls: Array.isArray(urls) ? urls : [],
+      verification_code: String(l.verification_code || ''),
+      note: String(l.note || ''),
+      timestamp: (l.timestamp instanceof Date) ? formatDateTime_(l.timestamp) : String(l.timestamp || '')
+    };
+  });
+
+  const checklist = templates.filter(t => t.is_due).map(t => {
+    const lg = logByRoutine[t.routine_id] || null;
+    return {
+      routine_id: t.routine_id,
+      title: t.title,
+      location: t.location,
+      assignee: t.assignee,
+      frequency: t.frequency,
+      frequency_days: t.frequency_days,
+      due_time: t.due_time,
+      done: Boolean(lg),
+      log_status: lg ? lg.status : 'ยังไม่ส่ง',
+      done_by: lg ? lg.staff_name : '',
+      done_at: lg ? lg.timestamp : '',
+      photo_urls: lg ? lg.photo_urls : [],
+      verification_code: lg ? lg.verification_code : '',
+      note: lg ? lg.note : ''
+    };
+  });
+
+  return { workDate: targetIso, templates: templates, checklist: checklist, logsCount: logs.length };
+}
+
+function getRoutineBoardData(token, workDateIso) {
+  requireAuth_(token, false);
+  const res = buildRoutineChecklistForDate_(workDateIso);
+  const staffList = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active))
+    .map(s => ({ staff_id: s.staff_id, name: s.name, role: s.role, line_user_id: s.line_user_id || '' }));
+  res.staffList = staffList;
+  return res;
+}
+
+function saveRoutineTemplate(token, payload) {
+  requireAuth_(token, true);
+  ensureRoutineSheets_();
+  const p = payload || {};
+  const title = String(p.title || '').trim();
+  if (!title) throw new Error('กรุณาระบุชื่องานประจำ');
+
+  const assigneeStr = formatAssignees_(p.assignees || p.assignee || '');
+  const freq = String(p.frequency || 'DAILY').trim().toUpperCase();
+  const freqDays = String(p.frequency_days || '').trim();
+  const dueTime = String(p.due_time || '17:00').trim() || '17:00';
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES);
+  const now = formatDateTime_(new Date());
+
+  if (p.routine_id) {
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(p.routine_id)) {
+        sheet.getRange(i + 1, 2).setValue(title);
+        sheet.getRange(i + 1, 3).setValue(String(p.location || '').trim());
+        sheet.getRange(i + 1, 4).setValue(assigneeStr);
+        sheet.getRange(i + 1, 5).setValue(freq);
+        sheet.getRange(i + 1, 6).setNumberFormat('@').setValue(freqDays);
+        sheet.getRange(i + 1, 7).setNumberFormat('@').setValue(dueTime);
+        sheet.getRange(i + 1, 10).setValue(p.is_active !== false);
+        invalidateStaffWorkloadCache_();
+        return { success: true, count: 1 };
+      }
+    }
+    throw new Error('ไม่พบแม่แบบงานประจำที่ต้องการแก้ไข');
+  }
+
+  // รองรับใส่หลายห้อง/จุดพร้อมกัน (คั่นด้วยจุลภาค , หรือขึ้นบรรทัดใหม่) สร้างเป็น 1 แถวต่อ 1 ห้องทันที!
+  const rawLoc = String(p.location || '').trim();
+  const locList = rawLoc
+    ? rawLoc.split(/[,，\n]+/).map(x => x.trim()).filter(Boolean)
+    : [''];
+
+  const folder = createDriveFolderForMainTask_(0, 'งานประจำ_Routine');
+  const existing = sheet.getDataRange().getValues();
+  let maxNum = 0;
+  for (let i = 1; i < existing.length; i++) {
+    const m = String(existing[i][0] || '').match(/(\d+)$/);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+
+  const createdIds = [];
+  locList.forEach(loc => {
+    maxNum++;
+    const rid = 'RT-' + padZero_(maxNum, 3);
+    const nextRow = sheet.getLastRow() + 1;
+    sheet.getRange(nextRow, 1, 1, 11).setValues([[
+      rid, title, loc, assigneeStr, freq, freqDays, dueTime,
+      folder.id, folder.url, true, now
+    ]]);
+    sheet.getRange(nextRow, 6).setNumberFormat('@').setValue(freqDays);
+    sheet.getRange(nextRow, 7).setNumberFormat('@').setValue(dueTime);
+    createdIds.push(rid);
+  });
+
+  invalidateStaffWorkloadCache_();
+  return { success: true, count: createdIds.length, routine_ids: createdIds };
+}
+
+function deleteRoutineTemplate(token, routineId) {
+  requireAuth_(token, true);
+  ensureRoutineSheets_();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES);
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]) === String(routineId)) {
+      sheet.deleteRow(i + 1);
+      invalidateStaffWorkloadCache_();
+      return { success: true };
+    }
+  }
+  throw new Error('ไม่พบแม่แบบงานประจำ');
+}
+
+function maybeSendDailyRoutineSummary_(settings) {
+  try {
+    const targetHHmm = String((settings && settings['ROUTINE_SUMMARY_TIME']) || '').trim();
+    if (!/^\d{1,2}:\d{2}$/.test(targetHHmm)) return; // เว้นว่าง = ไม่ส่งอัตโนมัติ (ประหยัดโควตา LINE)
+    if (!isLinePushActive_(settings)) return;
+
+    const tz = Session.getScriptTimeZone();
+    const now = new Date();
+    const todayIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('ROUTINE_SUMMARY_SENT_DATE') === todayIso) return;
+
+    const parts = targetHHmm.split(':');
+    const targetMins = Number(parts[0]) * 60 + Number(parts[1]);
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    if (nowMins < targetMins) return;
+
+    const board = buildRoutineChecklistForDate_(todayIso);
+    if (!board.checklist || board.checklist.length === 0) {
+      props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
+      return;
+    }
+
+    const doneItems = board.checklist.filter(x => x.done);
+    const pendingItems = board.checklist.filter(x => !x.done);
+    const issueItems = board.checklist.filter(x => x.log_status === 'แจ้งผิดปกติ');
+
+    let msg =
+      '🔁 สรุปงานประจำวัน (' + todayIso + ')\n' +
+      '━━━━━━━━━━━━━━━\n' +
+      '✅ ส่งแล้ว: ' + doneItems.length + ' / ' + board.checklist.length + ' รายการ\n';
+    if (issueItems.length) {
+      msg += '🚨 พบจุดผิดปกติ: ' + issueItems.length + ' รายการ\n';
+    }
+    if (pendingItems.length) {
+      msg += '\n⬜ ยังไม่ได้ส่ง (' + pendingItems.length + ' รายการ):\n' +
+        pendingItems.slice(0, 12).map((p, idx) =>
+          (idx + 1) + '. ' + p.title + (p.location ? ' (' + p.location + ')' : '') + ' — ' + (p.assignee || '-')
+        ).join('\n') +
+        (pendingItems.length > 12 ? '\n...และอีก ' + (pendingItems.length - 12) + ' รายการ' : '');
+    } else {
+      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ววันนี้!';
+    }
+
+    const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+    const recipients = getSheetObjects_(SHEETS.STAFF)
+      .filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id))
+      .filter(s => {
+        const r = String(s.role || '').toUpperCase();
+        return r === 'ADMIN' || r === 'SUPERVISOR';
+      })
+      .map(s => String(s.line_user_id).trim());
+
+    Array.from(new Set(recipients)).forEach(uid => {
+      try { sendLinePush_(channelToken, uid, [{ type: 'text', text: msg }]); } catch (e) {}
+    });
+    props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
+  } catch (e) {
+    Logger.log('maybeSendDailyRoutineSummary_ warn: ' + e.message);
+  }
 }

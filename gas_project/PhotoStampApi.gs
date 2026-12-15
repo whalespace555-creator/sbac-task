@@ -172,6 +172,12 @@ function psGetSharedBootstrapBundle_() {
           ? Utilities.formatDate(r[8], PS_TIMEZONE, 'yyyy-MM-dd')
           : String(r[8]).slice(0, 10);
       }
+      let schedStr = '';
+      if (r[12]) {
+        schedStr = (r[12] instanceof Date)
+          ? Utilities.formatDate(r[12], PS_TIMEZONE, 'yyyy-MM-dd HH:mm')
+          : String(r[12]).trim().slice(0, 16);
+      }
       openTasks.push({
         task_id: String(r[0] || ''),
         main_task_id: mtId,
@@ -182,6 +188,7 @@ function psGetSharedBootstrapBundle_() {
         status: status,
         status_label: formatLineStatus_(status),
         due_date: dueStr,
+        scheduled_at: schedStr,
         location: colLoc > -1 ? String(r[colLoc] || '') : '',
         priority: String(r[5] || 'ปกติ')
       });
@@ -232,13 +239,26 @@ function psGetSharedBootstrapBundle_() {
     }
   }
 
+  // 5) Today's Routine Work Checklist (อ่านแบบเบาเพื่อไม่ชะลอการเปิดกล้อง)
+  let todayRoutines = [];
+  const todayIso = Utilities.formatDate(new Date(), PS_TIMEZONE, 'yyyy-MM-dd');
+  try {
+    if (ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES)) {
+      const rBoard = buildRoutineChecklistForDate_(todayIso);
+      todayRoutines = rBoard.checklist || [];
+    }
+  } catch (e) {}
+
   const bundle = {
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     loginChannelId: String(settings['LINE_LOGIN_CHANNEL_ID'] || props['LINE_LOGIN_CHANNEL_ID'] || '').trim(),
+    photoStampLiffId: String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim(),
     requireAllowlist: String(settings['PS_REQUIRE_ALLOWLIST'] || props['REQUIRE_ALLOWLIST'] || 'FALSE').trim().toUpperCase() === 'TRUE',
     enableAddress: String(settings['ENABLE_ADDRESS'] || 'TRUE').toUpperCase() !== 'FALSE',
     mainTasks: mainTasks,
     openTasks: openTasks,
+    todayRoutines: todayRoutines,
+    routineDate: todayIso,
     staffByLineId: staffByLineId,
     linkedStaff: linkedStaff,
     teams: teams,
@@ -251,30 +271,63 @@ function psGetSharedBootstrapBundle_() {
 
 function psHandleBootstrap_(body, bundle, actor) {
   const isSup = (actor.role === 'ADMIN' || actor.role === 'SUPERVISOR');
+  const todayIso = Utilities.formatDate(new Date(), PS_TIMEZONE, 'yyyy-MM-dd');
   let openTasks = actor.allowed
-    ? (bundle.openTasks || []).map(t => ({
-        task_id: t.task_id,
-        main_task_id: t.main_task_id,
-        main_task_title: t.main_task_title,
-        job_code: t.job_code,
-        description: t.description,
-        assignee: t.assignee,
-        is_mine: actor.isLinked ? isAssignedTo_(t.assignee, actor.staffName) : false,
-        status: t.status,
-        status_label: t.status_label,
-        due_date: t.due_date,
-        location: t.location,
-        priority: t.priority
-      }))
+    ? (bundle.openTasks || []).map(t => {
+        const schedIso = t.scheduled_at ? String(t.scheduled_at).slice(0, 10) : '';
+        const isFutureAppt = Boolean((t.status === 'นัดหมายล่วงหน้า' || (schedIso && schedIso > todayIso)) && t.status !== 'กำลังดำเนินการ');
+        return {
+          task_id: t.task_id,
+          main_task_id: t.main_task_id,
+          main_task_title: t.main_task_title,
+          job_code: t.job_code,
+          description: t.description,
+          assignee: t.assignee,
+          is_mine: actor.isLinked ? isAssignedTo_(t.assignee, actor.staffName) : false,
+          status: t.status,
+          status_label: t.status_label,
+          due_date: t.due_date,
+          scheduled_at: t.scheduled_at || '',
+          is_future_appt: isFutureAppt,
+          location: t.location,
+          priority: t.priority
+        };
+      })
     : [];
 
   const totalOpenCount = openTasks.length;
   if (!isSup) {
     openTasks = openTasks.filter(t => t.is_mine);
-  } else {
-    openTasks.sort((a, b) => (b.is_mine ? 1 : 0) - (a.is_mine ? 1 : 0));
   }
+  // เรียงงานที่ต้องทำวันนี้ขึ้นก่อน และจัดงานนัดหมายอนาคตไว้ด้านล่างเพื่อลดโอกาสกดผิดงาน
+  openTasks.sort((a, b) => {
+    if (a.is_future_appt !== b.is_future_appt) return a.is_future_appt ? 1 : -1;
+    if (isSup && a.is_mine !== b.is_mine) return b.is_mine ? 1 : -1;
+    return 0;
+  });
   const myOpenCount = openTasks.filter(t => t.is_mine).length;
+
+  let routines = actor.allowed
+    ? (bundle.todayRoutines || []).map(r => ({
+        routine_id: r.routine_id,
+        title: r.title,
+        location: r.location,
+        assignee: r.assignee,
+        due_time: r.due_time,
+        done: Boolean(r.done),
+        log_status: r.log_status || 'ยังไม่ส่ง',
+        done_by: r.done_by || '',
+        done_at: r.done_at || '',
+        is_mine: actor.isLinked ? isAssignedTo_(r.assignee, actor.staffName) : false
+      }))
+    : [];
+  const totalRoutineCount = routines.length;
+  if (!isSup) {
+    routines = routines.filter(r => r.is_mine);
+  } else {
+    routines.sort((a, b) => (b.is_mine ? 1 : 0) - (a.is_mine ? 1 : 0));
+  }
+  const myRoutineCount = routines.filter(r => r.is_mine).length;
 
   // หากฝั่งมือถือส่งพิกัด GPS ล่าสุดติดมาด้วยในรอบเดียว ให้แปลงที่อยู่กลับไปพร้อมกันเลย (ลดการยิง API ชนกัน 2 รอบ)
   let inlineAddress = '';
@@ -292,6 +345,10 @@ function psHandleBootstrap_(body, bundle, actor) {
     openTasks: openTasks,
     myOpenCount: myOpenCount,
     totalOpenCount: totalOpenCount,
+    routines: routines,
+    myRoutineCount: myRoutineCount,
+    totalRoutineCount: totalRoutineCount,
+    routineDate: bundle.routineDate || todayIso,
     presetLocations: PRESET_LOCATIONS,
     staffList: bundle.linkedStaff || [],
     teams: bundle.teams || [],
@@ -420,6 +477,8 @@ function psHandleUploadPhoto_(body, settings, actor) {
     let targetFolder = null;
     if (mode === 'ATTENDANCE') {
       targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
+    } else if (mode === 'ROUTINE') {
+      targetFolder = getRoutineMonthlyDriveFolder_(serverNow);
     } else if (mode === 'FINANCE' && !taskId) {
       targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
     } else if (mode === 'NEW_JOB') {
@@ -580,9 +639,71 @@ function psHandleComplete_(body, settings, actor) {
     const taskLogSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
 
     // ------------------------------------------------------------------------
-    // MODE A: NEW_JOB — สร้างงานย่อยใหม่ + แนบทุกภาพลง TaskLogs + แจ้งทีมช่าง!
+    // MODE R: ROUTINE — บันทึกงานประจำวัน (แม่บ้าน/ช่าง) ลง RoutineLogs
     // ------------------------------------------------------------------------
-    if (mode === 'NEW_JOB') {
+    if (mode === 'ROUTINE') {
+      ensureRoutineSheets_();
+      const routineId = psLimit_(body.routineId, 64);
+      if (!routineId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกรายการงานประจำที่ต้องการส่ง');
+
+      const tplList = getSheetObjects_(SHEETS.ROUTINE_TEMPLATES);
+      const tpl = tplList.find(t => String(t.routine_id) === routineId);
+      if (!tpl) throw psApiErr_('BAD_REQUEST', 'ไม่พบรายการงานประจำที่เลือกในระบบ');
+
+      const workDateIso = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyy-MM-dd');
+      const rStatus = (statusTag === 'แจ้งผิดปกติ') ? 'แจ้งผิดปกติ' : 'เสร็จแล้ว';
+      const rFolder = getRoutineMonthlyDriveFolder_(serverNow);
+      const rLogSheet = ss.getSheetByName(SHEETS.ROUTINE_LOGS);
+      const rLogId = 'RTL-' + tsCode + '-' + String(Date.now()).slice(-3);
+      rLogSheet.appendRow([
+        rLogId, routineId, workDateIso, String(tpl.title || ''), String(tpl.location || ''),
+        actor.staffName, actor.lineUserId, rStatus, JSON.stringify(fileUrls),
+        verificationCode, finalNote, nowStr
+      ]);
+
+      // ส่ง LINE ทันทีเฉพาะกรณี "แจ้งผิดปกติ" เท่านั้น (ส่งปกติบันทึกเงียบเพื่อประหยัดโควตา LINE!)
+      if (rStatus === 'แจ้งผิดปกติ') {
+        notifyJob = {
+          event: '🚨 แจ้งผิดปกติจากงานประจำ (' + received + ' รูป)',
+          mainTaskTitle: '🔁 งานประจำ: ' + (tpl.title || '-'),
+          taskDesc: (tpl.title || '') + (tpl.location ? ' — ' + tpl.location : ''),
+          location: String(tpl.location || ''),
+          assignee: actor.staffName,
+          status: 'ติดปัญหา',
+          statusTag: 'ติดปัญหา',
+          note: finalNote,
+          photoCount: received,
+          updatedBy: actor.staffName,
+          notifyCategory: 'PROGRESS',
+          includeAdmins: true,
+          folderUrl: rFolder.url,
+          photoFileIds: fileIds,
+          actorLineUserId: actor.lineUserId,
+          forceLine: true
+        };
+      }
+
+      resultObj = {
+        ok: true,
+        submissionId: submissionId,
+        verificationCode: verificationCode,
+        received: received,
+        photoTotal: photoTotal || received,
+        serverTime: serverIso,
+        flags: flags,
+        routineId: routineId,
+        silentSaved: (rStatus !== 'แจ้งผิดปกติ'),
+        folderUrl: rFolder.url,
+        summaryText: rStatus === 'แจ้งผิดปกติ'
+          ? ('แจ้งผิดปกติ "' + tpl.title + (tpl.location ? ' (' + tpl.location + ')' : '') + '" พร้อมภาพ ' + received + ' รูป และส่งแจ้งหัวหน้างานแล้ว')
+          : ('บันทึกงานประจำ "' + tpl.title + (tpl.location ? ' (' + tpl.location + ')' : '') + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว')
+      };
+    }
+
+    // ------------------------------------------------------------------------
+    // MODE A: NEW_JOB — สร้างงานย่อยใหม่ (รองรับงานนัดหมายล่วงหน้า + ไม่บังคับรูปเมื่อนัดล่วงหน้า!)
+    // ------------------------------------------------------------------------
+    else if (mode === 'NEW_JOB') {
       ensureSubTasksExtraColumns_();
       let mainTaskId = (matched[0] && matched[0].mainTaskId) || psLimit_(body.mainTaskId, 64);
       const newMainTitle = psLimit_(body.newMainTaskTitle, 140);
@@ -609,38 +730,47 @@ function psHandleComplete_(body, settings, actor) {
       const assigneeStr = formatAssignees_(assignees);
       const location = psLimit_(body.location, 120);
       const dueDate = normalizeDateInput_(body.dueDate || '');
+      const rawScheduled = psLimit_(body.scheduledAt, 32).replace('T', ' ').trim();
+      const todayIso = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyy-MM-dd');
+      const isFutureAppt = Boolean(rawScheduled && rawScheduled.slice(0, 10) > todayIso);
+      const initialStatus = isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ';
+      const leadType = psLimit_(body.notifyLeadType, 24) || (isFutureAppt ? '1D_AND_1H' : 'NONE');
 
       subSheet.appendRow([
         taskId, mainTaskId, subNo, desc, assigneeStr,
-        psLimit_(body.priority, 20) || 'ปกติ', 'รอดำเนินการ', 0, dueDate,
-        finalNote, nowStr, nowStr, '', 'NONE', false, false, false, 0,
+        psLimit_(body.priority, 20) || 'ปกติ', initialStatus, 0, dueDate,
+        finalNote, nowStr, nowStr, rawScheduled, leadType, false, false, false, 0,
         fileUrls[0] || '', location, false, jobCode, '', '', actor.staffName || ''
       ]);
       invalidateStaffWorkloadCache_();
 
       taskLogSheet.appendRow([
-        'LOG-PS-' + tsCode, taskId, mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
-        'เปิดงานใหม่พร้อมภาพประทับตรา (' + received + ' รูป) ' + finalNote,
+        'LOG-PS-' + tsCode, taskId, mainTaskId, isFutureAppt ? 'นัดหมายล่วงหน้า' : 'ก่อนดำเนินการ', initialStatus,
+        (isFutureAppt ? 'สร้างงานนัดหมายล่วงหน้า (' + rawScheduled + ') ' : 'เปิดงานใหม่พร้อมภาพประทับตรา (' + received + ' รูป) ') + finalNote,
         actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
       ]);
 
       notifyJob = {
-        event: '🆕 เปิดงานใหม่ (Photo Stamp ' + received + ' รูป)',
+        event: isFutureAppt
+          ? ('🗓️ นัดหมายงานล่วงหน้า (' + rawScheduled + ')')
+          : ('🆕 เปิดงานใหม่ (Photo Stamp ' + received + ' รูป)'),
         mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
         taskDesc: desc,
         jobCode: jobCode,
         location: location,
         dueDate: dueDate,
+        scheduledAt: rawScheduled,
         assignee: assigneeStr || 'ยังไม่ระบุ',
-        status: 'รอเริ่มงาน',
-        statusTag: 'เปิดงานใหม่',
+        status: isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอเริ่มงาน',
+        statusTag: isFutureAppt ? 'นัดหมายล่วงหน้า' : 'เปิดงานใหม่',
         note: finalNote,
         photoCount: received,
         updatedBy: actor.staffName,
         assignedBy: actor.staffName || '',
         notifyCategory: 'NEW_JOB',
+        includeAdmins: isFutureAppt,
         folderUrl: folderInfo.url,
-        photoFileId: fileIds[0] || '',
+        photoFileIds: fileIds,
         notifyAssigneeDirect: true,
         actorLineUserId: actor.lineUserId,
         forceLine: true
@@ -657,7 +787,9 @@ function psHandleComplete_(body, settings, actor) {
         taskId: taskId,
         jobCode: jobCode,
         folderUrl: folderInfo.url,
-        summaryText: 'เปิดงานใหม่ [' + jobCode + '] "' + desc + '" และเก็บภาพ ' + received + ' รูปเข้าโฟลเดอร์งานหลักแล้ว'
+        summaryText: isFutureAppt
+          ? ('บันทึกงานนัดหมายล่วงหน้า [' + jobCode + '] "' + desc + '" วันนัด ' + rawScheduled + (received > 0 ? ' (แนบภาพ ' + received + ' รูป)' : '') + ' เรียบร้อยแล้ว')
+          : ('เปิดงานใหม่ [' + jobCode + '] "' + desc + '" และเก็บภาพ ' + received + ' รูปเข้าโฟลเดอร์งานหลักแล้ว')
       };
     }
 
@@ -700,21 +832,43 @@ function psHandleComplete_(body, settings, actor) {
     }
 
     // ------------------------------------------------------------------------
-    // MODE C: FINANCE (ทั่วไป/เติมน้ำมัน ไม่ผูกงาน)
+    // MODE C: FINANCE (ทั่วไป/เติมน้ำมัน ไม่ผูกงาน — รองรับระบุคนขับปลายทาง + ปุ่มลัด Admin + ส่งหลายรูปมิเตอร์/QR!)
     // ------------------------------------------------------------------------
     else if (mode === 'FINANCE' && !psLimit_(body.taskId, 64)) {
       const folderInfo = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+      const targetStaffStr = formatAssignees_(body.targetStaff || []);
+      const logTargetSuffix = targetStaffStr ? (' [แจ้งถึง: ' + targetStaffStr + ']') : '';
       taskLogSheet.appendRow([
         'LOG-PSF-' + tsCode, 'FINANCE', 'FINANCE', statusTag || 'การเบิกเงิน', statusTag || 'การเบิกเงิน',
-        finalNote, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
+        finalNote + logTargetSuffix, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
       ]);
 
+      const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
+      let adminQuickAction = null;
+      if (psLiffId) {
+        const liffBase = 'https://liff.line.me/' + encodeURIComponent(psLiffId);
+        if (statusTag === 'ขอซื้ออะไหล่') {
+          adminQuickAction = {
+            label: '✅ อนุมัติให้ ' + truncateStr_(actor.staffName, 16),
+            uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('อนุมัติให้ซื้อของ/เติมน้ำมัน') + '&target=' + encodeURIComponent(actor.staffName),
+            color: '#5b21b6'
+          };
+        } else if (statusTag === 'โอนเงินมาหน่อย') {
+          adminQuickAction = {
+            label: '🏦 แนบสลิปโอนให้ ' + truncateStr_(actor.staffName, 14),
+            uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('โอนเงินเรียบร้อย') + '&target=' + encodeURIComponent(actor.staffName),
+            color: '#10b981'
+          };
+        }
+      }
+
+      const displayStatusTag = (statusTag === 'ขอซื้ออะไหล่') ? 'ขอซื้ออะไหล่/เติมน้ำมัน' : (statusTag || 'การเบิกเงิน');
       notifyJob = {
-        event: '💰 ' + (statusTag || 'การเบิกเงิน') + ' (ทั่วไป/เติมน้ำมัน • ' + received + ' รูป)',
-        mainTaskTitle: 'การเบิกเงินและจัดซื้อทั่วไป',
-        taskDesc: note || statusTag || 'รายการเบิกเงิน / เติมน้ำมัน',
-        assignee: actor.staffName,
-        status: statusTag || 'การเบิกเงิน',
+        event: '💰 ' + displayStatusTag + ' (ทั่วไป/เติมน้ำมัน • ' + received + ' รูป)',
+        mainTaskTitle: 'การเบิกเงินและจัดซื้อทั่วไป / เติมน้ำมัน',
+        taskDesc: note || displayStatusTag,
+        assignee: targetStaffStr || actor.staffName,
+        status: displayStatusTag,
         statusTag: statusTag || 'การเบิกเงิน',
         note: finalNote,
         photoCount: received,
@@ -724,8 +878,9 @@ function psHandleComplete_(body, settings, actor) {
         isTransferRequest: (statusTag === 'โอนเงินมาหน่อย'),
         isTaskLinked: false,
         folderUrl: folderInfo.url,
-        photoFileId: fileIds[0] || '',
-        notifyAssigneeDirect: false,
+        photoFileIds: fileIds,
+        notifyAssigneeDirect: Boolean(targetStaffStr),
+        adminQuickAction: adminQuickAction,
         actorLineUserId: actor.lineUserId,
         forceLine: true
       };
@@ -739,7 +894,7 @@ function psHandleComplete_(body, settings, actor) {
         serverTime: serverIso,
         flags: flags,
         folderUrl: folderInfo.url,
-        summaryText: 'บันทึก "' + (statusTag || 'การเบิกเงิน') + '" พร้อมหลักฐาน ' + received + ' รูปเรียบร้อยแล้ว'
+        summaryText: 'บันทึก "' + displayStatusTag + '"' + (targetStaffStr ? (' แจ้งถึง ' + targetStaffStr) : '') + ' พร้อมหลักฐาน ' + received + ' รูปเรียบร้อยแล้ว'
       };
     }
 
@@ -843,7 +998,7 @@ function psHandleComplete_(body, settings, actor) {
           isTransferRequest: isTransferReq,
           isTaskLinked: true,
           folderUrl: folderInfo.url,
-          photoFileId: fileIds[0] || '',
+          photoFileIds: isFinAction ? fileIds : (fileIds[0] ? [fileIds[0]] : []),
           notifyAssigneeDirect: shouldPushAssignees,
           actorLineUserId: actor.lineUserId,
           forceLine: true
@@ -873,7 +1028,9 @@ function psHandleComplete_(body, settings, actor) {
   // ส่งแจ้งเตือน LINE นอก Lock ตามกฎข้อ 1-4 (เจาะจงผู้รับ ไม่หว่าน Admin/หัวหน้าคนอื่น และห้ามส่งปุ่มอนุมัติให้ช่าง!)
   let lineNotifyInfo = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
   try {
-    if (partsApprovalJob && channelToken) {
+    if (resultObj && resultObj.silentSaved) {
+      lineNotifyInfo.skippedReason = 'ROUTINE_SILENT';
+    } else if (partsApprovalJob && channelToken) {
       lineNotifyInfo = psDispatchPartsApproval_(channelToken, partsApprovalJob, actor.lineUserId);
     } else if (notifyJob) {
       lineNotifyInfo = sendNotification_(notifyJob) || lineNotifyInfo;

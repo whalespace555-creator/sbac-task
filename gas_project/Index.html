@@ -169,6 +169,9 @@
           <button id="btnAddMainTask" onclick="openMainTaskModal()"
             class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold shadow transition">+
             เพิ่มงานหลัก</button>
+          <button onclick="openRoutineModal()"
+            class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow transition">🔁
+            งานประจำ</button>
           <button onclick="openReportCenter('attendance')"
             class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold shadow transition">🕒
             ลงเวลาช่าง</button>
@@ -316,6 +319,8 @@
           <select id="filterStatus" onchange="renderDashboardViews()"
             class="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none">
             <option value="">ทุกสถานะ</option>
+            <option value="รออนุมัติแผน">รออนุมัติแผน</option>
+            <option value="นัดหมายล่วงหน้า">🗓️ นัดหมายล่วงหน้า</option>
             <option value="รอดำเนินการ">รอดำเนินการ</option>
             <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
             <option value="รออะไหล่">รออะไหล่</option>
@@ -805,6 +810,7 @@
             <label class="block text-xs font-semibold text-slate-600 mb-1">สถานะ</label>
             <select id="stStatus" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
               <option value="รออนุมัติแผน">รออนุมัติแผน</option>
+              <option value="นัดหมายล่วงหน้า">🗓️ นัดหมายล่วงหน้า</option>
               <option value="รอดำเนินการ">รอดำเนินการ</option>
               <option value="กำลังดำเนินการ">กำลังดำเนินการ</option>
               <option value="รออะไหล่">รออะไหล่</option>
@@ -848,6 +854,7 @@
             <select id="stNotifyLeadType"
               class="w-full rounded-lg border border-blue-200 px-2.5 py-1.5 text-sm bg-white">
               <option value="NONE">แจ้งทันทีตอนมอบหมายเท่านั้น</option>
+              <option value="1D_AND_1H">แจ้งล่วงหน้าก่อน 1 วัน + ก่อน 1 ชั่วโมง (แนะนำสำหรับนัดหมาย)</option>
               <option value="1_HOUR">แจ้งล่วงหน้าก่อนเวลานัด 1 ชั่วโมง</option>
               <option value="EVENING_BEFORE">แจ้งช่วงเย็น (17:00-19:00) ก่อนวันงาน 1 วัน</option>
               <option value="1_DAY">แจ้งล่วงหน้าก่อนวันงาน 1 วัน (24 ชม.)</option>
@@ -979,8 +986,11 @@
                 <input id="setPlanAutoTime" type="time" value="21:00"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
               </div>
-              <div class="flex items-end text-[11px] text-slate-500 pb-2">
-                เมื่อถึงเวลาที่กำหนด ระบบจะส่งแผนงานที่ค้างสถานะ "รออนุมัติแผน" เข้า LINE ช่างทุกคนโดยอัตโนมัติ
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">🔁 เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้า (เว้นว่าง = ดูผ่านเว็บอย่างเดียว)</label>
+                <input id="setRoutineSummaryTime" type="time" value=""
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+                <p class="text-[11px] text-slate-500 mt-0.5">หากตั้งเวลา (เช่น 17:30) จะส่งสรุปงานประจำที่ครบ/ขาดวันละ 1 ครั้ง</p>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -1011,7 +1021,7 @@
                   </button>
                 </div>
               </div>
-              <p class="text-[11px] text-slate-500">แถว 1: 📷 ถ่ายรูปทำงาน | 🕒 การมาทำงาน(มา/กลับ/ลา) | 💰 การเบิกเงิน • แถว 2 (หัวหน้า): 📅 ส่งแผนงานล่วงหน้า | 🔥 งานด่วน | ⏰ งานเกินกำหนด (โหมดแยกสิทธิ์จะเปลี่ยนแถว 2 ของช่างเป็น 📋 งานของฉัน | 🔥 งานด่วนของฉัน | ⏰ เกินกำหนดของฉัน อัตโนมัติ)</p>
+              <p class="text-[11px] text-slate-500">โหมดแยกสิทธิ์จะติดตั้งครบ 3 ชุดอัตโนมัติ: 👑 หัวหน้างาน (6 ปุ่ม) • 👷 ช่าง (6 ปุ่ม แถว 2 เป็น "งานของฉัน") • 🧹 แม่บ้าน (3 ปุ่มใหญ่: ส่งงานประจำวัน / การมาทำงาน / แจ้งซ่อม)</p>
             </div>
           </div>
 
@@ -1060,9 +1070,10 @@
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
               <select id="sfRole" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white">
-                <option value="STAFF">ผู้ปฏิบัติงาน</option>
-                <option value="SUPERVISOR">หัวหน้างาน</option>
-                <option value="ADMIN">Admin (ผู้ดูแลระบบ)</option>
+                <option value="STAFF">👷 ผู้ปฏิบัติงาน / ช่าง</option>
+                <option value="HOUSEKEEPER">🧹 แม่บ้าน (งานประจำ)</option>
+                <option value="SUPERVISOR">👑 หัวหน้างาน</option>
+                <option value="ADMIN">🛡️ Admin (ผู้ดูแลระบบ)</option>
               </select>
             </div>
             <div>
@@ -1149,6 +1160,127 @@
     </div>
   </div>
 
+  <!-- ===================================================================== -->
+  <!-- MODAL 5: ROUTINE WORK HUB (งานประจำวัน / แม่บ้าน)                       -->
+  <!-- ===================================================================== -->
+  <div id="routineModal"
+    class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center shrink-0">
+        <div>
+          <h3 class="font-bold text-base">🔁 ศูนย์จัดการงานประจำวัน & แม่บ้าน (Routine Work)</h3>
+          <p class="text-xs text-teal-200">เช็คผลการส่งภาพงานประจำรายวัน และตั้งค่าแม่แบบงานประจำ (แยกห้อง/จุดได้ไม่จำกัด)</p>
+        </div>
+        <button onclick="closeModal('routineModal')" class="text-2xl leading-none">&times;</button>
+      </div>
+      <div class="flex flex-wrap border-b border-slate-200 bg-slate-50 px-5 pt-2 gap-2 shrink-0">
+        <button id="rtTabCheckBtn" onclick="switchRoutineTab('check')"
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-teal-700 text-teal-800">📋 เช็คผลรายวัน & ภาพหลักฐาน</button>
+        <button id="rtTabTplBtn" onclick="switchRoutineTab('templates')"
+          class="hidden px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">⚙️ ตั้งค่าแม่แบบงานประจำ</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <!-- TAB 1: DAILY CHECKLIST -->
+        <div id="rtPanelCheck" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="text-xs font-bold text-slate-700">📅 วันที่:</label>
+              <input id="rtFilterDate" type="date" onchange="loadRoutineBoard()"
+                class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+              <select id="rtFilterStaff" onchange="renderRoutineChecklistTable()"
+                class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+                <option value="">👷 ผู้รับผิดชอบทั้งหมด</option>
+              </select>
+            </div>
+            <div id="rtSummaryPills" class="flex flex-wrap gap-1.5 text-xs font-bold"></div>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-100 text-slate-600 text-xs">
+                <tr>
+                  <th class="px-3 py-2.5">สถานะวันนี้</th>
+                  <th class="px-3 py-2.5">รายการงานประจำ / ห้อง-จุด</th>
+                  <th class="px-3 py-2.5">ผู้รับผิดชอบ</th>
+                  <th class="px-3 py-2.5">กำหนดส่ง</th>
+                  <th class="px-3 py-2.5">เวลาที่ส่ง / หมายเหตุ</th>
+                  <th class="px-3 py-2.5 text-right">ภาพหลักฐาน</th>
+                </tr>
+              </thead>
+              <tbody id="rtChecklistBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: ROUTINE TEMPLATES CRUD (SUPERVISOR / ADMIN) -->
+        <div id="rtPanelTemplates" class="hidden space-y-4">
+          <form id="routineTemplateForm" class="p-4 rounded-xl border border-teal-200 bg-teal-50/40 space-y-3">
+            <input type="hidden" id="rtEditId">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่องานประจำ *</label>
+                <input id="rtTitle" type="text" required placeholder="เช่น ทำความสะอาดห้องทำงาน, ตรวจเช็คปั๊มน้ำ"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ห้อง / จุดปฏิบัติงาน (ใส่หลายห้องคั่นด้วยจุลภาค , ได้)</label>
+                <input id="rtLocation" type="text" placeholder="เช่น ห้องทำงาน 1, ห้องทำงาน 2, ห้องประชุม"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ความถี่</label>
+                <select id="rtFrequency" onchange="onRoutineFreqChange()"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                  <option value="DAILY">ทุกวัน (จ.–อา.)</option>
+                  <option value="WEEKDAYS">วันทำงาน (จ.–ศ.)</option>
+                  <option value="WEEKLY">รายสัปดาห์ (ระบุวัน)</option>
+                  <option value="MONTHLY">รายเดือน (ระบุวันที่)</option>
+                </select>
+              </div>
+              <div id="rtFreqDaysWrap" class="hidden">
+                <label id="rtFreqDaysLabel" class="block text-xs font-semibold text-slate-700 mb-1">ระบุวัน</label>
+                <input id="rtFreqDays" type="text" placeholder="เช่น 1,3,5 (จ.,พ.,ศ.)"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">⏰ กำหนดส่งก่อนเวลา</label>
+                <input id="rtDueTime" type="time" value="17:00"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">👷 ผู้รับผิดชอบ (คลิกเลือกช่างหรือแม่บ้านได้หลายคน)</label>
+              <div id="rtAssigneeChips" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div class="flex items-center gap-2 pt-1">
+              <button type="submit"
+                class="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">💾 บันทึกแม่แบบงานประจำ</button>
+              <button type="button" onclick="resetRoutineTemplateForm()"
+                class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">ล้างฟอร์ม</button>
+              <span class="text-[11px] text-slate-500">💡 ตอนสร้างใหม่ หากใส่ "ห้อง 1, ห้อง 2" ระบบจะแตกให้เป็น 2 รายการแยกห้องอัตโนมัติ</span>
+            </div>
+          </form>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-100 text-slate-600 text-xs">
+                <tr>
+                  <th class="px-3 py-2">รหัส</th>
+                  <th class="px-3 py-2">ชื่องานประจำ / ห้อง-จุด</th>
+                  <th class="px-3 py-2">ผู้รับผิดชอบ</th>
+                  <th class="px-3 py-2">ความถี่ / เวลา</th>
+                  <th class="px-3 py-2 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="rtTemplatesBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- LIGHTBOX FOR FULL IMAGE PREVIEW -->
   <div id="lightboxModal" onclick="closeModal('lightboxModal')"
     class="fixed inset-0 bg-black/85 z-[100] hidden items-center justify-center p-4">
@@ -1204,6 +1336,7 @@
 
     const STATUS_STYLES = {
       'รออนุมัติแผน': 'bg-indigo-100 text-indigo-800 border-indigo-300',
+      'นัดหมายล่วงหน้า': 'bg-cyan-100 text-cyan-800 border-cyan-300',
       'รอดำเนินการ': 'bg-slate-100 text-slate-700 border-slate-300',
       'กำลังดำเนินการ': 'bg-blue-100 text-blue-800 border-blue-300',
       'รออะไหล่': 'bg-orange-100 text-orange-800 border-orange-300',
@@ -1262,7 +1395,7 @@
         STATE.orgName = initInfo.orgName;
         document.getElementById('loginOrgName').textContent = 'ระบบบันทึกและติดตาม' + initInfo.orgName;
 
-        const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : 'ผู้ปฏิบัติงาน');
+        const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
         const sel = document.getElementById('loginStaffSelect');
         sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
           initInfo.staffList.map(s =>
@@ -1334,7 +1467,7 @@
 
       const isAdmin = STATE.user.role === 'ADMIN';
       const isManager = canManageTasks();
-      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : '👷 ผู้ปฏิบัติงาน');
+      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : (STATE.user.role === 'HOUSEKEEPER' ? '🧹 แม่บ้าน' : '👷 ผู้ปฏิบัติงาน'));
 
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
@@ -1559,6 +1692,7 @@
       const dueIso = String(task.due_date || '').slice(0, 10);
       const isOverdue = dueIso && dueIso < todayIso && task.status !== 'เสร็จสิ้น' && task.status !== 'ยกเลิก';
       if (isOverdue || task.status === 'ติดปัญหา') return 'bg-rose-100/90 hover:bg-rose-200/80 text-rose-800 border-l-rose-500';
+      if (task.status === 'นัดหมายล่วงหน้า') return 'bg-cyan-100/90 hover:bg-cyan-200/80 text-cyan-900 border-l-cyan-600';
       if (task.status === 'เสร็จสิ้น') return 'bg-emerald-100/90 hover:bg-emerald-200/80 text-emerald-800 border-l-emerald-500';
       if (task.status === 'กำลังดำเนินการ') return 'bg-blue-100/90 hover:bg-blue-200/80 text-blue-800 border-l-blue-500';
       if (task.status === 'รอตรวจรับ') return 'bg-teal-100/90 hover:bg-teal-200/80 text-teal-800 border-l-teal-500';
@@ -1572,14 +1706,20 @@
       const thaiMonthsFull = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
       const todayIso = toIsoDateLocal(new Date());
 
-      // จัดกลุ่มงานตามวันกำหนดเสร็จ (due_date) หรือหากไม่มี due_date ให้ใช้วันนัดหมาย (scheduled_at)
+      // ปักหมุดงานตามวันนัดหมาย (scheduled_at) เป็นหลัก และปักหมุดวันกำหนดเสร็จ (due_date) เพิ่มหากอยู่คนละวัน
       const byDate = {};
       let noDateCount = 0;
+      const addToCal = (iso, task, kind, timeText) => {
+        if (!byDate[iso]) byDate[iso] = [];
+        byDate[iso].push({ task, kind, timeText });
+      };
       filteredSubs.forEach(t => {
-        const dStr = t.due_date ? String(t.due_date).slice(0, 10) : (t.scheduled_at ? String(t.scheduled_at).slice(0, 10) : '');
-        if (!dStr) { noDateCount++; return; }
-        if (!byDate[dStr]) byDate[dStr] = [];
-        byDate[dStr].push(t);
+        const schedIso = t.scheduled_at ? String(t.scheduled_at).slice(0, 10) : '';
+        const schedTime = (t.scheduled_at && String(t.scheduled_at).length >= 16) ? String(t.scheduled_at).slice(11, 16) : '';
+        const dueIso = t.due_date ? String(t.due_date).slice(0, 10) : '';
+        if (!schedIso && !dueIso) { noDateCount++; return; }
+        if (schedIso) addToCal(schedIso, t, 'appt', schedTime);
+        if (dueIso && dueIso !== schedIso) addToCal(dueIso, t, 'due', '');
       });
 
       const cells = [];
@@ -1627,23 +1767,27 @@
               ${dayTasks.length > 0 ? `<span class="text-[10px] text-slate-400 font-semibold">${dayTasks.length} งาน</span>` : ''}
             </div>
             <div class="space-y-1 overflow-y-auto ${isWeek ? 'max-h-[320px]' : 'max-h-[85px]'}">
-              ${dayTasks.map(t => {
-          const pillCls = getCalendarPillStyle(t, todayIso);
-          const isSchedOnly = !t.due_date && t.scheduled_at;
+              ${dayTasks.map(entry => {
+          const t = entry.task;
+          const isAppt = entry.kind === 'appt';
+          const pillCls = isAppt && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก'
+            ? 'bg-cyan-100/90 hover:bg-cyan-200/80 text-cyan-900 border-l-cyan-600'
+            : getCalendarPillStyle(t, todayIso);
+          const prefix = isAppt ? ('🗓️ ' + (entry.timeText ? entry.timeText + ' ' : '')) : '';
           if (isWeek) {
             return `
                     <div onclick="openProgressModal('${escapeAttr(t.task_id)}')"
                       class="cursor-pointer rounded-lg border-l-4 px-2 py-1.5 transition shadow-sm ${pillCls}">
-                      <div class="text-xs font-bold leading-snug line-clamp-2">${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}</div>
+                      <div class="text-xs font-bold leading-snug line-clamp-2">${prefix}${escapeHtml(t.description)}</div>
                       <div class="text-[10px] opacity-85 mt-1 truncate">👷 ${escapeHtml(t.assignee || 'ยังไม่มอบหมาย')}${t.location ? ' • 📍 ' + escapeHtml(t.location) : ''}</div>
-                      <div class="text-[10px] font-semibold mt-0.5">${escapeHtml(t.status)} (${t.progress}%)</div>
+                      <div class="text-[10px] font-semibold mt-0.5">${isAppt ? 'นัดเข้าหน้างาน' : 'กำหนดเสร็จ'} • ${escapeHtml(t.status)} (${t.progress}%)</div>
                     </div>
                   `;
           }
           return `
-                  <div onclick="openProgressModal('${escapeAttr(t.task_id)}')" title="${escapeAttr(t.description + ' (' + t.status + ')')}"
+                  <div onclick="openProgressModal('${escapeAttr(t.task_id)}')" title="${escapeAttr((isAppt ? '[นัดเข้าทำ ' + (entry.timeText || '') + '] ' : '[กำหนดเสร็จ] ') + t.description + ' (' + t.status + ')')}"
                     class="cursor-pointer rounded-md border-l-[3px] px-1.5 py-1 text-[11px] font-semibold truncate transition ${pillCls}">
-                    ${isSchedOnly ? '⏰ ' : ''}${escapeHtml(t.description)}
+                    ${prefix}${escapeHtml(t.description)}
                   </div>
                 `;
         }).join('')}
@@ -2543,6 +2687,9 @@
           document.getElementById('setRichMenuMode').value = s.RICH_MENU_MODE || 'ROLE_BASED';
         }
         document.getElementById('setPlanAutoTime').value = s.PLAN_AUTO_APPROVE_TIME || '21:00';
+        if (document.getElementById('setRoutineSummaryTime')) {
+          document.getElementById('setRoutineSummaryTime').value = s.ROUTINE_SUMMARY_TIME || '';
+        }
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
         document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
@@ -2690,6 +2837,7 @@
           LINE_LOGIN_CHANNEL_ID: document.getElementById('setLineLoginChannelId').value.trim(),
           PHOTO_STAMP_LIFF_ID: document.getElementById('setPhotoStampLiffId').value.trim(),
           PLAN_AUTO_APPROVE_TIME: document.getElementById('setPlanAutoTime').value || '21:00',
+          ROUTINE_SUMMARY_TIME: (document.getElementById('setRoutineSummaryTime') && document.getElementById('setRoutineSummaryTime').value) || '',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
           GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
@@ -2853,12 +3001,23 @@
 
     async function renderRichMenuJpegDataUrl_(variant) {
       try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+      const isHk = variant === 'HOUSEKEEPER';
       const canvas = document.createElement('canvas');
       canvas.width = 2500;
-      canvas.height = 1686;
+      canvas.height = isHk ? 843 : 1686;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, 2500, 1686);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (isHk) {
+        const hkRow = [
+          { x: 0, w: 833, icon: '🔁', title: 'ส่งงานประจำวัน', sub: 'เช็คลิสต์ห้อง • ถ่ายภาพส่ง', c1: '#0d9488', c2: '#0f766e', badge: '🧹 เมนูแม่บ้าน' },
+          { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0284c7', c2: '#0369a1', badge: '🧹 เมนูแม่บ้าน' },
+          { x: 1666, w: 834, icon: '🚨', title: 'แจ้งซ่อม/พบปัญหา', sub: 'ถ่ายภาพจุดชำรุดแจ้งช่าง', c1: '#dc2626', c2: '#991b1b', badge: '🧹 เมนูแม่บ้าน' }
+        ];
+        hkRow.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+        return canvas.toDataURL('image/jpeg', 0.85);
+      }
 
       const row1 = [
         { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#0284c7', c2: '#0369a1' },
@@ -2886,6 +3045,7 @@
       const mode = (document.getElementById('setRichMenuMode') && document.getElementById('setRichMenuMode').value) || 'ROLE_BASED';
       const supDataUrl = await renderRichMenuJpegDataUrl_('SUP');
       const staffDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('STAFF') : '';
+      const hkDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('HOUSEKEEPER') : '';
 
       const previewHtml = `
         <div class="text-left space-y-3 text-xs">
@@ -2903,6 +3063,13 @@
               <a href="${staffDataUrl}" download="richmenu_staff.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
             </div>
             <img src="${staffDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
+          </div>
+          <div>
+            <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
+              <span>🧹 Rich Menu ชุดแม่บ้าน (3 ปุ่มใหญ่ กดง่าย)</span>
+              <a href="${hkDataUrl}" download="richmenu_housekeeper.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
+            </div>
+            <img src="${hkDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
           </div>` : '<p class="text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">🔒 โหมดชุดเดียว: ช่างและหัวหน้าเห็นภาพเดียวกัน แต่หากช่างกดปุ่มแถว 2 ระบบจะบล็อกสิทธิ์ให้อัตโนมัติครับ</p>'}
           <p class="text-[11px] text-slate-500">หมายเหตุ: กด "บันทึกการตั้งค่า" ก่อนติดตั้ง หากคุณเพิ่งแก้ไข LINE Token หรือ Photo Stamp LIFF ID</p>
         </div>
@@ -2924,10 +3091,11 @@
         const res = await callServer('installLineRichMenus', STATE.token, {
           mode: mode,
           supImageBase64: supDataUrl,
-          staffImageBase64: staffDataUrl
+          staffImageBase64: staffDataUrl,
+          hkImageBase64: hkDataUrl
         });
         const msg = mode === 'ROLE_BASED'
-          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n${res.usesPhotoStampLiff ? '• แถว 1 เชื่อมตรงหน้า LIFF Photo Stamp แล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
+          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n• ผูกชุดแม่บ้าน (3 ปุ่ม): ${res.linkedHousekeepers || 0} คน\n${res.usesPhotoStampLiff ? '• เชื่อมตรงหน้า LIFF Photo Stamp ครบแล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
           : `ติดตั้ง Rich Menu ชุดเดียว 6 ปุ่มเรียบร้อย! (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้างานบนเซิร์ฟเวอร์)`;
         Swal.fire('ติดตั้ง Rich Menu สำเร็จ', msg.replace(/\n/g, '<br>'), 'success');
       } catch (err) {
@@ -2955,7 +3123,7 @@
       tbody.innerHTML = STATE.adminStaffList.map(s => `
         <tr>
           <td class="px-3 py-2 font-medium">${escapeHtml(s.name)}</td>
-          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">🛡️ Admin</span>' : (s.role === 'SUPERVISOR' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">👑 หัวหน้างาน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">👷 ผู้ปฏิบัติงาน</span>')}</td>
+          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">🛡️ Admin</span>' : (s.role === 'SUPERVISOR' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">👑 หัวหน้างาน</span>' : (s.role === 'HOUSEKEEPER' ? '<span class="text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold">🧹 แม่บ้าน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">👷 ผู้ปฏิบัติงาน</span>'))}</td>
           <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
           <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
           <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
@@ -3744,6 +3912,263 @@
       document.body.classList.add('printing-report');
       window.print();
       setTimeout(() => document.body.classList.remove('printing-report'), 500);
+    }
+
+    // -----------------------------------------------------------------------
+    // ROUTINE WORK HUB (งานประจำวัน & แม่บ้าน)
+    // -----------------------------------------------------------------------
+    const ROUTINE = {
+      workDate: '',
+      templates: [],
+      checklist: [],
+      staffList: [],
+      formAssignees: []
+    };
+
+    async function openRoutineModal() {
+      const dateInp = document.getElementById('rtFilterDate');
+      if (!dateInp.value) dateInp.value = toIsoDateLocal(new Date());
+      document.getElementById('rtTabTplBtn').classList.toggle('hidden', !canManageTasks());
+      switchRoutineTab('check');
+      openModal('routineModal');
+      await loadRoutineBoard();
+    }
+
+    function switchRoutineTab(tab) {
+      document.getElementById('rtPanelCheck').classList.toggle('hidden', tab !== 'check');
+      document.getElementById('rtPanelTemplates').classList.toggle('hidden', tab !== 'templates');
+      const act = 'px-4 py-2 text-sm font-semibold border-b-2 border-teal-700 text-teal-800';
+      const idle = 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500';
+      document.getElementById('rtTabCheckBtn').className = tab === 'check' ? act : idle;
+      document.getElementById('rtTabTplBtn').className = (canManageTasks() ? '' : 'hidden ') + (tab === 'templates' ? act : idle);
+      if (tab === 'templates') renderRoutineAssigneeChips();
+    }
+
+    async function loadRoutineBoard() {
+      try {
+        showLoader('กำลังโหลดข้อมูลงานประจำ...');
+        const dateVal = document.getElementById('rtFilterDate').value || toIsoDateLocal(new Date());
+        const data = await callServer('getRoutineBoardData', STATE.token, dateVal);
+        ROUTINE.workDate = data.workDate || dateVal;
+        ROUTINE.templates = data.templates || [];
+        ROUTINE.checklist = data.checklist || [];
+        ROUTINE.staffList = data.staffList || STATE.staffList || [];
+
+        const stSel = document.getElementById('rtFilterStaff');
+        const prevStaff = stSel.value;
+        stSel.innerHTML = '<option value="">👷 ผู้รับผิดชอบทั้งหมด</option>' +
+          ROUTINE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}${s.role === 'HOUSEKEEPER' ? ' (แม่บ้าน)' : ''}</option>`).join('');
+        if (prevStaff) stSel.value = prevStaff;
+
+        renderRoutineChecklistTable();
+        renderRoutineTemplatesTable();
+        renderRoutineAssigneeChips();
+      } catch (err) {
+        Swal.fire('โหลดงานประจำไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    function renderRoutineChecklistTable() {
+      const staffFilter = document.getElementById('rtFilterStaff').value;
+      const list = (ROUTINE.checklist || []).filter(item => !staffFilter || hasAssignee(item.assignee, staffFilter));
+      const doneCnt = list.filter(x => x.done).length;
+      const issueCnt = list.filter(x => x.log_status === 'แจ้งผิดปกติ').length;
+      const pendCnt = list.length - doneCnt;
+
+      document.getElementById('rtSummaryPills').innerHTML = `
+        <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">✅ ส่งแล้ว ${doneCnt}/${list.length}</span>
+        ${issueCnt > 0 ? `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800">🚨 ผิดปกติ ${issueCnt}</span>` : ''}
+        <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">⬜ ยังไม่ส่ง ${pendCnt}</span>
+      `;
+
+      const tbody = document.getElementById('rtChecklistBody');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">ยังไม่มีรายการงานประจำสำหรับวันที่เลือก${canManageTasks() ? ' (กดแท็บ "⚙️ ตั้งค่าแม่แบบงานประจำ" เพื่อเพิ่มรายการ)' : ''}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((item, idx) => {
+        const badge = item.done
+          ? (item.log_status === 'แจ้งผิดปกติ'
+            ? '<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700">🚨 แจ้งผิดปกติ</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">✅ เสร็จแล้ว</span>')
+          : '<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⬜ ยังไม่ส่ง</span>';
+        const photos = Array.isArray(item.photo_urls) ? item.photo_urls.filter(Boolean) : [];
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-3 py-2.5 whitespace-nowrap">${badge}</td>
+            <td class="px-3 py-2.5">
+              <div class="font-semibold text-slate-800">${escapeHtml(item.title)}</div>
+              ${item.location ? `<div class="text-xs text-teal-700">📍 ${escapeHtml(item.location)}</div>` : ''}
+            </td>
+            <td class="px-3 py-2.5 text-xs text-slate-700">${escapeHtml(item.assignee || '-')}</td>
+            <td class="px-3 py-2.5 text-xs font-mono text-slate-600">ก่อน ${escapeHtml(item.due_time || '17:00')} น.</td>
+            <td class="px-3 py-2.5 text-xs text-slate-600">
+              ${item.done ? `<div>🕒 ${escapeHtml(String(item.done_at).slice(11, 16))} น. โดย <b>${escapeHtml(item.done_by)}</b></div>` : '<span class="text-slate-400">-</span>'}
+              ${item.note ? `<div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(item.note)}</div>` : ''}
+            </td>
+            <td class="px-3 py-2.5 text-right whitespace-nowrap">
+              ${photos.length
+                ? `<button onclick="openRoutinePhotoLightbox(${idx})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200">📷 ดูภาพ (${photos.length})</button>`
+                : '<span class="text-xs text-slate-300">-</span>'}
+            </td>
+          </tr>
+        `;
+      }).join('');
+      ROUTINE._visibleChecklist = list;
+    }
+
+    function openRoutinePhotoLightbox(idx) {
+      const item = (ROUTINE._visibleChecklist || [])[idx];
+      if (!item || !item.photo_urls || !item.photo_urls.length) return;
+      const url = String(item.photo_urls[0] || '');
+      const m = url.match(/[-\w]{25,}/);
+      const thumb = m ? ('https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w1200') : url;
+      openLightbox(thumb, url);
+    }
+
+    function formatRoutineFreqLabel(freq, days) {
+      const f = String(freq || 'DAILY').toUpperCase();
+      if (f === 'DAILY') return 'ทุกวัน';
+      if (f === 'WEEKDAYS') return 'จ.–ศ.';
+      if (f === 'WEEKLY') return 'รายสัปดาห์ (' + (days || '1') + ')';
+      if (f === 'MONTHLY') return 'รายเดือน (วันที่ ' + (days || '1') + ')';
+      return f;
+    }
+
+    function renderRoutineTemplatesTable() {
+      const tbody = document.getElementById('rtTemplatesBody');
+      const list = ROUTINE.templates || [];
+      if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">ยังไม่มีแม่แบบงานประจำ</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(t => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-mono text-xs text-slate-500">${escapeHtml(t.routine_id)}</td>
+          <td class="px-3 py-2">
+            <div class="font-semibold text-slate-800">${escapeHtml(t.title)}</div>
+            ${t.location ? `<div class="text-xs text-teal-700">📍 ${escapeHtml(t.location)}</div>` : ''}
+          </td>
+          <td class="px-3 py-2 text-xs text-slate-700">${escapeHtml(t.assignee || '-')}</td>
+          <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(formatRoutineFreqLabel(t.frequency, t.frequency_days))} • ก่อน ${escapeHtml(t.due_time || '17:00')} น.</td>
+          <td class="px-3 py-2 text-right whitespace-nowrap space-x-2">
+            <button onclick="editRoutineTemplate('${escapeAttr(t.routine_id)}')" class="text-xs text-blue-700 hover:underline font-semibold">แก้ไข</button>
+            <button onclick="deleteRoutineTemplateBtn('${escapeAttr(t.routine_id)}')" class="text-xs text-rose-600 hover:underline font-semibold">ลบ</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderRoutineAssigneeChips() {
+      const wrap = document.getElementById('rtAssigneeChips');
+      if (!wrap) return;
+      wrap.innerHTML = (ROUTINE.staffList || []).map(s => {
+        const on = ROUTINE.formAssignees.includes(s.name);
+        const icon = s.role === 'HOUSEKEEPER' ? '🧹 ' : '👷 ';
+        return `<button type="button" onclick="toggleRoutineFormAssignee('${escapeAttr(s.name)}')"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${on ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">
+          ${on ? '✓ ' : icon}${escapeHtml(s.name)}
+        </button>`;
+      }).join('');
+    }
+
+    function toggleRoutineFormAssignee(name) {
+      const idx = ROUTINE.formAssignees.indexOf(name);
+      if (idx > -1) ROUTINE.formAssignees.splice(idx, 1);
+      else ROUTINE.formAssignees.push(name);
+      renderRoutineAssigneeChips();
+    }
+
+    function onRoutineFreqChange() {
+      const f = document.getElementById('rtFrequency').value;
+      const wrap = document.getElementById('rtFreqDaysWrap');
+      const lbl = document.getElementById('rtFreqDaysLabel');
+      const inp = document.getElementById('rtFreqDays');
+      if (f === 'WEEKLY') {
+        wrap.classList.remove('hidden');
+        lbl.textContent = 'วันในสัปดาห์ (0=อา, 1=จ ... 6=ส)';
+        inp.placeholder = 'เช่น 1,3,5';
+      } else if (f === 'MONTHLY') {
+        wrap.classList.remove('hidden');
+        lbl.textContent = 'วันที่ของเดือน (1-31)';
+        inp.placeholder = 'เช่น 1,15';
+      } else {
+        wrap.classList.add('hidden');
+      }
+    }
+
+    function resetRoutineTemplateForm() {
+      document.getElementById('rtEditId').value = '';
+      document.getElementById('rtTitle').value = '';
+      document.getElementById('rtLocation').value = '';
+      document.getElementById('rtFrequency').value = 'DAILY';
+      document.getElementById('rtFreqDays').value = '';
+      document.getElementById('rtDueTime').value = '17:00';
+      ROUTINE.formAssignees = [];
+      onRoutineFreqChange();
+      renderRoutineAssigneeChips();
+    }
+
+    function editRoutineTemplate(rid) {
+      const t = (ROUTINE.templates || []).find(x => x.routine_id === rid);
+      if (!t) return;
+      document.getElementById('rtEditId').value = t.routine_id;
+      document.getElementById('rtTitle').value = t.title;
+      document.getElementById('rtLocation').value = t.location || '';
+      document.getElementById('rtFrequency').value = t.frequency || 'DAILY';
+      document.getElementById('rtFreqDays').value = t.frequency_days || '';
+      document.getElementById('rtDueTime').value = t.due_time || '17:00';
+      ROUTINE.formAssignees = parseAssignees(t.assignee);
+      onRoutineFreqChange();
+      renderRoutineAssigneeChips();
+    }
+
+    document.getElementById('routineTemplateForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        showLoader('กำลังบันทึกแม่แบบงานประจำ...');
+        const res = await callServer('saveRoutineTemplate', STATE.token, {
+          routine_id: document.getElementById('rtEditId').value,
+          title: document.getElementById('rtTitle').value.trim(),
+          location: document.getElementById('rtLocation').value.trim(),
+          assignees: ROUTINE.formAssignees,
+          frequency: document.getElementById('rtFrequency').value,
+          frequency_days: document.getElementById('rtFreqDays').value.trim(),
+          due_time: document.getElementById('rtDueTime').value || '17:00'
+        });
+        resetRoutineTemplateForm();
+        await loadRoutineBoard();
+        Swal.fire({ icon: 'success', title: `บันทึกงานประจำเรียบร้อย (${res.count || 1} รายการ)`, timer: 1400, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('บันทึกไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    async function deleteRoutineTemplateBtn(rid) {
+      const cf = await Swal.fire({
+        title: 'ลบแม่แบบงานประจำนี้?',
+        text: 'ประวัติที่เคยส่งภาพไปแล้วในวันก่อนๆ ยังคงอยู่ครบถ้วน',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบแม่แบบ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังลบแม่แบบ...');
+        await callServer('deleteRoutineTemplate', STATE.token, rid);
+        await loadRoutineBoard();
+      } catch (err) {
+        Swal.fire('ลบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     // -----------------------------------------------------------------------
