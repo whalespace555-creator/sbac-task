@@ -459,123 +459,155 @@ function psHandleUploadPhoto_(body, settings, actor) {
 
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
+  let uploadRes = null;
   try {
     const logSheet = psEnsureLogSheet_();
 
-    // Idempotency: หาก (submission_id, photo_index) เคยอัปโหลดแล้ว ให้คืนลิงก์เดิมไม่สร้างไฟล์ซ้ำ
-    const existing = psFindExistingPhoto_(logSheet, submissionId, photoIndex);
+    // Fast Idempotency: เช็กจาก CacheService (< 5ms) ก่อนเสมอ และสแกนชีตเฉพาะตอน Retry ที่แคชหลุดเท่านั้น
+    const subCache = psGetSubmissionCache_(submissionId);
+    const cachedHit = subCache[String(photoIndex)] || null;
+    const existing = cachedHit || (body.isRetry ? psFindExistingPhoto_(logSheet, submissionId, photoIndex) : null);
     if (existing) {
-      return {
+      uploadRes = {
         ok: true,
         submissionId: submissionId,
         photoIndex: photoIndex,
+        fileId: existing.fileId || '',
         fileUrl: existing.fileUrl,
         mainTaskId: existing.mainTaskId,
         serverTime: existing.serverTime || serverIso,
         flags: flags,
         duplicate: true
       };
-    }
-
-    // หาโฟลเดอร์ปลายทางใน Google Drive ของระบบ SBAC เดิมโดยตรง!
-    let targetFolder = null;
-    if (mode === 'ATTENDANCE') {
-      targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
-    } else if (mode === 'ROUTINE') {
-      targetFolder = getRoutineMonthlyDriveFolder_(serverNow);
-    } else if (mode === 'FINANCE' && !taskId) {
-      targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
-    } else if (mode === 'NEW_JOB') {
-      if (!mainTaskId && newMainTaskTitle) {
-        // สร้างงานหลักใหม่ครั้งเดียวต่อ submissionId
-        const cache = CacheService.getScriptCache();
-        const mtCacheKey = 'PS_NEWMT_' + submissionId;
-        const cachedMtId = cache.get(mtCacheKey);
-        if (cachedMtId) {
-          mainTaskId = cachedMtId;
-        } else {
-          const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
-          const maxSeq = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0);
-          const seqNo = maxSeq + 1;
-          mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
-          const createdFolder = createDriveFolderForMainTask_(seqNo, newMainTaskTitle);
-          SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.MAIN_TASKS).appendRow([
-            mainTaskId, seqNo, newMainTaskTitle, 'งานอาคารสถานที่',
-            createdFolder.id, createdFolder.url, true, formatDateTime_(serverNow)
-          ]);
-          cache.put(mtCacheKey, mainTaskId, 1800);
-        }
-      }
-      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกงานหลักหรือพิมพ์ชื่องานหลักใหม่');
-      targetFolder = ensureMainTaskFolder_(mainTaskId);
     } else {
-      // PROGRESS หรือ FINANCE ที่ผูกกับงานย่อย
-      if (!mainTaskId && taskId) {
-        const tObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === taskId);
-        if (tObj) mainTaskId = tObj.main_task_id;
+      // หาโฟลเดอร์ปลายทางใน Google Drive (ดึงจาก CacheService ~5ms ไม่ต้องสแกนชีต/Drive ซ้ำ!)
+      let targetFolder = null;
+      if (mode === 'ATTENDANCE') {
+        targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
+      } else if (mode === 'ROUTINE') {
+        targetFolder = getRoutineMonthlyDriveFolder_(serverNow);
+      } else if (mode === 'FINANCE' && !taskId) {
+        targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+      } else if (mode === 'NEW_JOB') {
+        if (!mainTaskId && newMainTaskTitle) {
+          // สร้างงานหลักใหม่ครั้งเดียวต่อ submissionId
+          const cache = CacheService.getScriptCache();
+          const mtCacheKey = 'PS_NEWMT_' + submissionId;
+          const cachedMtId = cache.get(mtCacheKey);
+          if (cachedMtId) {
+            mainTaskId = cachedMtId;
+          } else {
+            const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
+            const maxSeq = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0);
+            const seqNo = maxSeq + 1;
+            mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
+            const createdFolder = createDriveFolderForMainTask_(seqNo, newMainTaskTitle);
+            SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.MAIN_TASKS).appendRow([
+              mainTaskId, seqNo, newMainTaskTitle, 'งานอาคารสถานที่',
+              createdFolder.id, createdFolder.url, true, formatDateTime_(serverNow)
+            ]);
+            cache.put(mtCacheKey, mainTaskId, 1800);
+          }
+        }
+        if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกงานหลักหรือพิมพ์ชื่องานหลักใหม่');
+        targetFolder = ensureMainTaskFolder_(mainTaskId);
+      } else {
+        // PROGRESS หรือ FINANCE ที่ผูกกับงานย่อย
+        if (!mainTaskId && taskId) {
+          const tObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === taskId);
+          if (tObj) mainTaskId = tObj.main_task_id;
+        }
+        if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลักของรายการงานนี้');
+        targetFolder = ensureMainTaskFolder_(mainTaskId);
       }
-      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลักของรายการงานนี้');
-      targetFolder = ensureMainTaskFolder_(mainTaskId);
+
+      const tsFile = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd-HHmmss');
+      const safeCode = psSanitizeFile_(photoCode, 32);
+      const safeStaff = psSanitizeFile_(actor.staffName, 32);
+      const fileName = tsFile + '_' + safeCode + '_' + safeStaff + '.jpg';
+
+      const folder = DriveApp.getFolderById(targetFolder.id);
+      const file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', fileName));
+      // หากโฟลเดอร์แม่เปิดสิทธิ์ ANYONE_WITH_LINK ไว้แล้ว ไฟล์ข้างในรับสิทธิ์อัตโนมัติ (ข้าม setSharing ลดเวลา ~1.2 วิ/รูป!)
+      if (!targetFolder.shared) {
+        try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+      }
+
+      const fileId = file.getId();
+      const fileUrl = file.getUrl();
+
+      logSheet.appendRow([
+        psSafeCell_(submissionId),
+        psSafeCell_(verificationCode),
+        photoIndex,
+        psSafeCell_(photoCode),
+        mode,
+        psSafeCell_(statusTag),
+        psSafeCell_(taskId),
+        psSafeCell_(mainTaskId),
+        fileId,
+        fileUrl,
+        psSafeCell_(fileName),
+        sha256Hex,
+        source,
+        psSafeCell_(captureTimeClient),
+        exifFound ? 'true' : 'false',
+        psSafeCell_(deviceTimeAtSend),
+        psSafeCell_(serverIso),
+        timeGapMin,
+        latVal,
+        lngVal,
+        accVal,
+        psSafeCell_(address),
+        widthVal,
+        heightVal,
+        bytes.length,
+        psSafeCell_(flags.join(', ')),
+        psSafeCell_(actor.staffName),
+        psSafeCell_(actor.lineUserId),
+        psSafeCell_(deviceInfo)
+      ]);
+
+      // เก็บรายการรูปไว้ใน CacheService เพื่อให้ complete อ่านได้ทันทีใน < 5ms ไม่ต้องสแกน PhotoStampLog!
+      psPutSubmissionPhotoCache_(submissionId, {
+        photoIndex: photoIndex,
+        verificationCode: verificationCode,
+        mainTaskId: mainTaskId,
+        fileId: fileId,
+        fileUrl: fileUrl,
+        source: source,
+        flags: flags.join(', '),
+        serverTime: serverIso
+      });
+
+      uploadRes = {
+        ok: true,
+        submissionId: submissionId,
+        photoIndex: photoIndex,
+        fileId: fileId,
+        fileUrl: fileUrl,
+        mainTaskId: mainTaskId,
+        serverTime: serverIso,
+        flags: flags
+      };
     }
-
-    const tsFile = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd-HHmmss');
-    const safeCode = psSanitizeFile_(photoCode, 32);
-    const safeStaff = psSanitizeFile_(actor.staffName, 32);
-    const fileName = tsFile + '_' + safeCode + '_' + safeStaff + '.jpg';
-
-    const folder = DriveApp.getFolderById(targetFolder.id);
-    const file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', fileName));
-    // เปิดสิทธิ์ VIEW แบบ Anyone-with-link เพื่อให้รูปแสดงผลใน Web App & รายงาน PDF ได้ทันที
-    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
-
-    const fileId = file.getId();
-    const fileUrl = file.getUrl();
-
-    logSheet.appendRow([
-      psSafeCell_(submissionId),
-      psSafeCell_(verificationCode),
-      photoIndex,
-      psSafeCell_(photoCode),
-      mode,
-      psSafeCell_(statusTag),
-      psSafeCell_(taskId),
-      psSafeCell_(mainTaskId),
-      fileId,
-      fileUrl,
-      psSafeCell_(fileName),
-      sha256Hex,
-      source,
-      psSafeCell_(captureTimeClient),
-      exifFound ? 'true' : 'false',
-      psSafeCell_(deviceTimeAtSend),
-      psSafeCell_(serverIso),
-      timeGapMin,
-      latVal,
-      lngVal,
-      accVal,
-      psSafeCell_(address),
-      widthVal,
-      heightVal,
-      bytes.length,
-      psSafeCell_(flags.join(', ')),
-      psSafeCell_(actor.staffName),
-      psSafeCell_(actor.lineUserId),
-      psSafeCell_(deviceInfo)
-    ]);
-
-    return {
-      ok: true,
-      submissionId: submissionId,
-      photoIndex: photoIndex,
-      fileId: fileId,
-      fileUrl: fileUrl,
-      mainTaskId: mainTaskId,
-      serverTime: serverIso,
-      flags: flags
-    };
   } finally {
     lock.releaseLock();
   }
+
+  // Single-Shot Fast Path: หากเป็นการส่งรูปสุดท้าย (หรือส่ง 1 รูป) ให้รัน complete ต่อทันทีใน HTTP Request เดียวกัน!
+  if (body.completeInline === true && body.completePayload) {
+    try {
+      const compRes = psHandleComplete_(body.completePayload, settings, actor);
+      uploadRes.completed = true;
+      uploadRes.completeResult = compRes;
+    } catch (compErr) {
+      // รูปอัปโหลดสำเร็จแล้ว แต่ complete ขัดข้อง -> ให้ Client รู้ว่าเฉพาะรูปผ่านและเรียก complete ซ้ำได้
+      uploadRes.completed = false;
+      uploadRes.completeError = compErr && compErr.userMessage ? compErr.userMessage : (compErr && compErr.message ? compErr.message : 'บันทึกจบงานไม่สำเร็จ');
+    }
+  }
+  return uploadRes;
 }
 
 // ============================================================================
@@ -618,7 +650,7 @@ function psHandleComplete_(body, settings, actor) {
 
   try {
     const logSheet = psEnsureLogSheet_();
-    const matched = psReadPhotosForSubmission_(logSheet, submissionId);
+    const matched = psReadPhotosForSubmission_(logSheet, submissionId, photoTotal);
     const received = matched.length;
     const verificationCode = matched.length ? matched[0].verificationCode : psLimit_(body.verificationCode, 24);
     const fileIds = matched.map(m => m.fileId).filter(Boolean);
@@ -955,8 +987,7 @@ function psHandleComplete_(body, settings, actor) {
         finalNote, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
       ]);
 
-      subSheet.getRange(rowIdx, 7).setValue(newStatus);
-      subSheet.getRange(rowIdx, 8).setValue(newProgress);
+      subSheet.getRange(rowIdx, 7, 1, 2).setValues([[newStatus, newProgress]]);
       subSheet.getRange(rowIdx, 12).setValue(nowStr);
       invalidateStaffWorkloadCache_();
 
@@ -1100,24 +1131,14 @@ function psDispatchPartsApproval_(channelToken, job, actorLineUserId) {
     }
   }
 
-  report.targetCount = adminIds.size + infoIds.size;
+  const pushItems = [];
   adminIds.forEach(aid => {
-    try {
-      sendLinePush_(channelToken, aid, [approvalCard]);
-      report.sentCount++;
-    } catch (err) {
-      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
-    }
+    pushItems.push({ toId: aid, messages: [approvalCard], fallbackCard: approvalCard });
   });
   infoIds.forEach(uid => {
-    try {
-      sendLinePush_(channelToken, uid, [infoCard]);
-      report.sentCount++;
-    } catch (err) {
-      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
-    }
+    pushItems.push({ toId: uid, messages: [infoCard], fallbackCard: infoCard });
   });
-  return report;
+  return sendLinePushParallel_(channelToken, pushItems, report);
 }
 
 /**
@@ -1130,16 +1151,8 @@ function psPushAttendanceToSupervisors_(channelToken, staffName, messages, actor
   if (actorLineUserId && isValidLineTargetId_(actorLineUserId)) targets.add(String(actorLineUserId).trim());
   resolveAttendanceSupervisorIds_(staffName).forEach(uid => targets.add(uid));
 
-  report.targetCount = targets.size;
-  targets.forEach(toId => {
-    try {
-      sendLinePush_(channelToken, toId, messages);
-      report.sentCount++;
-    } catch (err) {
-      if (report.errors.length < 3) report.errors.push(String(err.message || err).slice(0, 140));
-    }
-  });
-  return report;
+  const pushItems = Array.from(targets).map(toId => ({ toId: toId, messages: messages }));
+  return sendLinePushParallel_(channelToken, pushItems, report);
 }
 
 // ============================================================================
@@ -1191,7 +1204,27 @@ function psVerifyLineIdToken_(idToken, loginChannelId) {
 
 function psEnsureLogSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const existing = ss.getSheetByName(PS_SHEET_LOG);
+  if (existing) return existing;
   return ensureSheet_(ss, PS_SHEET_LOG, PS_LOG_HEADERS, '#1e293b');
+}
+
+function psGetSubmissionCache_(submissionId) {
+  try {
+    const raw = CacheService.getScriptCache().get('PS_SUB_' + submissionId);
+    if (raw) return JSON.parse(raw) || {};
+  } catch (e) {}
+  return {};
+}
+
+function psPutSubmissionPhotoCache_(submissionId, entry) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const key = 'PS_SUB_' + submissionId;
+    const cur = psGetSubmissionCache_(submissionId);
+    cur[String(entry.photoIndex)] = entry;
+    cache.put(key, JSON.stringify(cur), 1800);
+  } catch (e) {}
 }
 
 function psFindExistingPhoto_(logSheet, submissionId, photoIndex) {
@@ -1200,6 +1233,7 @@ function psFindExistingPhoto_(logSheet, submissionId, photoIndex) {
   for (let i = 1; i < vals.length; i++) {
     if (String(vals[i][0] || '') === submissionId && Number(vals[i][2]) === photoIndex) {
       return {
+        fileId: String(vals[i][8] || ''),
         fileUrl: String(vals[i][9] || ''),
         mainTaskId: String(vals[i][7] || ''),
         serverTime: String(vals[i][16] || '')
@@ -1209,8 +1243,19 @@ function psFindExistingPhoto_(logSheet, submissionId, photoIndex) {
   return null;
 }
 
-function psReadPhotosForSubmission_(logSheet, submissionId) {
-  if (logSheet.getLastRow() <= 1) return [];
+function psReadPhotosForSubmission_(logSheet, submissionId, expectedTotal) {
+  // Fast Path: อ่านจาก CacheService (< 5ms) แทนการสแกนชีต PhotoStampLog ทั้งหมด!
+  const cachedMap = psGetSubmissionCache_(submissionId);
+  const cachedArr = Object.keys(cachedMap)
+    .map(k => cachedMap[k])
+    .filter(Boolean)
+    .sort((a, b) => Number(a.photoIndex) - Number(b.photoIndex));
+  if (expectedTotal === 0) return [];
+  if (cachedArr.length > 0 && (!expectedTotal || cachedArr.length >= expectedTotal)) {
+    return cachedArr;
+  }
+
+  if (logSheet.getLastRow() <= 1) return cachedArr;
   const vals = logSheet.getDataRange().getValues();
   const out = [];
   for (let i = 1; i < vals.length; i++) {

@@ -1074,8 +1074,8 @@
       LIFF_ID: "2013154371-cWUgcjJh",
       API_URL: "https://script.google.com/macros/s/AKfycbxH4Sk195VIRwxtGimnY3AGv1NdR7ZoiWw2IOGIO8gq2d2csGTIF2_lXD35saLqxy28/exec",
       MAX_PHOTOS: 10,
-      MAX_EDGE_PX: 1600,
-      JPEG_QUALITY: 0.8,
+      MAX_EDGE_PX: 1280,
+      JPEG_QUALITY: 0.75,
       MAX_RETRIES: 3
     };
 
@@ -2014,32 +2014,39 @@
 
     function schedulePreviewRefresh() {
       if (!STATE.photos.length) return;
+      STATE.refreshPending = true;
       clearTimeout(STATE.refreshTimer);
       STATE.refreshTimer = setTimeout(async () => {
+        STATE.refreshTimer = null;
+        STATE.refreshPending = false;
         for (let i = 0; i < STATE.photos.length; i++) {
           await buildLivePreviewForPhoto(STATE.photos[i], i + 1);
         }
       }, 220);
     }
 
-    async function buildLivePreviewForPhoto(photoItem, index1Based) {
-      if (!photoItem) return;
-      photoItem.rendering = true;
-      renderThumbnails();
-      try {
-        const photoCode = `${STATE.previewCode}-${String(index1Based).padStart(2, "0")}`;
-        const stamped = await renderStampedJpeg(photoItem, photoCode, new Date(), STATE.gps.address);
-        if (photoItem.stampedPreviewUrl) {
-          try { URL.revokeObjectURL(photoItem.stampedPreviewUrl); } catch (e) { }
-        }
-        photoItem.stampedPreviewUrl = URL.createObjectURL(stamped.blob);
-        photoItem.stampedData = stamped;
-      } catch (err) {
-        console.error("Preview render error:", err);
-      } finally {
-        photoItem.rendering = false;
+    function buildLivePreviewForPhoto(photoItem, index1Based) {
+      if (!photoItem) return Promise.resolve();
+      const job = (async () => {
+        photoItem.rendering = true;
         renderThumbnails();
-      }
+        try {
+          const photoCode = `${STATE.previewCode}-${String(index1Based).padStart(2, "0")}`;
+          const stamped = await renderStampedJpeg(photoItem, photoCode, new Date(), STATE.gps.address);
+          if (photoItem.stampedPreviewUrl) {
+            try { URL.revokeObjectURL(photoItem.stampedPreviewUrl); } catch (e) { }
+          }
+          photoItem.stampedPreviewUrl = URL.createObjectURL(stamped.blob);
+          photoItem.stampedData = stamped;
+        } catch (err) {
+          console.error("Preview render error:", err);
+        } finally {
+          photoItem.rendering = false;
+          renderThumbnails();
+        }
+      })();
+      photoItem.renderPromise = job;
+      return job;
     }
 
     function openPreviewLightbox(idx) {
@@ -2464,21 +2471,40 @@
       document.getElementById("screenUpload").classList.remove("hidden");
       document.getElementById("retryActions").classList.add("hidden");
       document.getElementById("uploadErrorBanner").classList.add("hidden");
-      document.getElementById("uploadHeading").textContent = "📍 กำลังอัปเดตพิกัดล่าสุด...";
+      document.getElementById("uploadHeading").textContent = "📤 กำลังเตรียมส่งภาพเข้าระบบ...";
 
       const sendNow = new Date();
       STATE.activeBatch = {
         submissionId: generateUuidV4(),
         verificationCode: STATE.previewCode || generateVerificationCode(),
         deviceTimeAtSend: toBangkokIso(sendNow),
-        sendNowDate: sendNow
+        sendNowDate: sendNow,
+        hasRetried: false
       };
 
       document.getElementById("uploadCodeInfo").textContent =
         `รหัสยืนยัน: ${STATE.activeBatch.verificationCode} · ${getStampTagLabel()}`;
 
-      await refreshGpsLocation(true);
-      STATE.photos.forEach(p => { p.status = "wait"; p.errorMsg = ""; p.stampedData = null; });
+      // เช็กว่ามีคิวรีเฟรชลายน้ำค้างอยู่หรือไม่ (เช่น กดส่งทันทีภายใน 220ms หลังพิมพ์หมายเหตุ)
+      const needsFreshRender = Boolean(STATE.refreshPending || STATE.refreshTimer);
+      if (STATE.refreshTimer) {
+        clearTimeout(STATE.refreshTimer);
+        STATE.refreshTimer = null;
+      }
+      STATE.refreshPending = false;
+
+      // ใช้พิกัดที่จับไว้ตั้งแต่เปิดหน้าแล้วทันที (ไม่บล็อกรอ GPS 15 วิ และไม่ยิง address ซ้ำ!)
+      // ยกเว้นหาก GPS ยังอยู่ในสถานะ pending จริงๆ รอแค่ 200ms แล้วลุยส่งเลย
+      if (STATE.gps.status === "pending") {
+        await sleep(200);
+      }
+
+      // เก็บ stampedData ที่เรนเดอร์ไว้ตั้งแต่ Live Preview เพื่อไม่ต้องแปลงภาพ Canvas ซ้ำ
+      STATE.photos.forEach(p => {
+        p.status = "wait";
+        p.errorMsg = "";
+        if (needsFreshRender) p.stampedData = null;
+      });
       renderUploadList();
       await uploadPendingPhotos();
     }
@@ -2486,8 +2512,34 @@
     async function retryFailedPhotos() {
       document.getElementById("retryActions").classList.add("hidden");
       document.getElementById("uploadErrorBanner").classList.add("hidden");
+      if (STATE.activeBatch) STATE.activeBatch.hasRetried = true;
       STATE.uploading = true;
       await uploadPendingPhotos();
+    }
+
+    function buildCompletePayload(batch) {
+      const mtSelVal = document.getElementById("njMainTask").value;
+      return {
+        psAction: "complete",
+        submissionId: batch.submissionId,
+        verificationCode: batch.verificationCode,
+        photoTotal: STATE.photos.length,
+        mode: STATE.mode,
+        statusTag: STATE.selectedStatus,
+        taskId: (STATE.mode === "PROGRESS" || STATE.mode === "FINANCE") && STATE.selectedTask ? STATE.selectedTask.task_id : "",
+        routineId: STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "",
+        mainTaskId: STATE.mode === "NEW_JOB" ? (mtSelVal === "__NEW__" ? "" : mtSelVal) : "",
+        newMainTaskTitle: (STATE.mode === "NEW_JOB" && mtSelVal === "__NEW__") ? (document.getElementById("njNewMainTitle").value || "").trim() : "",
+        description: STATE.mode === "NEW_JOB" ? (document.getElementById("njDescription").value || "").trim() : "",
+        jobCode: STATE.mode === "NEW_JOB" ? (document.getElementById("njJobCode").value || "").trim() : "",
+        dueDate: STATE.mode === "NEW_JOB" ? (document.getElementById("njDueDate").value || "") : "",
+        scheduledAt: STATE.mode === "NEW_JOB" ? ((document.getElementById("njScheduledAt").value || "").replace("T", " ")) : "",
+        notifyLeadType: STATE.mode === "NEW_JOB" ? (document.getElementById("njNotifyLeadType").value || "1D_AND_1H") : "",
+        location: STATE.mode === "NEW_JOB" ? (document.getElementById("njLocation").value || "").trim() : "",
+        assignees: STATE.mode === "NEW_JOB" ? STATE.njAssignees : [],
+        targetStaff: (STATE.mode === "FINANCE" && !STATE.selectedTask) ? STATE.finTargetStaff : [],
+        note: (document.getElementById("noteInput").value || "").trim()
+      };
     }
 
     async function uploadPendingPhotos() {
@@ -2504,8 +2556,11 @@
         ? STATE.selectedTask.task_id
         : (STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "");
 
-      document.getElementById("uploadHeading").textContent = "📤 กำลังส่งภาพเข้าโฟลเดอร์งานหลักทีละรูป...";
+      document.getElementById("uploadHeading").textContent = total <= 1
+        ? "📤 กำลังส่งภาพและบันทึกเข้าระบบ..."
+        : "📤 กำลังส่งภาพเข้าโฟลเดอร์งานหลักทีละรูป...";
       let authExpired = false;
+      let inlineCompleteResult = null;
 
       for (let i = 0; i < total; i++) {
         const photo = STATE.photos[i];
@@ -2518,8 +2573,18 @@
         renderUploadList();
 
         try {
+          if (photo.rendering && photo.renderPromise) {
+            try { await photo.renderPromise; } catch (e) { }
+          }
           if (!photo.stampedData) {
             photo.stampedData = await renderStampedJpeg(photo, photoCode, batch.sendNowDate, STATE.gps.address);
+          }
+
+          // Single-Shot Fast Path: ถ้านี่คือรูปสุดท้ายที่รอส่ง ให้แนบ completePayload ไปใน Request เดียวเลย!
+          const remainingPending = STATE.photos.filter(p => p.status !== "ok").length;
+          const canInlineComplete = (remainingPending === 1);
+          if (canInlineComplete) {
+            document.getElementById("uploadHeading").textContent = "📤 กำลังส่งภาพและบันทึกเข้าระบบ...";
           }
 
           const payload = {
@@ -2548,12 +2613,17 @@
             height: photo.stampedData.height,
             imageBase64: photo.stampedData.base64
           };
+          if (canInlineComplete) {
+            payload.completeInline = true;
+            payload.completePayload = buildCompletePayload(batch);
+          }
 
-          let ok = false, lastErr = "ส่งไม่สำเร็จ";
+          let ok = false, lastErr = "ส่งไม่สำเร็จ", lastRes = null;
           for (let attempt = 0; attempt < CONFIG.MAX_RETRIES; attempt++) {
             try {
+              payload.isRetry = Boolean(attempt > 0 || batch.hasRetried);
               const res = await callApi(payload);
-              if (res && res.ok) { ok = true; break; }
+              if (res && res.ok) { ok = true; lastRes = res; break; }
               if (res && res.error === "AUTH_FAILED") { authExpired = true; lastErr = "เซสชัน LINE หมดอายุ กรุณาปิดแล้วเปิดใหม่"; break; }
               lastErr = (res && (res.message || res.error)) || "ส่งไม่สำเร็จ";
               if (res && (res.error === "NOT_ALLOWED" || res.error === "BAD_REQUEST" || res.error === "TOO_LARGE")) break;
@@ -2563,8 +2633,16 @@
             if (attempt < CONFIG.MAX_RETRIES - 1) await sleep(BACKOFF_MS[attempt] || 7000);
           }
 
-          if (ok) { photo.status = "ok"; photo.stampedData = null; }
-          else { photo.status = "err"; photo.errorMsg = lastErr; }
+          if (ok) {
+            photo.status = "ok";
+            photo.stampedData = null;
+            if (lastRes && lastRes.completed === true && lastRes.completeResult && lastRes.completeResult.ok) {
+              inlineCompleteResult = lastRes.completeResult;
+            }
+          } else {
+            photo.status = "err";
+            photo.errorMsg = lastErr;
+          }
         } catch (procErr) {
           photo.status = "err";
           photo.errorMsg = procErr && procErr.message ? procErr.message : "ประมวลผลภาพไม่สำเร็จ";
@@ -2575,7 +2653,12 @@
 
       const failedCount = STATE.photos.filter(p => p.status !== "ok").length;
       if (failedCount === 0) {
-        await finalizeSubmission();
+        if (inlineCompleteResult) {
+          STATE.uploading = false;
+          handleCompleteSuccess(inlineCompleteResult, batch);
+        } else {
+          await finalizeSubmission();
+        }
       } else {
         STATE.uploading = false;
         document.getElementById("uploadHeading").textContent = "⚠️ มีรูปที่ส่งไม่สำเร็จ";
@@ -2593,33 +2676,76 @@
       await finalizeSubmission();
     }
 
+    function handleCompleteSuccess(res, batch) {
+      STATE.photos.forEach(p => {
+        try { URL.revokeObjectURL(p.rawThumbUrl); } catch (e) { }
+        try { if (p.stampedPreviewUrl) URL.revokeObjectURL(p.stampedPreviewUrl); } catch (e) { }
+      });
+      STATE.photos = [];
+
+      // ซิงก์แคชในเครื่องแบบเงียบๆ หลังบันทึกสำเร็จ เพื่อให้อัปเดตรายการงานค้างล่าสุดไว้พร้อมสำหรับการเปิดครั้งถัดไป
+      if (!STATE.demoMode && STATE.idToken) {
+        callApi({ psAction: "bootstrap" })
+          .then(freshBoot => {
+            if (freshBoot && freshBoot.ok) {
+              saveCachedBootstrap(freshBoot);
+              STATE.openTasks = freshBoot.openTasks || STATE.openTasks;
+              STATE.mainTasks = freshBoot.mainTasks || STATE.mainTasks;
+              STATE.routines = freshBoot.routines || STATE.routines;
+            }
+          })
+          .catch(() => { });
+      }
+
+      const ln = res.lineNotify || null;
+      let lineStatusHtml = "";
+      let lineWarnText = "";
+      if (ln) {
+        if (ln.skippedReason === "ROUTINE_SILENT") {
+          lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#0f766e;">บันทึกเงียบลงระบบงานประจำ (ไม่หักโควตา LINE)</b><br>`;
+        } else if (ln.skippedReason === "NO_TOKEN") {
+          lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ยังไม่ได้ใส่ LINE Channel Access Token</b><br>`;
+        } else if (ln.targetCount === 0) {
+          lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b45309;">ไม่พบบัญชีที่ผูก LINE User ID</b><br>`;
+        } else if (ln.sentCount > 0) {
+          lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#15803d;">ส่งสำเร็จ ${ln.sentCount}/${ln.targetCount} บัญชี/กลุ่ม</b><br>`;
+        } else {
+          lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ส่งไม่สำเร็จ (0/${ln.targetCount})</b><br>`;
+        }
+        if (Array.isArray(ln.errors) && ln.errors.length > 0) {
+          lineWarnText = ln.errors[0].includes("429")
+            ? "โควตาข้อความ Push รายเดือนของ LINE OA เต็ม (HTTP 429)"
+            : ("แจ้งเตือน LINE ขัดข้อง: " + ln.errors[0]);
+        }
+      }
+
+      document.getElementById("screenUpload").classList.add("hidden");
+      document.getElementById("successCode").textContent = res.verificationCode || batch.verificationCode;
+      document.getElementById("successDetails").innerHTML =
+        `<b>${escapeHtml(res.summaryText || "บันทึกเรียบร้อย")}</b><br>` +
+        `📷 ภาพที่บันทึกเข้า Drive: <b>${res.received} / ${res.photoTotal} รูป</b><br>` +
+        lineStatusHtml +
+        `🕒 เวลาเซิร์ฟเวอร์: <b>${escapeHtml(res.serverTime ? toThaiDisplayDate(new Date(res.serverTime)) : "-")}</b>`;
+
+      const flagsEl = document.getElementById("successFlags");
+      const warnParts = [];
+      if (Array.isArray(res.flags) && res.flags.length > 0) warnParts.push(res.flags.join(", "));
+      if (lineWarnText) warnParts.push(lineWarnText);
+      if (warnParts.length > 0) {
+        flagsEl.innerHTML = `⚠️ <b>หมายเหตุระบบ:</b> ${escapeHtml(warnParts.join(" | "))}`;
+        flagsEl.classList.remove("hidden");
+      } else {
+        flagsEl.classList.add("hidden");
+      }
+      document.getElementById("screenSuccess").classList.remove("hidden");
+    }
+
     async function finalizeSubmission() {
       const batch = STATE.activeBatch;
-      const mtSelVal = document.getElementById("njMainTask").value;
       document.getElementById("uploadHeading").textContent = "📝 กำลังอัปเดตฐานข้อมูลและส่งแจ้งเตือน LINE...";
 
       try {
-        const res = await callApi({
-          psAction: "complete",
-          submissionId: batch.submissionId,
-          verificationCode: batch.verificationCode,
-          photoTotal: STATE.photos.length,
-          mode: STATE.mode,
-          statusTag: STATE.selectedStatus,
-          taskId: (STATE.mode === "PROGRESS" || STATE.mode === "FINANCE") && STATE.selectedTask ? STATE.selectedTask.task_id : "",
-          routineId: STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "",
-          mainTaskId: STATE.mode === "NEW_JOB" ? (mtSelVal === "__NEW__" ? "" : mtSelVal) : "",
-          newMainTaskTitle: (STATE.mode === "NEW_JOB" && mtSelVal === "__NEW__") ? (document.getElementById("njNewMainTitle").value || "").trim() : "",
-          description: STATE.mode === "NEW_JOB" ? (document.getElementById("njDescription").value || "").trim() : "",
-          jobCode: STATE.mode === "NEW_JOB" ? (document.getElementById("njJobCode").value || "").trim() : "",
-          dueDate: STATE.mode === "NEW_JOB" ? (document.getElementById("njDueDate").value || "") : "",
-          scheduledAt: STATE.mode === "NEW_JOB" ? ((document.getElementById("njScheduledAt").value || "").replace("T", " ")) : "",
-          notifyLeadType: STATE.mode === "NEW_JOB" ? (document.getElementById("njNotifyLeadType").value || "1D_AND_1H") : "",
-          location: STATE.mode === "NEW_JOB" ? (document.getElementById("njLocation").value || "").trim() : "",
-          assignees: STATE.mode === "NEW_JOB" ? STATE.njAssignees : [],
-          targetStaff: (STATE.mode === "FINANCE" && !STATE.selectedTask) ? STATE.finTargetStaff : [],
-          note: (document.getElementById("noteInput").value || "").trim()
-        });
+        const res = await callApi(buildCompletePayload(batch));
         STATE.uploading = false;
 
         if (!res || !res.ok) {
@@ -2630,67 +2756,7 @@
           return;
         }
 
-        STATE.photos.forEach(p => {
-          try { URL.revokeObjectURL(p.rawThumbUrl); } catch (e) { }
-          try { if (p.stampedPreviewUrl) URL.revokeObjectURL(p.stampedPreviewUrl); } catch (e) { }
-        });
-        STATE.photos = [];
-
-        // ซิงก์แคชในเครื่องแบบเงียบๆ หลังบันทึกสำเร็จ เพื่อให้อัปเดตรายการงานค้างล่าสุดไว้พร้อมสำหรับการเปิดครั้งถัดไป
-        if (!STATE.demoMode && STATE.idToken) {
-          callApi({ psAction: "bootstrap" })
-            .then(freshBoot => {
-              if (freshBoot && freshBoot.ok) {
-                saveCachedBootstrap(freshBoot);
-                STATE.openTasks = freshBoot.openTasks || STATE.openTasks;
-                STATE.mainTasks = freshBoot.mainTasks || STATE.mainTasks;
-                STATE.routines = freshBoot.routines || STATE.routines;
-              }
-            })
-            .catch(() => { });
-        }
-
-        const ln = res.lineNotify || null;
-        let lineStatusHtml = "";
-        let lineWarnText = "";
-        if (ln) {
-          if (ln.skippedReason === "ROUTINE_SILENT") {
-            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#0f766e;">บันทึกเงียบลงระบบงานประจำ (ไม่หักโควตา LINE)</b><br>`;
-          } else if (ln.skippedReason === "NO_TOKEN") {
-            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ยังไม่ได้ใส่ LINE Channel Access Token</b><br>`;
-          } else if (ln.targetCount === 0) {
-            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b45309;">ไม่พบบัญชีที่ผูก LINE User ID</b><br>`;
-          } else if (ln.sentCount > 0) {
-            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#15803d;">ส่งสำเร็จ ${ln.sentCount}/${ln.targetCount} บัญชี/กลุ่ม</b><br>`;
-          } else {
-            lineStatusHtml = `🔔 แจ้งเตือน LINE: <b style="color:#b91c1c;">ส่งไม่สำเร็จ (0/${ln.targetCount})</b><br>`;
-          }
-          if (Array.isArray(ln.errors) && ln.errors.length > 0) {
-            lineWarnText = ln.errors[0].includes("429")
-              ? "โควตาข้อความ Push รายเดือนของ LINE OA เต็ม (HTTP 429)"
-              : ("แจ้งเตือน LINE ขัดข้อง: " + ln.errors[0]);
-          }
-        }
-
-        document.getElementById("screenUpload").classList.add("hidden");
-        document.getElementById("successCode").textContent = res.verificationCode || batch.verificationCode;
-        document.getElementById("successDetails").innerHTML =
-          `<b>${escapeHtml(res.summaryText || "บันทึกเรียบร้อย")}</b><br>` +
-          `📷 ภาพที่บันทึกเข้า Drive: <b>${res.received} / ${res.photoTotal} รูป</b><br>` +
-          lineStatusHtml +
-          `🕒 เวลาเซิร์ฟเวอร์: <b>${escapeHtml(res.serverTime ? toThaiDisplayDate(new Date(res.serverTime)) : "-")}</b>`;
-
-        const flagsEl = document.getElementById("successFlags");
-        const warnParts = [];
-        if (Array.isArray(res.flags) && res.flags.length > 0) warnParts.push(res.flags.join(", "));
-        if (lineWarnText) warnParts.push(lineWarnText);
-        if (warnParts.length > 0) {
-          flagsEl.innerHTML = `⚠️ <b>หมายเหตุระบบ:</b> ${escapeHtml(warnParts.join(" | "))}`;
-          flagsEl.classList.remove("hidden");
-        } else {
-          flagsEl.classList.add("hidden");
-        }
-        document.getElementById("screenSuccess").classList.remove("hidden");
+        handleCompleteSuccess(res, batch);
       } catch (err) {
         STATE.uploading = false;
         const errEl = document.getElementById("uploadErrorBanner");

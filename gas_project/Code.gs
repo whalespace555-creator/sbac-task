@@ -1331,6 +1331,13 @@ function addTaskProgress(token, payload) {
 // 8. GOOGLE DRIVE AUTO-FOLDER HELPER
 // ============================================================================
 function ensureMainTaskFolder_(mainTaskId) {
+  const cache = CacheService.getScriptCache();
+  const cKey = 'PS_FLD_MT_' + String(mainTaskId || '').trim();
+  try {
+    const hit = cache.get(cKey);
+    if (hit) return JSON.parse(hit);
+  } catch (e) {}
+
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
   const data = sheet.getDataRange().getValues();
@@ -1346,7 +1353,14 @@ function ensureMainTaskFolder_(mainTaskId) {
         try {
           const existing = DriveApp.getFolderById(folderId);
           if (!existing.isTrashed()) {
-            return { id: folderId, url: folderUrl || existing.getUrl(), seqNo: seqNo, title: title };
+            let sharedOk = false;
+            try {
+              existing.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+              sharedOk = true;
+            } catch (se) {}
+            const info = { id: folderId, url: folderUrl || existing.getUrl(), seqNo: seqNo, title: title, shared: sharedOk };
+            try { cache.put(cKey, JSON.stringify(info), 21600); } catch (ce) {}
+            return info;
           }
         } catch (e) {
           // โฟลเดอร์ถูกลบหรือเข้าถึงไม่ได้ จะสร้างใหม่ด้านล่าง
@@ -1354,15 +1368,24 @@ function ensureMainTaskFolder_(mainTaskId) {
       }
 
       const created = createDriveFolderForMainTask_(seqNo, title);
-      sheet.getRange(i + 1, 5).setValue(created.id);
-      sheet.getRange(i + 1, 6).setValue(created.url);
-      return { id: created.id, url: created.url, seqNo: seqNo, title: title };
+      sheet.getRange(i + 1, 5, 1, 2).setValues([[created.id, created.url]]);
+      const info = { id: created.id, url: created.url, seqNo: seqNo, title: title, shared: Boolean(created.shared) };
+      try { cache.put(cKey, JSON.stringify(info), 21600); } catch (ce) {}
+      return info;
     }
   }
   throw new Error('ไม่พบรหัสงานหลัก: ' + mainTaskId);
 }
 
 function createDriveFolderForMainTask_(seqNo, title) {
+  const folderName = formatFolderName_(seqNo, title);
+  const cache = CacheService.getScriptCache();
+  const cKey = 'PS_FLD_SUB_' + Utilities.base64EncodeWebSafe(Utilities.newBlob(folderName).getBytes()).slice(0, 80);
+  try {
+    const hit = cache.get(cKey);
+    if (hit) return JSON.parse(hit);
+  } catch (e) {}
+
   const settings = getSettingsMap_();
   let rootFolder = null;
   if (settings['ROOT_FOLDER_ID']) {
@@ -1379,14 +1402,21 @@ function createDriveFolderForMainTask_(seqNo, title) {
     setSettingValue_('ROOT_FOLDER_URL', rootFolder.getUrl());
   }
 
-  const folderName = formatFolderName_(seqNo, title);
   const existingSub = rootFolder.getFoldersByName(folderName);
   const targetFolder = existingSub.hasNext() ? existingSub.next() : rootFolder.createFolder(folderName);
+  let sharedOk = false;
+  try {
+    targetFolder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    sharedOk = true;
+  } catch (se) {}
 
-  return {
+  const info = {
     id: targetFolder.getId(),
-    url: targetFolder.getUrl()
+    url: targetFolder.getUrl(),
+    shared: sharedOk
   };
+  try { cache.put(cKey, JSON.stringify(info), 21600); } catch (ce) {}
+  return info;
 }
 
 function formatFolderName_(seqNo, title) {
@@ -2036,40 +2066,91 @@ function sendNotification_(info) {
     const adminIdSet = {};
     adminStaff.forEach(s => { adminIdSet[String(s.line_user_id).trim()] = true; });
 
-    report.targetCount = targetIds.size;
-    targetIds.forEach(toId => {
+    const pushItems = Array.from(targetIds).map(toId => {
       const useAdminMsgs = Boolean(info.adminQuickAction && adminIdSet[toId]);
-      const payloadMsgs = useAdminMsgs ? adminMessages : messages;
-      const fallbackCard = useAdminMsgs ? adminFlexCard : flexCard;
-      try {
-        sendLinePush_(channelToken, toId, payloadMsgs);
-        report.sentCount++;
-      } catch (pushErr) {
-        Logger.log('LINE Push primary failed for ' + toId + ': ' + pushErr.message);
-        let recovered = false;
-        if (payloadMsgs.length > 1) {
-          try {
-            sendLinePush_(channelToken, toId, [fallbackCard]);
-            report.sentCount++;
-            recovered = true;
-          } catch (e2) {
-            Logger.log('LINE Push flex-only failed for ' + toId + ': ' + e2.message);
-          }
-        }
-        if (!recovered) {
-          try {
-            sendLinePush_(channelToken, toId, [{ type: 'text', text: plainFallbackText.slice(0, 4500) }]);
-            report.sentCount++;
-          } catch (e3) {
-            Logger.log('LINE Push text-fallback failed for ' + toId + ': ' + e3.message);
-            if (report.errors.length < 3) report.errors.push(String(e3.message || pushErr.message).slice(0, 140));
-          }
-        }
-      }
+      return {
+        toId: toId,
+        messages: useAdminMsgs ? adminMessages : messages,
+        fallbackCard: useAdminMsgs ? adminFlexCard : flexCard,
+        plainText: plainFallbackText.slice(0, 4500)
+      };
     });
+    sendLinePushParallel_(channelToken, pushItems, report);
   } catch (err) {
     Logger.log('Notification error (non-blocking): ' + err.message);
     report.errors.push(String(err.message || err).slice(0, 140));
+  }
+  return report;
+}
+
+/**
+ * ส่ง LINE Push หาผู้รับหลายคนพร้อมกันแบบ Parallel (UrlFetchApp.fetchAll)
+ * ลดเวลาส่ง 4 คนจาก ~3-4 วินาทีเหลือ ~0.5 วินาที พร้อม 3-Tier Fallback เฉพาะรายที่ล้มเหลว
+ */
+function sendLinePushParallel_(channelToken, items, report) {
+  const list = items || [];
+  report.targetCount = list.length;
+  if (!channelToken || !list.length) return report;
+
+  const reqs = list.map(it => ({
+    url: 'https://api.line.me/v2/bot/message/push',
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + channelToken },
+    payload: JSON.stringify({ to: it.toId, messages: it.messages }),
+    muteHttpExceptions: true
+  }));
+
+  let responses = [];
+  try {
+    responses = UrlFetchApp.fetchAll(reqs);
+  } catch (batchErr) {
+    Logger.log('sendLinePushParallel_ batch fallback: ' + batchErr.message);
+    list.forEach(it => {
+      try {
+        sendLinePush_(channelToken, it.toId, it.messages);
+        report.sentCount++;
+      } catch (e) {
+        if (report.errors.length < 3) report.errors.push(String(e.message || e).slice(0, 140));
+      }
+    });
+    return report;
+  }
+
+  for (let i = 0; i < responses.length; i++) {
+    const res = responses[i];
+    const it = list[i];
+    const code = res.getResponseCode();
+    if (code < 300) {
+      report.sentCount++;
+      continue;
+    }
+    const errText = 'LINE Push HTTP ' + code + ': ' + String(res.getContentText() || '').slice(0, 120);
+    Logger.log('LINE Push parallel failed for ' + it.toId + ': ' + errText);
+    // กรณีโควตาเต็ม (HTTP 429) ไม่ต้องยิงซ้ำให้เสียเวลาเพิ่ม
+    if (code === 429) {
+      if (report.errors.length < 3) report.errors.push(errText);
+      continue;
+    }
+    let recovered = false;
+    if (it.fallbackCard && it.messages && it.messages.length > 1) {
+      try {
+        sendLinePush_(channelToken, it.toId, [it.fallbackCard]);
+        report.sentCount++;
+        recovered = true;
+      } catch (e2) {}
+    }
+    if (!recovered && it.plainText) {
+      try {
+        sendLinePush_(channelToken, it.toId, [{ type: 'text', text: it.plainText }]);
+        report.sentCount++;
+        recovered = true;
+      } catch (e3) {
+        if (report.errors.length < 3) report.errors.push(String(e3.message || errText).slice(0, 140));
+      }
+    } else if (!recovered) {
+      if (report.errors.length < 3) report.errors.push(errText);
+    }
   }
   return report;
 }
@@ -3101,12 +3182,25 @@ function getRoutineMonthlyDriveFolder_(dateObj) {
   const d = dateObj instanceof Date ? dateObj : new Date();
   const tz = Session.getScriptTimeZone();
   const ym = Utilities.formatDate(d, tz, 'yyyy-MM');
+  const cache = CacheService.getScriptCache();
+  const cKey = 'PS_FLD_RT_' + ym;
+  try {
+    const hit = cache.get(cKey);
+    if (hit) return JSON.parse(hit);
+  } catch (e) {}
+
   const rootFolder = createDriveFolderForMainTask_(0, 'งานประจำ_Routine');
   const parent = DriveApp.getFolderById(rootFolder.id);
   const existing = parent.getFoldersByName(ym);
   const sub = existing.hasNext() ? existing.next() : parent.createFolder(ym);
-  try { sub.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
-  return { id: sub.getId(), url: sub.getUrl(), parentUrl: rootFolder.url };
+  let sharedOk = false;
+  try {
+    sub.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    sharedOk = true;
+  } catch (e) {}
+  const info = { id: sub.getId(), url: sub.getUrl(), parentUrl: rootFolder.url, shared: sharedOk };
+  try { cache.put(cKey, JSON.stringify(info), 21600); } catch (ce) {}
+  return info;
 }
 
 function buildRoutineChecklistForDate_(workDateIso) {
