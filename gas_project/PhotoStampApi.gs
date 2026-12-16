@@ -77,6 +77,9 @@ function handlePhotoStampPost_(body) {
     if (action === 'complete') {
       return psJson_(psHandleComplete_(body, settings, actor));
     }
+    if (action === 'submitPlan') {
+      return psJson_(psHandleSubmitPlan_(body, settings, actor));
+    }
 
     return psErr_('BAD_REQUEST', 'ไม่รองรับคำสั่งนี้');
   } catch (err) {
@@ -265,7 +268,8 @@ function psGetSharedBootstrapBundle_() {
     linkedStaff: linkedStaff,
     teams: teams,
     presetLocations: getPresetLocations_(settings),
-    suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2)
+    suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2),
+    planCutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00').trim()
   };
 
   try { cache.put('PS_BOOT_BUNDLE_V1', JSON.stringify(bundle), 600); } catch (e) {}
@@ -357,6 +361,7 @@ function psHandleBootstrap_(body, bundle, actor) {
     staffList: bundle.linkedStaff || [],
     teams: bundle.teams || [],
     suggestedJobCode: bundle.suggestedJobCode || 'J01',
+    planCutoffTime: bundle.planCutoffTime || '21:00',
     maxPhotos: PS_MAX_PHOTOS_DEFAULT,
     enableAddress: bundle.enableAddress,
     address: inlineAddress
@@ -787,6 +792,7 @@ function psHandleComplete_(body, settings, actor) {
       ]);
 
       notifyJob = {
+        taskId: taskId,
         event: isFutureAppt
           ? ('🗓️ นัดหมายงานล่วงหน้า (' + rawScheduled + ')')
           : ('🆕 เปิดงานใหม่ (Photo Stamp ' + received + ' รูป)'),
@@ -804,7 +810,7 @@ function psHandleComplete_(body, settings, actor) {
         updatedBy: actor.staffName,
         assignedBy: actor.staffName || '',
         notifyCategory: 'NEW_JOB',
-        includeAdmins: isFutureAppt,
+        includeAdmins: true,
         folderUrl: folderInfo.url,
         photoFileIds: fileIds,
         notifyAssigneeDirect: true,
@@ -1013,8 +1019,9 @@ function psHandleComplete_(body, settings, actor) {
       } else {
         const shouldPushAssignees = isFinAction
           ? (statusTag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || statusTag === 'โอนเงินเรียบร้อย')
-          : (statusTag === 'ปิดงาน' || statusTag === 'ยกเลิกงาน');
+          : (statusTag === 'กำลังทำงาน' || statusTag === 'ปิดงาน' || statusTag === 'ยกเลิกงาน');
         notifyJob = {
+          taskId: taskId,
           event: (isFinAction ? '💰 ' : '📷 ') + (statusTag || 'อัปเดตงาน') + ' (Photo Stamp ' + received + ' รูป)',
           mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
           taskDesc: taskRow[3],
@@ -1112,33 +1119,84 @@ function psDispatchPartsApproval_(channelToken, job, actorLineUserId) {
   });
 
   const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
-  const adminIds = new Set();
+  const approverIds = new Set();
   activeStaff.forEach(s => {
-    if (String(s.role || '').trim().toUpperCase() === 'ADMIN') adminIds.add(String(s.line_user_id).trim());
+    if (String(s.role || '').trim().toUpperCase() === 'ADMIN') approverIds.add(String(s.line_user_id).trim());
   });
-
-  const infoIds = new Set();
-  if (actorLineUserId && isValidLineTargetId_(actorLineUserId) && !adminIds.has(String(actorLineUserId).trim())) {
-    infoIds.add(String(actorLineUserId).trim());
-  }
   const assigner = String(job.assignedBy || '').trim();
   if (assigner) {
     const supMatch = activeStaff.find(s =>
       String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === assigner
     );
-    if (supMatch && !adminIds.has(String(supMatch.line_user_id).trim())) {
-      infoIds.add(String(supMatch.line_user_id).trim());
-    }
+    if (supMatch) approverIds.add(String(supMatch.line_user_id).trim());
+  }
+
+  const infoIds = new Set();
+  if (actorLineUserId && isValidLineTargetId_(actorLineUserId) && !approverIds.has(String(actorLineUserId).trim())) {
+    infoIds.add(String(actorLineUserId).trim());
   }
 
   const pushItems = [];
-  adminIds.forEach(aid => {
+  approverIds.forEach(aid => {
     pushItems.push({ toId: aid, messages: [approvalCard], fallbackCard: approvalCard });
   });
   infoIds.forEach(uid => {
     pushItems.push({ toId: uid, messages: [infoCard], fallbackCard: infoCard });
   });
   return sendLinePushParallel_(channelToken, pushItems, report);
+}
+
+/**
+ * สร้างแผนมอบหมายงานล่วงหน้าโดยตรงจากหน้า PhotoStamp LIFF (?tab=PLAN)
+ * - ADMIN: สร้างใบงานจริงและยิงการ์ดเข้า LINE ช่างทันที (ไม่ต้องรออนุมัติ!)
+ * - SUPERVISOR: บันทึกเป็น "รออนุมัติแผน" และส่งการ์ดขออนุมัติไปที่ Admin
+ */
+function psHandleSubmitPlan_(body, settings, actor) {
+  const role = String(actor.role || '').trim().toUpperCase();
+  if (role !== 'ADMIN' && role !== 'SUPERVISOR') {
+    throw psApiErr_('NOT_ALLOWED', 'เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่ส่งแผนงานล่วงหน้าได้');
+  }
+  const submissionId = psLimit_(body.submissionId, 64);
+  const cache = CacheService.getScriptCache();
+  if (submissionId) {
+    const doneKey = 'PS_PLAN_DONE_' + submissionId;
+    const hit = cache.get(doneKey);
+    if (hit) {
+      try { return JSON.parse(hit); } catch (e) {}
+    }
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let res;
+  try {
+    res = createAdvancePlanCore_({
+      mainTaskId: psLimit_(body.mainTaskId, 64),
+      newMainTaskTitle: psLimit_(body.newMainTaskTitle, 140),
+      description: psLimit_(body.description, 300),
+      jobCode: psLimit_(body.jobCode, 24),
+      scheduledDate: psLimit_(body.scheduledDate, 20),
+      location: psLimit_(body.location, 120),
+      remarks: psLimit_(body.remarks, 500),
+      priority: psLimit_(body.priority, 20) || 'ปกติ',
+      assignees: Array.isArray(body.assignees) ? body.assignees : [],
+      actorRole: role,
+      actorName: actor.staffName,
+      actorLineUserId: actor.lineUserId,
+      chatId: actor.lineUserId
+    });
+  } finally {
+    lock.releaseLock();
+  }
+
+  const out = Object.assign({
+    ok: true,
+    serverTime: psFormatIso_(new Date())
+  }, res);
+  if (submissionId) {
+    try { cache.put('PS_PLAN_DONE_' + submissionId, JSON.stringify(out), 1800); } catch (e) {}
+  }
+  return out;
 }
 
 /**

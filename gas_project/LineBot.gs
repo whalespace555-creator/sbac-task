@@ -859,6 +859,15 @@ function handleLinePostback_(channelToken, ev) {
     const taskAssigner = resolveTaskAssignerName_(taskRow, taskId);
 
     // ตอบกลับด้วย Flex Card (กลุ่มเบิกเงินใช้พื้นเหลืองอักษรดำ / ขอโอนเงินใช้พื้นเหลืองอักษรแดงเข้ม)
+    const psLiffIdReply = String(getSettingsMap_()['PHOTO_STAMP_LIFF_ID'] || '').trim();
+    let replyQuickAction = null;
+    if (!isFinTag && psLiffIdReply && newStatus === 'กำลังดำเนินการ' && !isSup) {
+      replyQuickAction = {
+        label: '☑️ ทำเสร็จแล้วครับ',
+        uri: 'https://liff.line.me/' + encodeURIComponent(psLiffIdReply) + '?tab=PROGRESS&status=' + encodeURIComponent('เสร็จแล้วคับ') + '&taskId=' + encodeURIComponent(taskId),
+        color: '#10b981'
+      };
+    }
     const replyCard = buildStatusResponseFlex_({
       title: 'บันทึก "' + draft.tag + '" เรียบร้อย',
       mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
@@ -875,45 +884,25 @@ function handleLinePostback_(channelToken, ev) {
       folderUrl: folderInfo.url,
       photoUploaded: Boolean(driveFileUrl),
       isFinance: isFinTag,
-      isTransferRequest: isTransferReq
+      isTransferRequest: isTransferReq,
+      quickAction: replyQuickAction
     });
     sendLineReply_(channelToken, replyToken, [replyCard]);
 
-    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่งการ์ดปุ่มอนุมัติให้เฉพาะ Admin และส่งการ์ดอ่านอย่างเดียวให้หัวหน้างานที่มอบหมายงานนั้น
+    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่งการ์ดปุ่มอนุมัติให้ Admin และหัวหน้างานที่มอบหมายงานนั้น
     if (triggerPartsApproval) {
       const approvalCard = buildPartsApprovalFlex_(taskId, draft.userId || chatId, folderInfo, taskRow[3], draft.senderName, draft.note, driveFileId);
       const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
-      const adminIds = new Set();
+      const approverIds = new Set();
       activeStaff.forEach(s => {
-        if (String(s.role || '').trim().toUpperCase() === 'ADMIN') adminIds.add(String(s.line_user_id).trim());
-      });
-      adminIds.forEach(aid => {
-        try { sendLinePush_(channelToken, aid, [approvalCard]); } catch (e) {}
+        if (String(s.role || '').trim().toUpperCase() === 'ADMIN') approverIds.add(String(s.line_user_id).trim());
       });
       if (taskAssigner) {
         const supMatch = activeStaff.find(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === taskAssigner);
-        if (supMatch) {
-          const supUid = String(supMatch.line_user_id).trim();
-          if (!adminIds.has(supUid) && supUid !== String(draft.userId || '').trim()) {
-            const supInfoCard = buildStatusResponseFlex_({
-              title: '🛒 แจ้งขอซื้ออะไหล่ (งานที่คุณมอบหมาย)',
-              mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
-              taskDesc: taskRow[3],
-              jobCode: taskRow[21] || '',
-              location: taskRow[19] || '',
-              assignee: taskRow[4] || draft.senderName,
-              status: 'ขอซื้ออะไหล่ (รอ Admin อนุมัติ)',
-              statusTag: 'ขอซื้ออะไหล่',
-              note: draft.note || '',
-              updatedBy: draft.senderName,
-              folderUrl: folderInfo.url,
-              photoUploaded: Boolean(driveFileUrl),
-              isFinance: true
-            });
-            try { sendLinePush_(channelToken, supUid, [supInfoCard]); } catch (e) {}
-          }
-        }
+        if (supMatch) approverIds.add(String(supMatch.line_user_id).trim());
       }
+      const pushItems = Array.from(approverIds).map(aid => ({ toId: aid, messages: [approvalCard], fallbackCard: approvalCard }));
+      sendLinePushParallel_(channelToken, pushItems, { sentCount: 0, targetCount: 0, errors: [] });
     } else {
       const isClosedBySupervisor = (newStatus === 'เสร็จสิ้น');
       const isCancelledBySupervisor = (newStatus === 'ยกเลิก');
@@ -921,6 +910,7 @@ function handleLinePostback_(channelToken, ev) {
         ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย'
         : (isCancelledBySupervisor ? '❌ หัวหน้างานยกเลิกงาน' : (isFinTag ? ('💰 ' + draft.tag) : ('อัปเดตผ่าน LINE OA (#' + draft.tag + ')')));
       sendNotification_({
+        taskId: taskId,
         event: eventTitle,
         mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
         taskDesc: taskRow[3],
@@ -1537,7 +1527,7 @@ function runPeriodicTaskAlerts() {
 // 7. ADMIN SETUP RPCs (SET LINE WEBHOOK & AUTO TRIGGERS)
 // ============================================================================
 function setLineWebhook(token, webAppUrl) {
-  requireAuth_(token, 'ADMIN');
+  requireAuth_(token, 'SUPERVISOR');
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const url = String(webAppUrl || settings['WEB_APP_URL'] || '').trim();
@@ -1562,7 +1552,7 @@ function setLineWebhook(token, webAppUrl) {
 }
 
 function setupAutoTriggers(token) {
-  requireAuth_(token, 'ADMIN');
+  requireAuth_(token, 'SUPERVISOR');
   ScriptApp.getProjectTriggers().forEach(tr => {
     const fn = tr.getHandlerFunction();
     if (fn === 'sendDailyScheduleSummary' || fn === 'runPeriodicTaskAlerts') {
@@ -1636,8 +1626,9 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     try { sendLinePush_(channelToken, state.chatId, [replyCard]); } catch (e) {}
   }
 
-  // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างานผู้มอบหมาย (พร้อมภาพหน้างาน)
+  // แจ้งเตือนงานใหม่ไปยัง LINE ส่วนตัวของช่าง + หัวหน้างานผู้มอบหมาย + Admin (พร้อมภาพหน้างาน)
   sendNotification_({
+    taskId: taskId,
     event: '🆕 มอบหมายงานใหม่ (New Job Ticket)',
     mainTaskTitle: state.mainTaskTitle,
     taskDesc: state.description,
@@ -1646,11 +1637,13 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
     dueDate: state.dueDate || '',
     assignee: assigneeName || 'ยังไม่ระบุ',
     status: 'รอเริ่มงาน',
+    statusTag: 'เปิดงานใหม่',
     priority: 'ปกติ',
     note: 'เปิดงานผ่าน LINE OA',
     updatedBy: state.senderName,
     assignedBy: state.senderName || '',
     notifyCategory: 'NEW_JOB',
+    includeAdmins: true,
     folderUrl: folderInfo.url,
     photoFileId: driveFileId,
     notifyAssigneeDirect: true
@@ -2953,12 +2946,17 @@ function replyAdvancePlanLauncher_(channelToken, replyToken, chatId, userId, sen
     photoMsgId: photoMsgId || ''
   }), 1800);
 
-  const planUrl = buildLiffPickerUrl_('planToken=' + encodeURIComponent(planToken));
+  const settings = getSettingsMap_();
+  const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const planUrl = (!photoMsgId && psLiffId)
+    ? ('https://liff.line.me/' + encodeURIComponent(psLiffId) + '?tab=PLAN')
+    : buildLiffPickerUrl_('planToken=' + encodeURIComponent(planToken));
   if (!planUrl) {
-    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ กรุณาตั้งค่า LINE LIFF ID หรือ Web App URL ในหน้าตั้งค่าก่อนใช้งานครับ' }]);
+    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ กรุณาตั้งค่า Photo Stamp LIFF ID หรือ LINE LIFF ID ในหน้าตั้งค่าก่อนใช้งานครับ' }]);
     return;
   }
-  const cutoff = String(getSettingsMap_()['PLAN_AUTO_APPROVE_TIME'] || '21:00');
+  const cutoff = String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00');
+  const isAdminActor = (role === 'ADMIN');
   sendLineReply_(channelToken, replyToken, [{
     type: 'flex',
     altText: 'เปิดหน้ากรอกแผนมอบหมายงานล่วงหน้า (LIFF)',
@@ -2968,11 +2966,11 @@ function replyAdvancePlanLauncher_(channelToken, replyToken, chatId, userId, sen
       header: {
         type: 'box',
         layout: 'vertical',
-        backgroundColor: '#1d4ed8',
+        backgroundColor: isAdminActor ? '#059669' : '#1d4ed8',
         paddingAll: '14px',
         contents: [
           { type: 'text', text: '📅 แผนมอบหมายงานล่วงหน้า', color: '#ffffff', weight: 'bold', size: 'md' },
-          { type: 'text', text: 'ส่งขออนุมัติ Admin (ตัดรอบอัตโนมัติ ' + cutoff + ' น.)', color: '#dbeafe', size: 'xs', margin: 'xs' }
+          { type: 'text', text: isAdminActor ? 'สิทธิ์ Admin: สร้างและส่งงานให้ช่างได้ทันที ไม่ต้องรออนุมัติ' : ('ส่งขออนุมัติ Admin (ตัดรอบอัตโนมัติ ' + cutoff + ' น.)'), color: '#dbeafe', size: 'xs', margin: 'xs', wrap: true }
         ]
       },
       body: {
@@ -2984,7 +2982,7 @@ function replyAdvancePlanLauncher_(channelToken, replyToken, chatId, userId, sen
           {
             type: 'button',
             style: 'primary',
-            color: '#1d4ed8',
+            color: isAdminActor ? '#059669' : '#1d4ed8',
             height: 'md',
             margin: 'md',
             action: { type: 'uri', label: '📅 เปิดหน้าสร้างแผนงาน (LIFF)', uri: planUrl }
@@ -3374,9 +3372,16 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
     );
   } else {
     if (isSup) {
-      buttons.push(
-        { type: 'button', style: 'primary', color: '#4338ca', height: 'md', margin: 'xs', action: { type: 'postback', label: '📅 ส่งแผนงานล่วงหน้า (LIFF)', displayText: '✔ ส่งแผนงานล่วงหน้า', data: 'MENU_ACT|PLAN_ADVANCE' } }
-      );
+      if (psUrl) {
+        buttons.push(
+          { type: 'button', style: 'primary', color: '#059669', height: 'md', margin: 'xs', action: { type: 'uri', label: '🆕 เปิดงานใหม่ (LIFF)', uri: psUrl + '?tab=NEW_JOB' } },
+          { type: 'button', style: 'primary', color: '#4338ca', height: 'md', margin: 'xs', action: { type: 'uri', label: '📅 ส่งแผนงานล่วงหน้า (LIFF)', uri: psUrl + '?tab=PLAN' } }
+        );
+      } else {
+        buttons.push(
+          { type: 'button', style: 'primary', color: '#4338ca', height: 'md', margin: 'xs', action: { type: 'postback', label: '📅 ส่งแผนงานล่วงหน้า (LIFF)', displayText: '✔ ส่งแผนงานล่วงหน้า', data: 'MENU_ACT|PLAN_ADVANCE' } }
+        );
+      }
     }
     buttons.push(
       { type: 'button', style: 'primary', color: '#ea580c', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🔥 งานด่วน (ด่วนมาก/ด่วน)', displayText: '✔ ดูงานด่วนทั้งหมด', data: 'MENU_ACT|URGENT' } },
@@ -3710,7 +3715,7 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
 // 11. LINE RICH MENU MANAGEMENT (สร้าง / อัปโหลดภาพ / ผูกแยกตามสิทธิ์ หัวหน้า vs ช่าง)
 // ============================================================================
 function installLineRichMenus(token, payload) {
-  requireAuth_(token, 'ADMIN');
+  requireAuth_(token, 'SUPERVISOR');
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   if (!channelToken) {
@@ -3894,7 +3899,9 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
     : [
         {
           bounds: { x: 0, y: 843, width: 833, height: 843 },
-          action: { type: 'postback', label: 'ส่งแผนงานล่วงหน้า', displayText: '✔ ส่งแผนงานล่วงหน้า', data: 'MENU_ACT|PLAN_ADVANCE' }
+          action: liffBase
+            ? { type: 'uri', label: 'ส่งแผนงานล่วงหน้า', uri: liffBase + '?tab=PLAN' }
+            : { type: 'postback', label: 'ส่งแผนงานล่วงหน้า', displayText: '✔ ส่งแผนงานล่วงหน้า', data: 'MENU_ACT|PLAN_ADVANCE' }
         },
         {
           bounds: { x: 833, y: 843, width: 833, height: 843 },
@@ -3902,7 +3909,9 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
         },
         {
           bounds: { x: 1666, y: 843, width: 834, height: 843 },
-          action: { type: 'postback', label: 'งานเกินกำหนด', displayText: '✔ ดูงานเกินกำหนด (หัวหน้างาน)', data: 'MENU_ACT|OVERDUE_SUP' }
+          action: liffBase
+            ? { type: 'uri', label: 'เปิดงานใหม่', uri: liffBase + '?tab=NEW_JOB' }
+            : { type: 'message', label: 'เปิดงานใหม่', text: 'เปิดงานใหม่' }
         }
       ];
 

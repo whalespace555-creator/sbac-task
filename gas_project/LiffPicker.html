@@ -684,6 +684,7 @@
     const INIT = <?!= initJson ?>;
     const APP = {
       mode: 'ASSIGN',
+      actorRole: '',
       draftId: INIT.draftId || '',
       swapToken: INIT.swapToken || '',
       planToken: INIT.planToken || '',
@@ -750,6 +751,7 @@
         return;
       }
       APP.mode = res.mode;
+      APP.actorRole = String(res.actorRole || '').toUpperCase();
       APP.staffList = res.staffList || [];
       APP.teams = res.teams || [];
       APP.presetLocations = res.presetLocations || [];
@@ -768,10 +770,13 @@
         subEl.textContent = (res.orgName || '') + ' • แตะเพื่อเอาออกหรือเพิ่มช่างแทน';
         btn.className = 'btn-primary swap';
       } else if (APP.mode === 'PLAN') {
-        topbar.className = 'topbar plan-mode';
-        titleEl.textContent = '📅 ส่งแผนมอบหมายงานล่วงหน้า';
-        subEl.textContent = (res.orgName || '') + ' • ส่งให้ Admin อนุมัติ (ตัดรอบ ' + APP.cutoffTime + ' น.)';
-        btn.className = 'btn-primary plan';
+        const isAdminPlan = (APP.actorRole === 'ADMIN');
+        topbar.className = isAdminPlan ? 'topbar edit-mode' : 'topbar plan-mode';
+        titleEl.textContent = isAdminPlan ? '📅 สร้างแผนงานล่วงหน้า (สิทธิ์ Admin)' : '📅 ส่งแผนมอบหมายงานล่วงหน้า';
+        subEl.textContent = isAdminPlan
+          ? ((res.orgName || '') + ' • สร้างและส่งเข้า LINE ช่างทันที ไม่ต้องรออนุมัติ')
+          : ((res.orgName || '') + ' • ส่งให้ Admin อนุมัติ (ตัดรอบ ' + APP.cutoffTime + ' น.)');
+        btn.className = isAdminPlan ? 'btn-primary edit' : 'btn-primary plan';
         setupPlanForm(res, false);
       } else if (APP.mode === 'PLAN_EDIT') {
         topbar.className = 'topbar edit-mode';
@@ -923,7 +928,9 @@
           ? '🔄 บันทึกการปรับทีม (' + APP.selected.length + ' คน)'
           : '🔄 บันทึก (ถอดผู้รับผิดชอบออกทั้งหมด)';
       } else if (APP.mode === 'PLAN') {
-        btn.textContent = '📤 ส่งขออนุมัติแผนงาน (' + APP.selected.length + ' คน)';
+        btn.textContent = APP.actorRole === 'ADMIN'
+          ? '🚀 สร้างและมอบหมายงานทันที (' + APP.selected.length + ' คน)'
+          : '📤 ส่งขออนุมัติแผนงาน (' + APP.selected.length + ' คน)';
       } else if (APP.mode === 'PLAN_EDIT') {
         btn.textContent = '✅ บันทึกและอนุมัติส่งงานให้ช่าง (' + APP.selected.length + ' คน)';
       } else {
@@ -1019,10 +1026,14 @@
           planPayload.planToken = APP.planToken;
           google.script.run
             .withSuccessHandler(res => showSuccess(
-              'ส่งแผนงานขออนุมัติ Admin เรียบร้อย!',
+              res.autoApproved ? 'สร้างและมอบหมายแผนงานเรียบร้อย!' : 'ส่งแผนงานขออนุมัติ Admin เรียบร้อย!',
               '🏷️ <b>รหัสงาน:</b> ' + escapeHtml(res.jobCode) +
               '<br>🤝 <b>ทีมช่าง:</b> ' + escapeHtml(res.assigneeDisplay) +
-              '<br><span style="color:#64748b;font-size:12px;">ตัดรอบส่งช่างอัตโนมัติ: ' + escapeHtml(res.cutoffAt) + '</span>'
+              '<br><span style="color:#64748b;font-size:12px;">' +
+              (res.autoApproved
+                ? 'สิทธิ์ Admin: ระบบได้สร้างงานและส่งการ์ดเข้า LINE ช่างทุกคนทันทีแล้วครับ'
+                : ('ตัดรอบส่งช่างอัตโนมัติ: ' + escapeHtml(res.cutoffAt))) +
+              '</span>'
             ))
             .withFailureHandler(onFail)
             .submitLiffAdvancePlan(planPayload);

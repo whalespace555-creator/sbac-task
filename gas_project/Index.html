@@ -912,7 +912,8 @@
         <form id="settingsForm" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ ชื่อระบบ / ชื่อหน่วยงาน (แสดงบนหน้า Login, หัวเว็บ, รายงาน, LINE & Photo Stamp)</label>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">🏷️ ชื่อระบบ / ชื่อหน่วยงาน (แสดงบนหน้า
+                Login, หัวเว็บ, รายงาน, LINE & Photo Stamp)</label>
               <input id="setOrgName" type="text" placeholder="เช่น ระบบ BP Smart Task, งานอาคารสถานที่ SBAC"
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </div>
@@ -980,7 +981,8 @@
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs text-slate-600 mb-1">📷 LINE Login Channel ID (สำหรับตรวจสิทธิ์ LIFF Photo Stamp)</label>
+                <label class="block text-xs text-slate-600 mb-1">📷 LINE Login Channel ID (สำหรับตรวจสิทธิ์ LIFF Photo
+                  Stamp)</label>
                 <input id="setLineLoginChannelId" type="text" placeholder="เช่น 200xxxxxxx"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
               </div>
@@ -988,7 +990,8 @@
                 <label class="block text-xs text-slate-600 mb-1">📷 Photo Stamp LIFF ID (โฮสต์บน GitHub Pages)</label>
                 <input id="setPhotoStampLiffId" type="text" placeholder="เช่น 200xxxxxxx-yyyyyyyy"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
-                <p class="text-[11px] text-slate-500 mt-0.5">ถ้ากรอก จะขึ้นปุ่ม "📷 ถ่ายรูปประทับตรา" ในเมนู LINE ด้วย</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">ถ้ากรอก จะขึ้นปุ่ม "📷 ถ่ายรูปประทับตรา" ในเมนู LINE ด้วย
+                </p>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -999,10 +1002,12 @@
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
               </div>
               <div>
-                <label class="block text-xs text-slate-600 mb-1">🔁 เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้า (เว้นว่าง = ดูผ่านเว็บอย่างเดียว)</label>
+                <label class="block text-xs text-slate-600 mb-1">🔁 เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้า (เว้นว่าง =
+                  ดูผ่านเว็บอย่างเดียว)</label>
                 <input id="setRoutineSummaryTime" type="time" value=""
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white font-mono">
-                <p class="text-[11px] text-slate-500 mt-0.5">หากตั้งเวลา (เช่น 17:30) จะส่งสรุปงานประจำที่ครบ/ขาดวันละ 1 ครั้ง</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">หากตั้งเวลา (เช่น 17:30) จะส่งสรุปงานประจำที่ครบ/ขาดวันละ 1
+                  ครั้ง</p>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -1019,10 +1024,12 @@
             <div class="pt-2 border-t border-emerald-200/80 space-y-2">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
                 <div>
-                  <label class="block text-xs font-semibold text-emerald-900 mb-1">🎨 โหมด LINE Rich Menu (6 ปุ่ม)</label>
+                  <label class="block text-xs font-semibold text-emerald-900 mb-1">🎨 โหมด LINE Rich Menu (6
+                    ปุ่ม)</label>
                   <select id="setRichMenuMode"
                     class="w-full rounded-lg border border-emerald-300 px-3 py-2 text-xs bg-white font-medium">
-                    <option value="ROLE_BASED">แยกตามสิทธิ์อัตโนมัติ (หัวหน้า 6 ปุ่ม / ช่างแถว 2 เป็น "งานของฉัน") — แนะนำ</option>
+                    <option value="ROLE_BASED">แยกตามสิทธิ์อัตโนมัติ (หัวหน้า 6 ปุ่ม / ช่างแถว 2 เป็น "งานของฉัน") —
+                      แนะนำ</option>
                     <option value="SINGLE">ชุดเดียว 6 ปุ่มเหมือนกันทุกคน (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้า)</option>
                   </select>
                 </div>
@@ -1033,7 +1040,9 @@
                   </button>
                 </div>
               </div>
-              <p class="text-[11px] text-slate-500">โหมดแยกสิทธิ์จะติดตั้งครบ 3 ชุดอัตโนมัติ: 👑 หัวหน้างาน (6 ปุ่ม) • 👷 ช่าง (6 ปุ่ม แถว 2 เป็น "งานของฉัน") • 🧹 แม่บ้าน (3 ปุ่มใหญ่: ส่งงานประจำวัน / การมาทำงาน / แจ้งซ่อม)</p>
+              <p class="text-[11px] text-slate-500">โหมดแยกสิทธิ์จะติดตั้งครบ 3 ชุดอัตโนมัติ: 👑 หัวหน้างาน (6 ปุ่ม) •
+                👷 ช่าง (6 ปุ่ม แถว 2 เป็น "งานของฉัน") • 🧹 แม่บ้าน (3 ปุ่มใหญ่: ส่งงานประจำวัน / การมาทำงาน /
+                แจ้งซ่อม)</p>
             </div>
           </div>
 
@@ -1175,20 +1184,25 @@
           <div class="p-4 rounded-xl border border-sky-200 bg-sky-50/40 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h4 class="font-bold text-sm text-sky-900">📍 ตั้งค่ารายชื่อสถานที่ของหน่วยงาน (Location Tags)</h4>
-              <span id="locCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">0 สถานที่</span>
+              <span id="locCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-800">0
+                สถานที่</span>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">
-              พิมพ์หรือวางรายชื่อสถานที่ <b>1 บรรทัดต่อ 1 สถานที่</b> (หรือคั่นด้วยเครื่องหมายจุลภาค <code>,</code>) — ระบบจะอัปเดตปุ่มเลือกสถานที่ทั้งบน Web App, LiffPicker และ LINE Photo Stamp ทันที<br>
-              <span class="text-emerald-700 font-semibold">✅ ปลอดภัย:</span> การแก้ไขหรือลบรายชื่อที่นี่ <b>ไม่ลบหรือกระทบชื่องานเก่า</b> ที่เคยบันทึกสถานที่ไปแล้ว
+              พิมพ์หรือวางรายชื่อสถานที่ <b>1 บรรทัดต่อ 1 สถานที่</b> (หรือคั่นด้วยเครื่องหมายจุลภาค <code>,</code>) —
+              ระบบจะอัปเดตปุ่มเลือกสถานที่ทั้งบน Web App, LiffPicker และ LINE Photo Stamp ทันที<br>
+              <span class="text-emerald-700 font-semibold">✅ ปลอดภัย:</span> การแก้ไขหรือลบรายชื่อที่นี่
+              <b>ไม่ลบหรือกระทบชื่องานเก่า</b> ที่เคยบันทึกสถานที่ไปแล้ว
             </p>
             <textarea id="setPresetLocations" rows="6" oninput="updateLocCountBadge()"
               placeholder="อาคาร 1&#10;อาคาร 2&#10;อาคาร 3&#10;โรงอาหาร..."
               class="w-full rounded-lg border border-sky-300 px-3 py-2 text-sm bg-white font-sans"></textarea>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" onclick="savePresetLocationsBtn()"
-                class="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold">💾 บันทึกรายชื่อสถานที่</button>
+                class="px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold">💾
+                บันทึกรายชื่อสถานที่</button>
               <button type="button" onclick="restoreDefaultLocationsBtn()"
-                class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold">↩️ คืนค่าเริ่มต้นของระบบ</button>
+                class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold">↩️
+                คืนค่าเริ่มต้นของระบบ</button>
             </div>
           </div>
 
@@ -1202,10 +1216,12 @@
               </button>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">
-              เหมาะสำหรับตั้งค่าระบบให้หน่วยงานใหม่: อัปโหลดไฟล์ <b>.CSV / .TXT</b> หรือก๊อปปี้รายชื่องานหลักจาก Excel/Word มาวางได้เลย (<b>1 บรรทัด = 1 งานหลัก</b>, ตัดเลขลำดับนำหน้าเช่น <code>1.</code> ให้อัตโนมัติ)
+              เหมาะสำหรับตั้งค่าระบบให้หน่วยงานใหม่: อัปโหลดไฟล์ <b>.CSV / .TXT</b> หรือก๊อปปี้รายชื่องานหลักจาก
+              Excel/Word มาวางได้เลย (<b>1 บรรทัด = 1 งานหลัก</b>, ตัดเลขลำดับนำหน้าเช่น <code>1.</code> ให้อัตโนมัติ)
             </p>
             <div class="flex flex-wrap items-center gap-2">
-              <input id="bulkMainCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain" onchange="handleMainTaskTemplateFile(event)"
+              <input id="bulkMainCsvFile" type="file" accept=".csv,.txt,text/csv,text/plain"
+                onchange="handleMainTaskTemplateFile(event)"
                 class="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer">
               <span id="bulkMainLineCount" class="text-xs font-bold text-indigo-800"></span>
             </div>
@@ -1219,13 +1235,16 @@
               </label>
               <label class="flex items-center gap-2 cursor-pointer text-rose-700 font-semibold">
                 <input id="bulkReplaceExisting" type="checkbox" class="w-4 h-4 accent-rose-600">
-                <span>🗑️ ปิดงานหลักชุดเดิมทั้งหมดก่อนนำเข้า (ติ๊กข้อนี้เมื่อต้องการล้างงานตัวอย่างเพื่อเริ่มใช้งานหน่วยงานใหม่)</span>
+                <span>🗑️ ปิดงานหลักชุดเดิมทั้งหมดก่อนนำเข้า
+                  (ติ๊กข้อนี้เมื่อต้องการล้างงานตัวอย่างเพื่อเริ่มใช้งานหน่วยงานใหม่)</span>
               </label>
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <button type="button" onclick="runBulkMainTasksImport()"
-                class="px-5 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold shadow-sm">🚀 นำเข้างานหลักทั้งหมด</button>
-              <button type="button" onclick="document.getElementById('bulkMainTasksInput').value='';document.getElementById('bulkMainCsvFile').value='';updateBulkMainCount();"
+                class="px-5 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-bold shadow-sm">🚀
+                นำเข้างานหลักทั้งหมด</button>
+              <button type="button"
+                onclick="document.getElementById('bulkMainTasksInput').value='';document.getElementById('bulkMainCsvFile').value='';updateBulkMainCount();"
                 class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">ล้างช่องข้อความ</button>
             </div>
           </div>
@@ -1243,20 +1262,24 @@
       <div class="bg-teal-800 text-white px-5 py-3.5 flex justify-between items-center shrink-0">
         <div>
           <h3 class="font-bold text-base">🔁 ศูนย์จัดการงานประจำวัน & แม่บ้าน (Routine Work)</h3>
-          <p class="text-xs text-teal-200">เช็คผลการส่งภาพงานประจำรายวัน และตั้งค่าแม่แบบงานประจำ (แยกห้อง/จุดได้ไม่จำกัด)</p>
+          <p class="text-xs text-teal-200">เช็คผลการส่งภาพงานประจำรายวัน และตั้งค่าแม่แบบงานประจำ
+            (แยกห้อง/จุดได้ไม่จำกัด)</p>
         </div>
         <button onclick="closeModal('routineModal')" class="text-2xl leading-none">&times;</button>
       </div>
       <div class="flex flex-wrap border-b border-slate-200 bg-slate-50 px-5 pt-2 gap-2 shrink-0">
         <button id="rtTabCheckBtn" onclick="switchRoutineTab('check')"
-          class="px-4 py-2 text-sm font-semibold border-b-2 border-teal-700 text-teal-800">📋 เช็คผลรายวัน & ภาพหลักฐาน</button>
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-teal-700 text-teal-800">📋 เช็คผลรายวัน &
+          ภาพหลักฐาน</button>
         <button id="rtTabTplBtn" onclick="switchRoutineTab('templates')"
-          class="hidden px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">⚙️ ตั้งค่าแม่แบบงานประจำ</button>
+          class="hidden px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">⚙️
+          ตั้งค่าแม่แบบงานประจำ</button>
       </div>
       <div class="p-5 overflow-y-auto flex-1 space-y-4">
         <!-- TAB 1: DAILY CHECKLIST -->
         <div id="rtPanelCheck" class="space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
             <div class="flex flex-wrap items-center gap-2">
               <label class="text-xs font-bold text-slate-700">📅 วันที่:</label>
               <input id="rtFilterDate" type="date" onchange="loadRoutineBoard()"
@@ -1296,7 +1319,8 @@
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">ห้อง / จุดปฏิบัติงาน (ใส่หลายห้องคั่นด้วยจุลภาค , ได้)</label>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">ห้อง / จุดปฏิบัติงาน
+                  (ใส่หลายห้องคั่นด้วยจุลภาค , ได้)</label>
                 <input id="rtLocation" type="text" placeholder="เช่น ห้องทำงาน 1, ห้องทำงาน 2, ห้องประชุม"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
               </div>
@@ -1324,15 +1348,18 @@
               </div>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">👷 ผู้รับผิดชอบ (คลิกเลือกช่างหรือแม่บ้านได้หลายคน)</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">👷 ผู้รับผิดชอบ
+                (คลิกเลือกช่างหรือแม่บ้านได้หลายคน)</label>
               <div id="rtAssigneeChips" class="flex flex-wrap gap-1.5"></div>
             </div>
             <div class="flex items-center gap-2 pt-1">
               <button type="submit"
-                class="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">💾 บันทึกแม่แบบงานประจำ</button>
+                class="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">💾
+                บันทึกแม่แบบงานประจำ</button>
               <button type="button" onclick="resetRoutineTemplateForm()"
                 class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">ล้างฟอร์ม</button>
-              <span class="text-[11px] text-slate-500">💡 ตอนสร้างใหม่ หากใส่ "ห้อง 1, ห้อง 2" ระบบจะแตกให้เป็น 2 รายการแยกห้องอัตโนมัติ</span>
+              <span class="text-[11px] text-slate-500">💡 ตอนสร้างใหม่ หากใส่ "ห้อง 1, ห้อง 2" ระบบจะแตกให้เป็น 2
+                รายการแยกห้องอัตโนมัติ</span>
             </div>
           </form>
 
@@ -1547,9 +1574,9 @@
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
-      // เฉพาะ Admin เท่านั้นที่เห็นและจัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้
-      document.getElementById('btnOpenSettings').classList.toggle('hidden', !isAdmin);
-      document.getElementById('btnShowHidden').classList.toggle('hidden', !isAdmin);
+      // Admin และหัวหน้างานมีสิทธิ์จัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้เท่ากัน (ยกเว้นการอนุมัติแผนงานล่วงหน้า)
+      document.getElementById('btnOpenSettings').classList.toggle('hidden', !isManager);
+      document.getElementById('btnShowHidden').classList.toggle('hidden', !isManager);
       STATE.showHiddenTasks = false;
 
       // จำกัดตัวเลือกปิดงาน/ตรวจรับเฉพาะ Admin และหัวหน้างาน
@@ -2186,11 +2213,11 @@
                         class="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-sm transition">
                         📷 อัปเดต / ภาพ
                       </button>
-                      ${STATE.user && STATE.user.role === 'ADMIN' && t.status === 'เสร็จสิ้น' ? (
+                      ${isAdmin && t.status === 'เสร็จสิ้น' ? (
               t.is_hidden
                 ? `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', false)" title="เลิกซ่อนรายการนี้"
                               class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition">👁️ เลิกซ่อน</button>`
-                : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (เฉพาะ Admin)"
+                : `<button onclick="toggleSubTaskHidden('${escapeAttr(t.task_id)}', true)" title="ซ่อนงานที่เสร็จสิ้นแล้ว (Admin / หัวหน้างาน)"
                               class="px-2.5 py-1.5 rounded-lg bg-slate-600 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm transition">🙈 ซ่อน</button>`
             ) : ''}
                       ${isAdmin && t.status === 'เสร็จสิ้น' ? `
@@ -3146,7 +3173,7 @@
         if (maxX >= minX && maxY >= minY) {
           return { canvas: oc, sx: minX, sy: minY, sw: maxX - minX + 1, sh: maxY - minY + 1 };
         }
-      } catch (e) {}
+      } catch (e) { }
       return { canvas: oc, sx: 0, sy: 0, sw: sz, sh: sz };
     }
 
@@ -3242,7 +3269,7 @@
     }
 
     async function renderRichMenuJpegDataUrl_(variant) {
-      try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+      try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { }
       const isHk = variant === 'HOUSEKEEPER';
       const canvas = document.createElement('canvas');
       canvas.width = 2500;
@@ -3268,15 +3295,15 @@
       ];
       const row2 = variant === 'STAFF'
         ? [
-            { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
-            { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
-            { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
-          ]
+          { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
+          { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
+          { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
+        ]
         : [
-            { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'จัดแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
-            { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 เฉพาะหัวหน้างาน' },
-            { x: 1666, w: 834, icon: '⏰', title: 'งานเกินกำหนด', sub: 'ติดตามงานเลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👑 เฉพาะหัวหน้างาน' }
-          ];
+          { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'สร้างแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
+          { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 เฉพาะหัวหน้างาน' },
+          { x: 1666, w: 834, icon: '🆕', title: 'เปิดงานใหม่', sub: 'แจ้งงาน • มอบหมายทีมช่าง', c1: '#059669', c2: '#047857', badge: '👑 เฉพาะหัวหน้างาน' }
+        ];
 
       row1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
       row2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
@@ -4253,8 +4280,8 @@
             </td>
             <td class="px-3 py-2.5 text-right whitespace-nowrap">
               ${photos.length
-                ? `<button onclick="openRoutinePhotoLightbox(${idx})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200">📷 ดูภาพ (${photos.length})</button>`
-                : '<span class="text-xs text-slate-300">-</span>'}
+            ? `<button onclick="openRoutinePhotoLightbox(${idx})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200">📷 ดูภาพ (${photos.length})</button>`
+            : '<span class="text-xs text-slate-300">-</span>'}
             </td>
           </tr>
         `;

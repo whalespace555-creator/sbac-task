@@ -231,15 +231,79 @@
       font-weight: 800;
       cursor: pointer;
       text-align: center;
-      opacity: 0.9;
-      transition: all 0.14s ease;
+      opacity: 0.92;
+      transition: all 0.16s ease;
+    }
+
+    .color-btn-grid.has-selection .color-btn:not(.active) {
+      opacity: 0.34;
+      filter: grayscale(48%) brightness(0.92);
+      transform: scale(0.97);
+      box-shadow: none;
     }
 
     .color-btn.active {
       opacity: 1;
+      filter: none;
       border-color: #0f172a;
-      transform: scale(1.015);
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+      transform: scale(1.03);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.32), 0 0 0 2px rgba(255, 255, 255, 0.9) inset;
+    }
+
+    .status-filter-bar {
+      display: flex;
+      gap: 6px;
+      margin: 8px 0 6px;
+      flex-wrap: wrap;
+    }
+
+    .sf-pill {
+      flex: 1 1 auto;
+      padding: 7px 10px;
+      border-radius: 999px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      color: #475569;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.14s ease;
+    }
+
+    .sf-pill.active {
+      background: #0f172a;
+      border-color: #0f172a;
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+    }
+
+    .plan-banner {
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+
+    .plan-banner.admin {
+      background: #ecfdf5;
+      border: 1.5px solid #10b981;
+      color: #065f46;
+    }
+
+    .plan-banner.sup {
+      background: #eef2ff;
+      border: 1.5px solid #6366f1;
+      color: #3730a3;
+    }
+
+    .plan-banner.denied {
+      background: #fef2f2;
+      border: 1.5px solid #ef4444;
+      color: #991b1b;
     }
 
     .field-label {
@@ -854,6 +918,14 @@
           </div>
           <input id="taskSearch" type="search" class="input"
             placeholder="🔍 ค้นหารหัสงาน (เช่น J01), ชื่องาน, สถานที่..." oninput="renderTaskList('PROGRESS')">
+          <div id="statusFilterBar" class="status-filter-bar hidden">
+            <button type="button" id="btnSfMatched" class="sf-pill active" onclick="setProgressStatusFilter(true)">
+              🎯 เฉพาะ <span id="sfMatchedLabel">รอเริ่มงาน</span> (<span id="sfMatchedCount">0</span>)
+            </button>
+            <button type="button" id="btnSfAll" class="sf-pill" onclick="setProgressStatusFilter(false)">
+              📋 ดูทุกสถานะ (<span id="sfAllCount">0</span>)
+            </button>
+          </div>
           <div id="selectedTaskBar" class="job-selected-bar hidden">
             <div style="min-width:0;">
               <div id="selTaskMeta" style="font-size:12px;font-weight:800;color:#1d4ed8;"></div>
@@ -981,15 +1053,64 @@
         </div>
       </div>
 
+      <!-- MODE: PLAN (สร้างแผนมอบหมายงานล่วงหน้า 1 คลิกตรงจาก Rich Menu!) -->
+      <div id="panelPlan" class="hidden">
+        <div class="card">
+          <h2 class="card-title">
+            <span>📅 สร้างแผนมอบหมายงานล่วงหน้า</span>
+          </h2>
+          <div id="planRoleBanner" class="plan-banner sup"></div>
+          <div id="planFormFields">
+            <label class="field-label">📂 งานหลัก *</label>
+            <select id="plMainTask" class="select" onchange="onPlanMainTaskChange()"></select>
+            <input id="plNewMainTitle" type="text" class="input hidden" style="margin-top:8px;"
+              placeholder="✏️ พิมพ์ชื่องานหลักใหม่ (จะสร้างโฟลเดอร์ Drive ให้อัตโนมัติ)"
+              oninput="updateSendButtonState()">
+
+            <label class="field-label">📝 รายละเอียดงานที่จะมอบหมาย *</label>
+            <textarea id="plDescription" class="textarea"
+              placeholder="ระบุอาการ / รายละเอียดงานที่ต้องทำ..."
+              oninput="updateSendButtonState()"></textarea>
+
+            <div class="grid-2">
+              <div>
+                <label class="field-label">🏷️ รหัสงาน (แก้ได้)</label>
+                <input id="plJobCode" type="text" class="input" style="font-weight:800;text-transform:uppercase;"
+                  placeholder="เช่น J01" oninput="STATE.plJobCodeTouched = true;">
+              </div>
+              <div>
+                <label class="field-label">📅 วันที่ปฏิบัติงาน</label>
+                <input id="plScheduledDate" type="date" class="input">
+              </div>
+            </div>
+
+            <label class="field-label">📍 สถานที่ (แตะเลือกหรือพิมพ์เอง)</label>
+            <div id="plLocChips" class="chips-wrap"></div>
+            <input id="plLocation" type="text" class="input" style="margin-top:6px;"
+              placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
+
+            <label class="field-label">💬 หมายเหตุถึงช่าง / Admin (ไม่บังคับ)</label>
+            <input id="plRemarks" type="text" class="input" placeholder="เช่น เตรียมบันได, เบิกสายไฟก่อนเข้าหน้างาน">
+
+            <label class="field-label" style="margin-top:12px;">👷 เลือกช่างผู้รับผิดชอบ (1 คน หรือทีมหลายคน)</label>
+            <div id="plTeamPresetsWrap" class="chips-wrap hidden"></div>
+            <input id="plStaffSearch" type="search" class="input" style="margin-top:8px;min-height:40px;font-size:14px;"
+              placeholder="🔍 ค้นหาชื่อช่าง..." oninput="renderPlanHelpers()">
+            <div id="plSelectedSummary" style="font-size:12px;color:#1e3a8a;font-weight:700;margin-top:6px;"></div>
+            <div id="plStaffChips" class="chips-wrap"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- Optional Note -->
-      <div class="card">
+      <div id="noteCardWrap" class="card">
         <h2 class="card-title"><span id="noteTitle">💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)</span></h2>
         <textarea id="noteInput" class="textarea" maxlength="500"
           placeholder="พิมพ์รายละเอียดเพิ่มเติม (ถ้ามี)..."></textarea>
       </div>
 
       <!-- PHOTOS + LIVE STAMPED PREVIEW -->
-      <div class="card">
+      <div id="photoCardWrap" class="card">
         <h2 class="card-title">
           <span id="photoSectionTitle">📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span style="color:#dc2626;">*</span></span>
           <span id="photoCounter" class="badge-count">0/10</span>
@@ -1091,6 +1212,13 @@
       { tag: "ยกเลิกงาน", label: "❌ ยกเลิกงาน", bg: "#475569", supOnly: true }
     ];
 
+    // กฎกรองรายการงานย่อยอัตโนมัติตามปุ่มสถานะที่เลือกในหน้าอัปเดตงาน
+    const PROGRESS_STATUS_FILTER_MAP = {
+      "กำลังทำงาน": { match: ["รอดำเนินการ", "รอเริ่มงาน", "นัดหมายล่วงหน้า"], label: "รอเริ่มงาน" },
+      "เสร็จแล้วคับ": { match: ["กำลังดำเนินการ"], label: "กำลังดำเนินการ" },
+      "ปิดงาน": { match: ["รอตรวจรับ"], label: "รอตรวจรับ" }
+    };
+
     const ATTENDANCE_BUTTONS = [
       { tag: "มา", label: "🟢 มา (เข้างาน)", bg: "#16a34a" },
       { tag: "กลับ", label: "🔴 กลับ (เลิกงาน)", bg: "#dc2626" },
@@ -1128,13 +1256,19 @@
       maxPhotos: CONFIG.MAX_PHOTOS,
       enableAddress: true,
 
-      mode: "PROGRESS", // PROGRESS | ROUTINE | NEW_JOB | ATTENDANCE | FINANCE
+      mode: "PROGRESS", // PROGRESS | ROUTINE | NEW_JOB | ATTENDANCE | FINANCE | PLAN
       selectedStatus: "กำลังทำงาน",
+      progressFilterByStatus: true,
       selectedTask: null,
       selectedRoutine: null,
       njAssignees: [],
+      plAssignees: [],
+      planCutoffTime: "21:00",
+      plJobCodeTouched: false,
       finTargetStaff: [],
       urlPrefillApplied: false,
+      urlStatusPrefillApplied: false,
+      urlTaskPrefillApplied: false,
 
       previewCode: "",
       photos: [], // { uid, file, rawThumbUrl, stampedPreviewUrl, stampedData, source, captureDate, exifFound, rendering, status, errorMsg }
@@ -1388,6 +1522,7 @@
       STATE.presetLocations = boot.presetLocations || [];
       STATE.staffList = boot.staffList || [];
       STATE.teams = boot.teams || [];
+      STATE.planCutoffTime = boot.planCutoffTime || STATE.planCutoffTime || "21:00";
       STATE.maxPhotos = Math.min(CONFIG.MAX_PHOTOS, Number(boot.maxPhotos) || CONFIG.MAX_PHOTOS);
       STATE.enableAddress = boot.enableAddress !== false;
 
@@ -1426,9 +1561,10 @@
       syncTaskScopeButtons();
 
       // เติม dropdown งานหลัก (MainTasks) จากฐานข้อมูลจริง + ตัวเลือกเพิ่มงานหลักใหม่
-      mtSel.innerHTML =
+      const mtOptionsHtml =
         STATE.mainTasks.map(m => `<option value="${escapeHtml(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join("") +
         `<option value="__NEW__">➕ ไม่มีในรายการ (พิมพ์ชื่องานหลักใหม่...)</option>`;
+      mtSel.innerHTML = mtOptionsHtml;
       if (preserve && prevMtVal && (prevMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevMtVal))) {
         mtSel.value = prevMtVal;
       }
@@ -1436,14 +1572,34 @@
         document.getElementById("njJobCode").value = boot.suggestedJobCode || "J01";
       }
 
+      const plMtSel = document.getElementById("plMainTask");
+      if (plMtSel) {
+        const prevPlMtVal = plMtSel.value;
+        plMtSel.innerHTML = mtOptionsHtml;
+        if (preserve && prevPlMtVal && (prevPlMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevPlMtVal))) {
+          plMtSel.value = prevPlMtVal;
+        }
+      }
+      const plJcEl = document.getElementById("plJobCode");
+      if (plJcEl && (!preserve || !STATE.plJobCodeTouched)) {
+        plJcEl.value = boot.suggestedJobCode || "J01";
+      }
+      const plDateEl = document.getElementById("plScheduledDate");
+      if (plDateEl && !plDateEl.value) {
+        const tmr = new Date();
+        tmr.setDate(tmr.getDate() + 1);
+        const pTmr = getBangkokParts(tmr);
+        plDateEl.value = `${pTmr.year}-${pTmr.month}-${pTmr.day}`;
+      }
+
       if (preserve) {
-        STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE")) ? "ROUTINE" : prevMode;
+        STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE" || prevMode === "PLAN")) ? "ROUTINE" : prevMode;
         // ตรวจสอบว่าสถานะที่เลือกไว้ยังได้รับอนุญาตตามสิทธิ์จริงหรือไม่
         const allowedList = STATE.mode === "PROGRESS"
           ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
           : (STATE.mode === "FINANCE" ? FINANCE_BUTTONS.filter(b => !b.supOnly || sup)
             : (STATE.mode === "ROUTINE" ? ROUTINE_BUTTONS : ATTENDANCE_BUTTONS));
-        if (STATE.mode !== "NEW_JOB" && allowedList.some(b => b.tag === prevStatus)) {
+        if (STATE.mode !== "NEW_JOB" && STATE.mode !== "PLAN" && allowedList.some(b => b.tag === prevStatus)) {
           STATE.selectedStatus = prevStatus;
         } else if (STATE.mode === "PROGRESS") {
           STATE.selectedStatus = "กำลังทำงาน";
@@ -1468,7 +1624,7 @@
         renderStatusButtons();
       } else {
         const requestedTab = resolveRequestedTab();
-        if (requestedTab && !(isHk && (requestedTab === "PROGRESS" || requestedTab === "FINANCE"))) {
+        if (requestedTab && !(isHk && (requestedTab === "PROGRESS" || requestedTab === "FINANCE" || requestedTab === "PLAN"))) {
           switchMode(requestedTab);
         } else if (isHk) {
           switchMode("ROUTINE");
@@ -1477,16 +1633,15 @@
         }
       }
 
-      // รองรับลิงก์ปุ่มลัดจาก LINE Card ของ Admin (?tab=FINANCE&finTag=โอนเงินเรียบร้อย&target=ชื่อคนขับ)
-      if (!STATE.urlPrefillApplied) {
-        applyFinanceUrlPrefill(sup);
-      }
+      // รองรับลิงก์ปุ่มลัดจาก LINE Card (ทั้ง PROGRESS ?tab=PROGRESS&status=...&taskId=... และ FINANCE ?tab=FINANCE&finTag=...&target=...)
+      applyUrlPrefills(sup);
 
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
       renderRoutineList();
       renderFinTargetStaffChips();
       renderNewJobHelpers();
+      renderPlanHelpers();
       renderThumbnails();
       updateSendButtonState();
       if (preserve && STATE.photos.length > 0) schedulePreviewRefresh();
@@ -1510,29 +1665,81 @@
     }
 
     function resolveRequestedTab() {
-      const valid = ["PROGRESS", "ROUTINE", "NEW_JOB", "ATTENDANCE", "FINANCE"];
+      const valid = ["PROGRESS", "ROUTINE", "NEW_JOB", "ATTENDANCE", "FINANCE", "PLAN"];
       const tab = String(getUrlParamAny("tab") || "").trim().toUpperCase();
       return valid.includes(tab) ? tab : "";
     }
 
-    function applyFinanceUrlPrefill(sup) {
-      const finTag = String(getUrlParamAny("finTag") || "").trim();
-      const target = String(getUrlParamAny("target") || "").trim();
-      if (!finTag && !target) return;
-      if (STATE.mode !== "FINANCE") return;
-      if (finTag) {
-        const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
-        if (allowed.some(b => b.tag === finTag)) {
-          STATE.selectedStatus = finTag;
-          STATE.urlPrefillApplied = true;
+    function normalizeProgressStatusParam(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return "";
+      if (s === "ทำเสร็จแล้วครับ" || s === "เสร็จแล้วครับ") return "เสร็จแล้วคับ";
+      if (s === "ปิดงาน (100%)" || s === "ตรวจรับงาน" || s === "เสร็จสิ้น") return "ปิดงาน";
+      if (s === "เริ่มงาน" || s === "กำลังดำเนินการ") return "กำลังทำงาน";
+      return s;
+    }
+
+    function selectTaskObject(t) {
+      STATE.selectedTask = t || null;
+      const metaText = t ? `${t.job_code ? "🏷️ " + t.job_code + " · " : ""}📂 ${t.main_task_title}` : "";
+      const descText = t ? t.description : "";
+      ["selectedTaskBar", "finSelectedTaskBar"].forEach(id => document.getElementById(id).classList.toggle("hidden", !t));
+      document.getElementById("selTaskMeta").textContent = metaText;
+      document.getElementById("selTaskDesc").textContent = descText;
+      document.getElementById("finSelTaskMeta").textContent = metaText;
+      document.getElementById("finSelTaskDesc").textContent = descText;
+    }
+
+    function applyUrlPrefills(sup) {
+      // 1) ปุ่มลัดบนการ์ดงาน: ?tab=PROGRESS&status=กำลังทำงาน&taskId=T-...
+      if (STATE.mode === "PROGRESS") {
+        const rawSt = getUrlParamAny("status") || getUrlParamAny("statusTag");
+        const normSt = normalizeProgressStatusParam(rawSt);
+        if (normSt && !STATE.urlStatusPrefillApplied) {
+          const allowed = PROGRESS_BUTTONS.filter(b => !b.supOnly || sup);
+          if (allowed.some(b => b.tag === normSt)) {
+            STATE.selectedStatus = normSt;
+            STATE.urlStatusPrefillApplied = true;
+            renderStatusButtons();
+          }
+        }
+        const reqTaskId = String(getUrlParamAny("taskId") || "").trim();
+        if (reqTaskId && !STATE.urlTaskPrefillApplied) {
+          const found = (STATE.openTasks || []).find(t => String(t.task_id) === reqTaskId);
+          if (found) {
+            if (sup && !isTaskAssignedToMe(found)) {
+              STATE.taskScope = "ALL";
+              syncTaskScopeButtons();
+            }
+            const rule = PROGRESS_STATUS_FILTER_MAP[STATE.selectedStatus];
+            if (rule && !rule.match.includes(String(found.status || "").trim()) && !rule.match.includes(String(found.status_label || "").trim())) {
+              STATE.progressFilterByStatus = false;
+            }
+            selectTaskObject(found);
+            STATE.urlTaskPrefillApplied = true;
+          }
         }
       }
-      if (target) {
-        STATE.finTargetStaff = [target];
-        STATE.urlPrefillApplied = true;
+
+      // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&target=ชื่อคนขับ
+      if (STATE.mode === "FINANCE" && !STATE.urlPrefillApplied) {
+        const finTag = String(getUrlParamAny("finTag") || "").trim();
+        const target = String(getUrlParamAny("target") || "").trim();
+        if (!finTag && !target) return;
+        if (finTag) {
+          const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
+          if (allowed.some(b => b.tag === finTag)) {
+            STATE.selectedStatus = finTag;
+            STATE.urlPrefillApplied = true;
+          }
+        }
+        if (target) {
+          STATE.finTargetStaff = [target];
+          STATE.urlPrefillApplied = true;
+        }
+        renderStatusButtons();
+        renderFinTargetStaffChips();
       }
-      renderStatusButtons();
-      renderFinTargetStaffChips();
     }
 
     function setTaskScope(scope) {
@@ -1614,6 +1821,10 @@
       return r === "ADMIN" || r === "SUPERVISOR";
     }
 
+    function isAdminOnly() {
+      return String((STATE.staff && STATE.staff.role) || "").toUpperCase() === "ADMIN";
+    }
+
     function switchMode(newMode) {
       STATE.mode = newMode;
       document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === newMode));
@@ -1622,6 +1833,15 @@
       document.getElementById("panelNewJob").classList.toggle("hidden", newMode !== "NEW_JOB");
       document.getElementById("panelAttendance").classList.toggle("hidden", newMode !== "ATTENDANCE");
       document.getElementById("panelFinance").classList.toggle("hidden", newMode !== "FINANCE");
+      const planPanel = document.getElementById("panelPlan");
+      if (planPanel) planPanel.classList.toggle("hidden", newMode !== "PLAN");
+
+      // โหมดส่งแผนงานล่วงหน้า (?tab=PLAN) ไม่ต้องแนบรูป/หมายเหตุด้านล่าง
+      const isPlan = (newMode === "PLAN");
+      const noteWrap = document.getElementById("noteCardWrap");
+      const photoWrap = document.getElementById("photoCardWrap");
+      if (noteWrap) noteWrap.classList.toggle("hidden", isPlan);
+      if (photoWrap) photoWrap.classList.toggle("hidden", isPlan);
 
       if (newMode === "PROGRESS") STATE.selectedStatus = "กำลังทำงาน";
       else if (newMode === "ROUTINE") STATE.selectedStatus = "เสร็จแล้ว";
@@ -1637,36 +1857,46 @@
             : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
 
       renderStatusButtons();
+      renderTaskList("PROGRESS");
       renderRoutineList();
       renderFinTargetStaffChips();
+      renderPlanHelpers();
       updateSendButtonState();
-      schedulePreviewRefresh();
+      if (!isPlan) schedulePreviewRefresh();
       showFormAlert("");
     }
 
     function renderStatusButtons() {
       const sup = isSupOrAdmin();
       const progList = PROGRESS_BUTTONS.filter(b => !b.supOnly || sup);
-      document.getElementById("progressStatusGrid").innerHTML = progList.map((b, i) => `
+      const progGrid = document.getElementById("progressStatusGrid");
+      progGrid.innerHTML = progList.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "PROGRESS" && STATE.selectedStatus === b.tag ? "active" : ""}"
           style="background:${b.bg};" onclick="pickStatus('PROGRESS', ${i})">${b.label}</button>
       `).join("");
+      progGrid.classList.toggle("has-selection", STATE.mode === "PROGRESS" && progList.some(b => b.tag === STATE.selectedStatus));
 
-      document.getElementById("routineStatusGrid").innerHTML = ROUTINE_BUTTONS.map((b, i) => `
+      const rtGrid = document.getElementById("routineStatusGrid");
+      rtGrid.innerHTML = ROUTINE_BUTTONS.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "ROUTINE" && STATE.selectedStatus === b.tag ? "active" : ""}"
           style="background:${b.bg};" onclick="pickStatus('ROUTINE', ${i})">${b.label}</button>
       `).join("");
+      rtGrid.classList.toggle("has-selection", STATE.mode === "ROUTINE" && ROUTINE_BUTTONS.some(b => b.tag === STATE.selectedStatus));
 
-      document.getElementById("attendanceBtnGrid").innerHTML = ATTENDANCE_BUTTONS.map((b, i) => `
+      const attGrid = document.getElementById("attendanceBtnGrid");
+      attGrid.innerHTML = ATTENDANCE_BUTTONS.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "ATTENDANCE" && STATE.selectedStatus === b.tag ? "active" : ""}"
           style="background:${b.bg};" onclick="pickStatus('ATTENDANCE', ${i})">${b.label}</button>
       `).join("");
+      attGrid.classList.toggle("has-selection", STATE.mode === "ATTENDANCE" && ATTENDANCE_BUTTONS.some(b => b.tag === STATE.selectedStatus));
 
       const finList = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
-      document.getElementById("financeBtnGrid").innerHTML = finList.map((b, i) => `
+      const finGrid = document.getElementById("financeBtnGrid");
+      finGrid.innerHTML = finList.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "FINANCE" && STATE.selectedStatus === b.tag ? "active" : ""}"
           style="background:${b.bg};" onclick="pickStatus('FINANCE', ${i})">${b.label}</button>
       `).join("");
+      finGrid.classList.toggle("has-selection", STATE.mode === "FINANCE" && finList.some(b => b.tag === STATE.selectedStatus));
     }
 
     function pickStatus(mode, idx) {
@@ -1677,6 +1907,10 @@
           : (mode === "ATTENDANCE" ? ATTENDANCE_BUTTONS : FINANCE_BUTTONS.filter(b => !b.supOnly || sup)));
       if (!list[idx]) return;
       STATE.selectedStatus = list[idx].tag;
+      if (mode === "PROGRESS") {
+        // เมื่อเปลี่ยนปุ่มสถานะ ให้เปิดกรองเฉพาะสถานะที่ตรงโดยอัตโนมัติ (ยังกดสลับดูทุกสถานะได้เสมอ)
+        STATE.progressFilterByStatus = true;
+      }
       document.getElementById("noteTitle").textContent =
         mode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ"
           ? "💬 ระบุรายละเอียดการมาทำงาน / การลา *"
@@ -1684,9 +1918,15 @@
             ? "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *"
             : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
       renderStatusButtons();
+      if (mode === "PROGRESS") renderTaskList("PROGRESS");
       renderFinTargetStaffChips();
       updateSendButtonState();
       schedulePreviewRefresh();
+    }
+
+    function setProgressStatusFilter(onlyMatched) {
+      STATE.progressFilterByStatus = Boolean(onlyMatched);
+      renderTaskList("PROGRESS");
     }
 
     function isRoutineAssignedToMe(r) {
@@ -1813,7 +2053,7 @@
       const q = ((searchEl && searchEl.value) || "").trim().toLowerCase();
       const onlyMine = !isSupOrAdmin() || STATE.taskScope === "MINE";
 
-      const filtered = STATE.openTasks
+      const baseList = STATE.openTasks
         .filter(t => (!onlyMine || isTaskAssignedToMe(t)))
         .filter(t => !q || `${t.job_code} ${t.description} ${t.main_task_title} ${t.location} ${t.assignee}`.toLowerCase().includes(q))
         .sort((a, b) => {
@@ -1821,18 +2061,42 @@
           return (isTaskAssignedToMe(b) ? 1 : 0) - (isTaskAssignedToMe(a) ? 1 : 0);
         });
 
-      if (!isFin) document.getElementById("openTaskCountBadge").textContent = filtered.length + " งาน";
+      let filtered = baseList;
+      let activeRule = null;
+      if (!isFin) {
+        activeRule = PROGRESS_STATUS_FILTER_MAP[STATE.selectedStatus] || null;
+        const sfBar = document.getElementById("statusFilterBar");
+        if (activeRule && sfBar) {
+          const matchedList = baseList.filter(t =>
+            activeRule.match.includes(String(t.status || "").trim()) ||
+            activeRule.match.includes(String(t.status_label || "").trim())
+          );
+          sfBar.classList.remove("hidden");
+          document.getElementById("sfMatchedLabel").textContent = activeRule.label;
+          document.getElementById("sfMatchedCount").textContent = matchedList.length;
+          document.getElementById("sfAllCount").textContent = baseList.length;
+          document.getElementById("btnSfMatched").classList.toggle("active", STATE.progressFilterByStatus);
+          document.getElementById("btnSfAll").classList.toggle("active", !STATE.progressFilterByStatus);
+          filtered = STATE.progressFilterByStatus ? matchedList : baseList;
+        } else if (sfBar) {
+          sfBar.classList.add("hidden");
+        }
+        document.getElementById("openTaskCountBadge").textContent = filtered.length + " งาน";
+      }
 
       if (!filtered.length) {
-        let emptyMsg = "ไม่พบรายการงานที่เปิดอยู่";
+        let emptyHtml = "ไม่พบรายการงานที่เปิดอยู่";
         if (STATE.staff && STATE.staff.isLinked === false) {
-          emptyMsg = "⚠️ บัญชี LINE นี้ยังไม่ได้ผูกในระบบ — กรุณาพิมพ์ /myid ในแชท LINE ส่งให้ Admin เพิ่มชื่อในหน้าทีมงานครับ";
+          emptyHtml = "⚠️ บัญชี LINE นี้ยังไม่ได้ผูกในระบบ — กรุณาพิมพ์ /myid ในแชท LINE ส่งให้ Admin เพิ่มชื่อในหน้าทีมงานครับ";
+        } else if (!isFin && activeRule && STATE.progressFilterByStatus && baseList.length > 0) {
+          emptyHtml = `ไม่พบงานสถานะ <b>"${escapeHtml(activeRule.label)}"</b> ในขณะนี้<br>` +
+            `<button type="button" class="sf-pill active" style="margin-top:8px;padding:7px 14px;" onclick="setProgressStatusFilter(false)">📋 ดูงานทุกสถานะ (${baseList.length} งาน)</button>`;
         } else if (onlyMine && !q) {
-          emptyMsg = isSupOrAdmin()
+          emptyHtml = isSupOrAdmin()
             ? "🎉 คุณไม่มีงานค้างส่วนตัวในขณะนี้ — แตะปุ่ม \"🌐 งานทั้งหมด\" ด้านบนเพื่อดูงานของทีมได้ครับ"
             : "🎉 คุณไม่มีงานค้างที่ได้รับมอบหมายในขณะนี้ครับ";
         }
-        wrapEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:13px;color:#64748b;line-height:1.5;">${emptyMsg}</div>`;
+        wrapEl.innerHTML = `<div style="padding:14px;text-align:center;font-size:13px;color:#64748b;line-height:1.5;">${emptyHtml}</div>`;
         return;
       }
 
@@ -1860,16 +2124,7 @@
     function pickTask(targetMode, idx) {
       const list = targetMode === "FINANCE" ? STATE._finFiltered : STATE._progFiltered;
       const t = (list && list[idx]) || null;
-      STATE.selectedTask = t;
-
-      const metaText = t ? `${t.job_code ? "🏷️ " + t.job_code + " · " : ""}📂 ${t.main_task_title}` : "";
-      const descText = t ? t.description : "";
-
-      ["selectedTaskBar", "finSelectedTaskBar"].forEach(id => document.getElementById(id).classList.toggle("hidden", !t));
-      document.getElementById("selTaskMeta").textContent = metaText;
-      document.getElementById("selTaskDesc").textContent = descText;
-      document.getElementById("finSelTaskMeta").textContent = metaText;
-      document.getElementById("finSelTaskDesc").textContent = descText;
+      selectTaskObject(t);
 
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
@@ -1942,6 +2197,94 @@
       if (pos > -1) STATE.njAssignees.splice(pos, 1);
       else STATE.njAssignees.push(s.name);
       renderNewJobHelpers();
+    }
+
+    // ---- ADVANCE PLAN MODE (?tab=PLAN) HELPERS ----
+    function onPlanMainTaskChange() {
+      const isNew = document.getElementById("plMainTask").value === "__NEW__";
+      document.getElementById("plNewMainTitle").classList.toggle("hidden", !isNew);
+      updateSendButtonState();
+    }
+
+    function renderPlanHelpers() {
+      const banner = document.getElementById("planRoleBanner");
+      const fieldsWrap = document.getElementById("planFormFields");
+      if (!banner || !fieldsWrap) return;
+
+      const sup = isSupOrAdmin();
+      const admin = isAdminOnly();
+      if (!sup) {
+        banner.className = "plan-banner denied";
+        banner.innerHTML = '⛔ เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่สร้างแผนงานล่วงหน้าได้ครับ<br><button type="button" class="sf-pill active" style="margin-top:8px;" onclick="switchMode(\'PROGRESS\')">📋 ไปที่หน้าอัปเดตงาน</button>';
+        fieldsWrap.classList.add("hidden");
+        return;
+      }
+      fieldsWrap.classList.remove("hidden");
+      if (admin) {
+        banner.className = "plan-banner admin";
+        banner.innerHTML = "🛡️ <b>สิทธิ์ Admin:</b> สร้างและส่งการ์ดมอบหมายงานเข้า LINE ช่างได้ทันที (ไม่ต้องรออนุมัติ)";
+      } else {
+        banner.className = "plan-banner sup";
+        banner.innerHTML = `📅 <b>สิทธิ์หัวหน้างาน:</b> ส่งแผนขออนุมัติ Admin (หาก Admin ไม่ดำเนินการ ระบบส่งช่างอัตโนมัติเวลา <b>${escapeHtml(STATE.planCutoffTime || "21:00")} น.</b>)`;
+      }
+
+      const curLoc = (document.getElementById("plLocation").value || "").trim();
+      document.getElementById("plLocChips").innerHTML = STATE.presetLocations.map((loc, i) => `
+        <button type="button" class="chip-btn ${curLoc === loc ? "active" : ""}" onclick="pickPlanLocation(${i})">📍 ${escapeHtml(loc)}</button>
+      `).join("");
+
+      const tmWrap = document.getElementById("plTeamPresetsWrap");
+      if (STATE.teams.length > 0) {
+        tmWrap.classList.remove("hidden");
+        tmWrap.innerHTML = STATE.teams.map((tm, i) => `
+          <button type="button" class="chip-btn team" onclick="applyPlanTeam(${i})">🤝 ${escapeHtml(tm.name)} (${tm.members.length})</button>
+        `).join("");
+      } else {
+        tmWrap.classList.add("hidden");
+      }
+
+      const sumEl = document.getElementById("plSelectedSummary");
+      if (sumEl) {
+        sumEl.innerHTML = STATE.plAssignees.length > 0
+          ? `เลือกแล้ว ${STATE.plAssignees.length} คน: ` + STATE.plAssignees.map((n, i) => (i === 0 ? "⭐ " : "") + escapeHtml(n)).join(", ")
+          : `<span style="color:#64748b;font-weight:500;">ยังไม่ได้เลือกช่าง (แตะชื่อด้านล่างเพื่อเลือกได้ 1 คนหรือหลายคน)</span>`;
+      }
+
+      const q = ((document.getElementById("plStaffSearch") && document.getElementById("plStaffSearch").value) || "").trim().toLowerCase();
+      document.getElementById("plStaffChips").innerHTML = STATE.staffList
+        .map((s, i) => ({ s, i }))
+        .filter(({ s }) => !q || String(s.name || "").toLowerCase().includes(q))
+        .map(({ s, i }) => {
+          const pos = STATE.plAssignees.indexOf(s.name);
+          const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");
+          const dot = s.workload === 0 ? "🟢" : (s.workload <= 3 ? "🟡" : "🔴");
+          return `<button type="button" class="chip-btn ${cls}" onclick="togglePlanStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
+        }).join("");
+    }
+
+    function pickPlanLocation(idx) {
+      const loc = STATE.presetLocations[idx] || "";
+      const inp = document.getElementById("plLocation");
+      inp.value = inp.value === loc ? "" : loc;
+      renderPlanHelpers();
+    }
+
+    function applyPlanTeam(idx) {
+      const tm = STATE.teams[idx];
+      if (!tm) return;
+      STATE.plAssignees = tm.members.slice();
+      renderPlanHelpers();
+      updateSendButtonState();
+    }
+
+    function togglePlanStaff(idx) {
+      const s = STATE.staffList[idx];
+      if (!s) return;
+      const pos = STATE.plAssignees.indexOf(s.name);
+      if (pos > -1) STATE.plAssignees.splice(pos, 1);
+      else STATE.plAssignees.push(s.name);
+      renderPlanHelpers();
+      updateSendButtonState();
     }
 
     // ========================================================================
@@ -2114,7 +2457,12 @@
       }
 
       let valid = (STATE.photos.length > 0 || photoOptional) && !STATE.uploading;
-      if (STATE.mode === "PROGRESS") {
+      if (STATE.mode === "PLAN") {
+        const mtVal = document.getElementById("plMainTask") ? document.getElementById("plMainTask").value : "";
+        const newMt = document.getElementById("plNewMainTitle") ? (document.getElementById("plNewMainTitle").value || "").trim() : "";
+        const desc = document.getElementById("plDescription") ? (document.getElementById("plDescription").value || "").trim() : "";
+        valid = isSupOrAdmin() && !STATE.uploading && Boolean(desc) && (mtVal !== "__NEW__" || Boolean(newMt));
+      } else if (STATE.mode === "PROGRESS") {
         valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedTask);
       } else if (STATE.mode === "ROUTINE") {
         valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedRoutine);
@@ -2128,15 +2476,24 @@
       }
       btn.disabled = !valid;
 
-      if (STATE.demoMode) {
-        btn.textContent = STATE.photos.length > 0
-          ? `🧪 ทดสอบส่ง (${STATE.photos.length} รูป — Preview Mode)`
-          : (photoOptional ? `🧪 ทดสอบบันทึก (ไม่แนบภาพ)` : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน");
+      if (STATE.mode === "PLAN") {
+        const cnt = STATE.plAssignees.length;
+        btn.style.background = isAdminOnly() ? "#059669" : "#4338ca";
+        btn.textContent = isAdminOnly()
+          ? `🚀 สร้างและมอบหมายงานทันที (${cnt} คน)`
+          : `📤 ส่งแผนงานขออนุมัติ Admin (${cnt} คน)`;
       } else {
-        const noPhotoLabel = STATE.mode === "NEW_JOB" ? "🗓️ บันทึกนัดหมายล่วงหน้า (ไม่แนบภาพ)" : `📤 บันทึก "${STATE.selectedStatus}" (ไม่แนบภาพ)`;
-        btn.textContent = STATE.photos.length > 0
-          ? `📤 ส่งภาพและบันทึกเข้าระบบ (${STATE.photos.length} รูป)`
-          : (photoOptional ? noPhotoLabel : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง");
+        btn.style.background = "";
+        if (STATE.demoMode) {
+          btn.textContent = STATE.photos.length > 0
+            ? `🧪 ทดสอบส่ง (${STATE.photos.length} รูป — Preview Mode)`
+            : (photoOptional ? `🧪 ทดสอบบันทึก (ไม่แนบภาพ)` : "📷 เลือกรูปเพื่อดูตัวอย่างลายน้ำก่อน");
+        } else {
+          const noPhotoLabel = STATE.mode === "NEW_JOB" ? "🗓️ บันทึกนัดหมายล่วงหน้า (ไม่แนบภาพ)" : `📤 บันทึก "${STATE.selectedStatus}" (ไม่แนบภาพ)`;
+          btn.textContent = STATE.photos.length > 0
+            ? `📤 ส่งภาพและบันทึกเข้าระบบ (${STATE.photos.length} รูป)`
+            : (photoOptional ? noPhotoLabel : "📤 เลือกข้อมูลและถ่ายรูปก่อนส่ง");
+        }
       }
     }
 
@@ -2442,6 +2799,10 @@
     }
 
     async function startSubmission() {
+      if (STATE.mode === "PLAN") {
+        await submitPlanMode();
+        return;
+      }
       if (STATE.mode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ" && !(document.getElementById("noteInput").value || "").trim()) {
         showFormAlert("กรุณากรอกรายละเอียดเพิ่มเติมในช่องหมายเหตุก่อนส่งครับ");
         return;
@@ -2507,6 +2868,98 @@
       });
       renderUploadList();
       await uploadPendingPhotos();
+    }
+
+    async function submitPlanMode() {
+      if (!isSupOrAdmin()) {
+        showFormAlert("⛔ เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่สร้างแผนงานล่วงหน้าได้ครับ");
+        return;
+      }
+      const mtSelVal = document.getElementById("plMainTask").value;
+      const newMainTitle = mtSelVal === "__NEW__" ? (document.getElementById("plNewMainTitle").value || "").trim() : "";
+      const desc = (document.getElementById("plDescription").value || "").trim();
+      if (!desc) { showFormAlert("กรุณากรอกรายละเอียดงานก่อนส่งครับ"); return; }
+      if (mtSelVal === "__NEW__" && !newMainTitle) { showFormAlert("กรุณาระบุชื่องานหลักใหม่ก่อนส่งครับ"); return; }
+
+      if (STATE.demoMode) {
+        alert("🧪 โหมดทดสอบ: พร้อมสร้างแผนงานล่วงหน้าแล้วครับ");
+        return;
+      }
+
+      if (!STATE.idToken && STATE.authPromise) {
+        showFormAlert("⏳ กำลังยืนยันตัวตน LINE สักครู่...");
+        const authOk = await STATE.authPromise;
+        showFormAlert("");
+        if (!authOk || !STATE.idToken) return;
+      }
+
+      STATE.uploading = true;
+      updateSendButtonState();
+      document.getElementById("screenForm").classList.add("hidden");
+      document.getElementById("footerBar").classList.add("hidden");
+      document.getElementById("screenUpload").classList.remove("hidden");
+      document.getElementById("retryActions").classList.add("hidden");
+      document.getElementById("uploadErrorBanner").classList.add("hidden");
+      document.getElementById("uploadList").innerHTML = "";
+      document.getElementById("uploadProgressBadge").textContent = "1/1";
+      document.getElementById("progressBarFill").style.width = "60%";
+      document.getElementById("uploadHeading").textContent = isAdminOnly()
+        ? "🚀 กำลังสร้างและส่งการ์ดงานเข้า LINE ช่าง..."
+        : "📤 กำลังส่งแผนงานขออนุมัติ Admin...";
+      document.getElementById("uploadCodeInfo").textContent = "📅 แผนมอบหมายงานล่วงหน้า";
+
+      try {
+        const res = await callApi({
+          psAction: "submitPlan",
+          submissionId: generateUuidV4(),
+          mainTaskId: mtSelVal === "__NEW__" ? "" : mtSelVal,
+          newMainTaskTitle: newMainTitle,
+          description: desc,
+          jobCode: (document.getElementById("plJobCode").value || "").trim(),
+          scheduledDate: document.getElementById("plScheduledDate").value || "",
+          location: (document.getElementById("plLocation").value || "").trim(),
+          remarks: (document.getElementById("plRemarks").value || "").trim(),
+          assignees: STATE.plAssignees
+        });
+        STATE.uploading = false;
+        if (!res || !res.ok) {
+          throw new Error((res && res.message) || "ส่งแผนงานไม่สำเร็จ กรุณาลองใหม่");
+        }
+        document.getElementById("progressBarFill").style.width = "100%";
+        document.getElementById("screenUpload").classList.add("hidden");
+        document.getElementById("successCode").textContent = res.jobCode || "OK";
+        const autoTxt = res.autoApproved
+          ? `<b style="color:#15803d;">🛡️ สิทธิ์ Admin: สร้างและส่งการ์ดงานเข้า LINE ช่างทุกคนทันทีแล้ว!</b><br>`
+          : `<b style="color:#4338ca;">📤 ส่งแผนงานขออนุมัติ Admin เรียบร้อย!</b><br>⏰ ตัดรอบส่งช่างอัตโนมัติ: <b>${escapeHtml(res.cutoffAt || STATE.planCutoffTime)}</b><br>`;
+        document.getElementById("successDetails").innerHTML =
+          autoTxt +
+          `📝 งาน: <b>${escapeHtml(desc)}</b><br>` +
+          `🤝 ทีมช่าง: <b>${escapeHtml(res.assigneeDisplay || "ยังไม่ระบุ")}</b><br>` +
+          `🕒 เวลาเซิร์ฟเวอร์: <b>${escapeHtml(res.serverTime ? toThaiDisplayDate(new Date(res.serverTime)) : "-")}</b>`;
+        document.getElementById("successFlags").classList.add("hidden");
+        document.getElementById("screenSuccess").classList.remove("hidden");
+
+        // ซิงก์แคชในเครื่องแบบเงียบๆ
+        callApi({ psAction: "bootstrap" })
+          .then(freshBoot => {
+            if (freshBoot && freshBoot.ok) {
+              saveCachedBootstrap(freshBoot);
+              STATE.openTasks = freshBoot.openTasks || STATE.openTasks;
+              STATE.mainTasks = freshBoot.mainTasks || STATE.mainTasks;
+              if (freshBoot.suggestedJobCode && document.getElementById("plJobCode") && !STATE.plJobCodeTouched) {
+                document.getElementById("plJobCode").value = freshBoot.suggestedJobCode;
+              }
+            }
+          })
+          .catch(() => { });
+      } catch (err) {
+        STATE.uploading = false;
+        document.getElementById("screenUpload").classList.add("hidden");
+        document.getElementById("screenForm").classList.remove("hidden");
+        document.getElementById("footerBar").classList.remove("hidden");
+        updateSendButtonState();
+        showFormAlert(err && err.message ? err.message : "ส่งแผนงานไม่สำเร็จ");
+      }
     }
 
     async function retryFailedPhotos() {
@@ -2794,8 +3247,12 @@
       STATE.previewCode = generateVerificationCode();
       STATE.activeBatch = null;
       STATE.njJobCodeTouched = false;
+      STATE.plJobCodeTouched = false;
+      STATE.plAssignees = [];
       document.getElementById("noteInput").value = "";
       document.getElementById("njDescription").value = "";
+      if (document.getElementById("plDescription")) document.getElementById("plDescription").value = "";
+      if (document.getElementById("plRemarks")) document.getElementById("plRemarks").value = "";
       if (document.getElementById("njScheduledAt")) document.getElementById("njScheduledAt").value = "";
       STATE.selectedRoutine = null;
       if (document.getElementById("selectedRoutineBar")) document.getElementById("selectedRoutineBar").classList.add("hidden");
@@ -2805,6 +3262,7 @@
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
       renderRoutineList();
+      renderPlanHelpers();
       renderThumbnails();
       updateSendButtonState();
       refreshGpsLocation(false);
