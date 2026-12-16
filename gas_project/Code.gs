@@ -179,6 +179,10 @@ function setupDatabase() {
     ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
+    ['WORK_START_TIME', '08:00', 'เวลาเข้างานมาตรฐานสำรองสำหรับคำนวณชั่วโมงทำงานจริง (HH:mm เช่น 08:00)'],
+    ['WORK_END_TIME', '17:00', 'เวลาเลิกงานมาตรฐานสำรองสำหรับคำนวณชั่วโมงทำงานจริง (HH:mm เช่น 17:00)'],
+    ['LUNCH_START_TIME', '12:00', 'เวลาเริ่มพักเที่ยงสำหรับหักชั่วโมงพัก (HH:mm เช่น 12:00)'],
+    ['LUNCH_END_TIME', '13:00', 'เวลาสิ้นสุดพักเที่ยงสำหรับหักชั่วโมงพัก (HH:mm เช่น 13:00)'],
     ['PRESET_LOCATIONS', '', 'รายชื่อสถานที่ของหน่วยงาน (ขึ้นบรรทัดใหม่หรือคั่นด้วย , — เว้นว่างจะใช้ค่าเริ่มต้นในโค้ด)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
@@ -633,7 +637,9 @@ function getReportData(token) {
     .filter(t => Boolean(activeMainMap[String(t.main_task_id)]))
     .map(t => ({
       ...t,
-      progress: Number(t.progress) || 0
+      progress: Number(t.progress) || 0,
+      rework_count: Number(t.rework_count) || 0,
+      is_hidden: isTrue_(t.is_hidden)
     }));
 
   const logs = getSheetObjects_(SHEETS.TASK_LOGS).map(l => {
@@ -666,14 +672,66 @@ function getReportData(token) {
     viewUrl: a.photo_url || (a.photo_file_id ? ('https://drive.google.com/file/d/' + a.photo_file_id + '/view') : '')
   }));
 
+  // โหลดข้อมูลงานประจำ (RoutineTemplates + RoutineLogs) สำหรับรายงานงานประจำและ Executive Summary
+  let routineTemplates = [];
+  let routineLogs = [];
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss.getSheetByName(SHEETS.ROUTINE_TEMPLATES)) {
+      routineTemplates = getSheetObjects_(SHEETS.ROUTINE_TEMPLATES)
+        .filter(r => isTrue_(r.is_active))
+        .map(r => ({
+          routine_id: String(r.routine_id || ''),
+          title: String(r.title || '').trim(),
+          location: String(r.location || '').trim(),
+          assignee: String(r.assignee || '').trim(),
+          frequency: String(r.frequency || 'DAILY').trim().toUpperCase(),
+          days_of_week: String(r.days_of_week || 'MON,TUE,WED,THU,FRI,SAT').trim(),
+          due_time: String(r.due_time || '17:00').trim()
+        }));
+    }
+    if (ss.getSheetByName(SHEETS.ROUTINE_LOGS)) {
+      routineLogs = getSheetObjects_(SHEETS.ROUTINE_LOGS).map(l => {
+        let pUrls = [];
+        try { pUrls = l.photo_urls ? JSON.parse(l.photo_urls) : []; } catch (e) {
+          if (l.photo_urls) pUrls = [String(l.photo_urls)];
+        }
+        const cleanUrls = (Array.isArray(pUrls) ? pUrls : []).filter(Boolean);
+        return {
+          log_id: String(l.log_id || ''),
+          routine_id: String(l.routine_id || ''),
+          work_date: String(l.work_date || '').slice(0, 10),
+          title: String(l.title || ''),
+          location: String(l.location || ''),
+          staff_name: String(l.staff_name || ''),
+          status: String(l.status || 'เสร็จแล้ว'),
+          photo_urls: cleanUrls,
+          verification_code: String(l.verification_code || ''),
+          note: String(l.note || ''),
+          created_at: String(l.created_at || '')
+        };
+      });
+    }
+  } catch (rtErr) {
+    Logger.log('getReportData routine warn: ' + rtErr.message);
+  }
+
   return {
     success: true,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
+    workHoursConfig: {
+      workStart: String(settings['WORK_START_TIME'] || '08:00').trim() || '08:00',
+      workEnd: String(settings['WORK_END_TIME'] || '17:00').trim() || '17:00',
+      lunchStart: String(settings['LUNCH_START_TIME'] || '12:00').trim() || '12:00',
+      lunchEnd: String(settings['LUNCH_END_TIME'] || '13:00').trim() || '13:00'
+    },
     mainTasks: mainTasks,
     subTasks: subTasks,
     logs: logs,
     attendance: attendance,
+    routineTemplates: routineTemplates,
+    routineLogs: routineLogs,
     staffList: staffList
   };
 }
@@ -1741,6 +1799,7 @@ function saveSystemSettings(token, payload) {
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
     'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
+    'WORK_START_TIME', 'WORK_END_TIME', 'LUNCH_START_TIME', 'LUNCH_END_TIME',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {

@@ -479,61 +479,77 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <label
-              class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
               <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()"
                 class="w-4 h-4 accent-blue-700">
-              📷 แสดงภาพตัวอย่าง (Before/After) ในตาราง & PDF
+              📷 แสดงภาพในตาราง/PDF
             </label>
+            <label title="หักช่วงเวลาที่ใบงานค้างสถานะ รออะไหล่ / ติดปัญหา / รอตัดสินใจ ออกจากชั่วโมงทำงานจริงของช่าง"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 cursor-pointer">
+              <input id="rptExcludeWait" type="checkbox" checked onchange="renderActiveReport()"
+                class="w-4 h-4 accent-amber-600">
+              ⏸️ หักเวลารออะไหล่/ติดปัญหา
+            </label>
+            <button onclick="exportActiveReportCsv()"
+              class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow transition">
+              📥 Excel (CSV)
+            </button>
             <button onclick="printReportCenterPdf()"
-              class="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold shadow transition">
-              🖨️ พิมพ์ / บันทึกเป็น PDF
+              class="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs sm:text-sm font-semibold shadow transition">
+              🖨️ พิมพ์ / PDF
             </button>
           </div>
         </div>
 
         <!-- Date Range Presets + Custom Date Picker -->
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <span class="text-xs font-semibold text-slate-600 mr-1">📅 ช่วงเวลา:</span>
           <button type="button" data-preset="all" onclick="setReportDatePreset('all')"
-            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
           <button type="button" data-preset="today" onclick="setReportDatePreset('today')"
-            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
+          <button type="button" data-preset="3days" onclick="setReportDatePreset('3days')"
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">3 วันล่าสุด</button>
+          <button type="button" data-preset="this_week" onclick="setReportDatePreset('this_week')"
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">สัปดาห์นี้</button>
           <button type="button" data-preset="week" onclick="setReportDatePreset('week')"
-            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7
-            วันล่าสุด</button>
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7 วันล่าสุด</button>
           <button type="button" data-preset="month" onclick="setReportDatePreset('month')"
-            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
           <button type="button" data-preset="last_month" onclick="setReportDatePreset('last_month')"
-            class="rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
+          <button type="button" data-preset="year" onclick="setReportDatePreset('year')"
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">ปีนี้</button>
 
           <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-            <span class="text-xs text-slate-500">ระบุเอง:</span>
+            <span class="text-xs text-slate-500">กำหนดเอง:</span>
             <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()"
-              class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+              class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
             <span class="text-xs text-slate-400">ถึง</span>
             <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()"
-              class="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white">
+              class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
           </div>
         </div>
 
         <!-- Secondary Filters & Report Tabs -->
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div class="flex flex-wrap gap-1.5">
+            <button onclick="switchReportTab('executive')" id="rptTabBtn-executive"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-900 text-white">👔 1. สรุปผู้บริหาร</button>
             <button onclick="switchReportTab('summary')" id="rptTabBtn-summary"
-              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white">📂 1.
-              สรุปตามงานหลัก</button>
-            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail"
-              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋
-              2. รายการงาน & ภาพ Before-After</button>
-            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues"
-              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨
-              3. งานค้าง / ติดปัญหา / รอตรวจ</button>
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📂 2. วิเคราะห์งานหลัก</button>
             <button onclick="switchReportTab('staff')" id="rptTabBtn-staff"
-              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">👷
-              4. ภาระงานรายบุคคล</button>
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">⏱️ 3. ชั่วโมงทำงาน & ผลงานช่าง</button>
+            <button onclick="switchReportTab('routine')" id="rptTabBtn-routine"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🔁 4. งานประจำ</button>
+            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋 5. รายการงาน & ภาพ</button>
+            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨 6. งานค้าง / ติดปัญหา</button>
+            <button onclick="switchReportTab('finance')" id="rptTabBtn-finance"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">💰 7. เบิกเงิน / เติมน้ำมัน</button>
             <button onclick="switchReportTab('attendance')" id="rptTabBtn-attendance"
-              class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🕒
-              5. ลงเวลา Clock in/out</button>
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🕒 8. ลงเวลา</button>
           </div>
           <div class="flex gap-2">
             <select id="rptFilterMain" onchange="renderActiveReport()"
@@ -922,6 +938,33 @@
               <input id="setCodePrefix" type="text" maxlength="4" placeholder="เช่น SB, BP"
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
               <p class="text-[11px] text-slate-400 mt-0.5">ขึ้นต้นรหัสภาพ เช่น BP-XXXXX</p>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+            <div class="font-bold text-sm text-indigo-900">⏱️ เวลาทำงานมาตรฐาน & พักเที่ยง (สำหรับคำนวณชั่วโมงทำงานจริงในรายงาน)</div>
+            <p class="text-[11px] text-indigo-700">ระบบจะใช้เวลาเข้า-ออกจริงจาก Clock in/out ก่อนเสมอ และใช้เวลามาตรฐานนี้เป็นค่าสำรองกรณีวันใดช่างลืมลงเวลา พร้อมหักช่วงพักเที่ยงอัตโนมัติ</p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">🟢 เข้างานมาตรฐาน</label>
+                <input id="setWorkStartTime" type="time" value="08:00"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-mono">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">🔴 เลิกงานมาตรฐาน</label>
+                <input id="setWorkEndTime" type="time" value="17:00"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-mono">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">🍱 เริ่มพักเที่ยง</label>
+                <input id="setLunchStartTime" type="time" value="12:00"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-mono">
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">🍱 จบพักเที่ยง</label>
+                <input id="setLunchEndTime" type="time" value="13:00"
+                  class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-mono">
+              </div>
             </div>
           </div>
 
@@ -2797,6 +2840,10 @@
         if (document.getElementById('setRoutineSummaryTime')) {
           document.getElementById('setRoutineSummaryTime').value = s.ROUTINE_SUMMARY_TIME || '';
         }
+        if (document.getElementById('setWorkStartTime')) document.getElementById('setWorkStartTime').value = s.WORK_START_TIME || '08:00';
+        if (document.getElementById('setWorkEndTime')) document.getElementById('setWorkEndTime').value = s.WORK_END_TIME || '17:00';
+        if (document.getElementById('setLunchStartTime')) document.getElementById('setLunchStartTime').value = s.LUNCH_START_TIME || '12:00';
+        if (document.getElementById('setLunchEndTime')) document.getElementById('setLunchEndTime').value = s.LUNCH_END_TIME || '13:00';
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
         document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
@@ -3101,6 +3148,10 @@
           PHOTO_STAMP_LIFF_ID: document.getElementById('setPhotoStampLiffId').value.trim(),
           PLAN_AUTO_APPROVE_TIME: document.getElementById('setPlanAutoTime').value || '21:00',
           ROUTINE_SUMMARY_TIME: (document.getElementById('setRoutineSummaryTime') && document.getElementById('setRoutineSummaryTime').value) || '',
+          WORK_START_TIME: (document.getElementById('setWorkStartTime') && document.getElementById('setWorkStartTime').value) || '08:00',
+          WORK_END_TIME: (document.getElementById('setWorkEndTime') && document.getElementById('setWorkEndTime').value) || '17:00',
+          LUNCH_START_TIME: (document.getElementById('setLunchStartTime') && document.getElementById('setLunchStartTime').value) || '12:00',
+          LUNCH_END_TIME: (document.getElementById('setLunchEndTime') && document.getElementById('setLunchEndTime').value) || '13:00',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
           GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
@@ -3514,29 +3565,36 @@
     }
 
     // -----------------------------------------------------------------------
-    // REPORT CENTER (DATE FILTER + 4 REPORTS + PHOTO GALLERY + PDF PRINT)
+    // REPORT CENTER V2 (EXECUTIVE + ANALYTICS + ACTUAL WORK HOURS + ROUTINE + FINANCE + CSV/PDF)
     // -----------------------------------------------------------------------
     const REPORT = {
       loaded: false,
-      activeTab: 'summary',
+      activeTab: 'executive',
       preset: 'all',
       startDate: '',
       endDate: '',
       logs: [],
       attendance: [],
+      routineTemplates: [],
+      routineLogs: [],
+      workHoursConfig: { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' },
       galleryItems: [],
-      galleryStepFilter: 'ALL'
+      galleryStepFilter: 'ALL',
+      csvExport: { filename: 'report.csv', headers: [], rows: [] }
     };
 
     async function openReportCenter(initialTab) {
       try {
-        showLoader('กำลังเตรียมข้อมูลรายงานและภาพหลักฐาน...');
+        showLoader('กำลังเตรียมข้อมูลรายงาน ชม.ทำงานจริง และภาพหลักฐาน...');
         const data = await callServer('getReportData', STATE.token);
         STATE.mainTasks = data.mainTasks || STATE.mainTasks;
         STATE.subTasks = data.subTasks || STATE.subTasks;
         STATE.staffList = data.staffList || STATE.staffList;
         REPORT.logs = data.logs || [];
         REPORT.attendance = data.attendance || [];
+        REPORT.routineTemplates = data.routineTemplates || [];
+        REPORT.routineLogs = data.routineLogs || [];
+        REPORT.workHoursConfig = data.workHoursConfig || { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' };
         REPORT.loaded = true;
 
         // เติม dropdown ตัวกรองในหน้ารายงาน
@@ -3549,7 +3607,7 @@
 
         document.getElementById('dashboardView').classList.add('hidden');
         document.getElementById('reportView').classList.remove('hidden');
-        switchReportTab(initialTab || REPORT.activeTab || 'summary');
+        switchReportTab(initialTab || REPORT.activeTab || 'executive');
       } catch (err) {
         Swal.fire('เปิดศูนย์รายงานไม่สำเร็จ', err.message, 'error');
       } finally {
@@ -3576,6 +3634,18 @@
 
       if (preset === 'today') {
         start = end = toIsoDateLocal(now);
+      } else if (preset === '3days') {
+        const d = new Date(now);
+        d.setDate(d.getDate() - 2);
+        start = toIsoDateLocal(d);
+        end = toIsoDateLocal(now);
+      } else if (preset === 'this_week') {
+        const d = new Date(now);
+        const dow = d.getDay();
+        const diffToMon = (dow === 0 ? 6 : dow - 1);
+        d.setDate(d.getDate() - diffToMon);
+        start = toIsoDateLocal(d);
+        end = toIsoDateLocal(now);
       } else if (preset === 'week') {
         const d = new Date(now);
         d.setDate(d.getDate() - 6);
@@ -3587,6 +3657,9 @@
       } else if (preset === 'last_month') {
         start = toIsoDateLocal(new Date(now.getFullYear(), now.getMonth() - 1, 1));
         end = toIsoDateLocal(new Date(now.getFullYear(), now.getMonth(), 0));
+      } else if (preset === 'year') {
+        start = toIsoDateLocal(new Date(now.getFullYear(), 0, 1));
+        end = toIsoDateLocal(now);
       }
 
       REPORT.startDate = start;
@@ -3597,8 +3670,8 @@
       document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
         const active = btn.dataset.preset === preset;
         btn.className = active
-          ? 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white'
-          : 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
+          ? 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white'
+          : 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
       });
       renderActiveReport();
     }
@@ -3608,19 +3681,20 @@
       REPORT.startDate = document.getElementById('rptStartDate').value;
       REPORT.endDate = document.getElementById('rptEndDate').value;
       document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
-        btn.className = 'rpt-preset-btn px-3 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
+        btn.className = 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
       });
       renderActiveReport();
     }
 
     function switchReportTab(tab) {
-      REPORT.activeTab = tab;
-      ['summary', 'detail', 'issues', 'staff', 'attendance'].forEach(t => {
+      const validTabs = ['executive', 'summary', 'staff', 'routine', 'detail', 'issues', 'finance', 'attendance'];
+      REPORT.activeTab = validTabs.includes(tab) ? tab : 'executive';
+      validTabs.forEach(t => {
         const btn = document.getElementById('rptTabBtn-' + t);
         if (!btn) return;
-        btn.className = t === tab
-          ? 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-blue-900 text-white'
-          : 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+        btn.className = t === REPORT.activeTab
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-900 text-white shadow-sm'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
       });
       renderActiveReport();
     }
@@ -3632,6 +3706,507 @@
       if (REPORT.startDate && d < REPORT.startDate) return false;
       if (REPORT.endDate && d > REPORT.endDate) return false;
       return true;
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTUAL WORKING HOURS ENGINE (MULTI-DAY + ATTENDANCE + LUNCH + WAIT PAUSES)
+    // -----------------------------------------------------------------------
+    function parseTsLocalMs(str) {
+      if (!str) return NaN;
+      const s = String(str).trim();
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+      if (!m) {
+        const dt = new Date(s);
+        return isNaN(dt.getTime()) ? NaN : dt.getTime();
+      }
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+    }
+
+    function parseHHmmMin(hhmm, fallbackMin) {
+      const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+      if (!m) return fallbackMin;
+      return Number(m[1]) * 60 + Number(m[2]);
+    }
+
+    function dayAtMinMs(dateIso, minutesOfDay) {
+      const p = String(dateIso).split('-').map(Number);
+      const h = Math.floor(minutesOfDay / 60);
+      const mi = minutesOfDay % 60;
+      return new Date(p[0], p[1] - 1, p[2], h, mi, 0).getTime();
+    }
+
+    function fmtHmFromMs(ms) {
+      if (!isFinite(ms)) return '-';
+      const d = new Date(ms);
+      return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+
+    function fmtHoursThai(minutes) {
+      const m = Math.max(0, Math.round(minutes || 0));
+      if (m === 0) return '0 ชม.';
+      const h = Math.floor(m / 60);
+      const rm = m % 60;
+      if (h === 0) return `${rm} น.`;
+      if (rm === 0) return `${h} ชม.`;
+      return `${h} ชม. ${rm} น.`;
+    }
+
+    function fmtHoursDec(minutes) {
+      return (Math.max(0, Number(minutes) || 0) / 60).toFixed(1);
+    }
+
+    function nextDateIso(dateIso) {
+      const p = String(dateIso).split('-').map(Number);
+      const d = new Date(p[0], p[1] - 1, p[2] + 1);
+      return toIsoDateLocal(d);
+    }
+
+    function subtractIntervalList(baseSegs, cutSegs) {
+      let cur = baseSegs.slice();
+      let cutTotalMs = 0;
+      (cutSegs || []).forEach(([cs, ce]) => {
+        if (!isFinite(cs) || !isFinite(ce) || ce <= cs) return;
+        const next = [];
+        cur.forEach(([bs, be]) => {
+          if (ce <= bs || cs >= be) {
+            next.push([bs, be]);
+          } else {
+            const ovStart = Math.max(bs, cs);
+            const ovEnd = Math.min(be, ce);
+            cutTotalMs += Math.max(0, ovEnd - ovStart);
+            if (bs < cs) next.push([bs, cs]);
+            if (ce < be) next.push([ce, be]);
+          }
+        });
+        cur = next;
+      });
+      return { segments: cur, cutMs: cutTotalMs };
+    }
+
+    function buildAttendanceIndex(attendanceList) {
+      const idx = {};
+      const isIn = act => act === 'มา' || act.includes('in');
+      const isOut = act => act === 'กลับ' || act.includes('out');
+      (attendanceList || []).forEach(a => {
+        const name = String(a.staff_name || '').trim();
+        const ms = parseTsLocalMs(a.timestamp);
+        if (!name || !isFinite(ms)) return;
+        const day = String(a.timestamp).slice(0, 10);
+        if (!idx[name]) idx[name] = {};
+        if (!idx[name][day]) idx[name][day] = { inMs: null, outMs: null, isLeave: false, leaveType: '' };
+        const rec = idx[name][day];
+        const actRaw = String(a.action || '').trim();
+        const act = actRaw.toLowerCase();
+        if (isIn(act)) {
+          if (rec.inMs === null || ms < rec.inMs) rec.inMs = ms;
+        } else if (isOut(act)) {
+          if (rec.outMs === null || ms > rec.outMs) rec.outMs = ms;
+        } else {
+          rec.isLeave = true;
+          rec.leaveType = actRaw || 'ลางาน';
+        }
+      });
+      return idx;
+    }
+
+    function computeStaffWorkHoursForSpan(staffName, startMs, endMs, attIdx, cfg, waitIntervals) {
+      if (!isFinite(startMs) || !isFinite(endMs) || endMs < startMs) {
+        return { totalMinutes: 0, daysCount: 0, estimated: false, dailyBreakdown: [] };
+      }
+      const stdInMin = parseHHmmMin(cfg.workStart, 8 * 60);
+      const stdOutMin = parseHHmmMin(cfg.workEnd, 17 * 60);
+      const lunchSMin = parseHHmmMin(cfg.lunchStart, 12 * 60);
+      const lunchEMin = parseHHmmMin(cfg.lunchEnd, 13 * 60);
+
+      const startDay = toIsoDateLocal(new Date(startMs));
+      const endDay = toIsoDateLocal(new Date(endMs));
+      const staffAtt = attIdx[staffName] || {};
+
+      let curDay = startDay;
+      let guard = 0;
+      let totalMin = 0;
+      let anyEst = false;
+      const dailyBreakdown = [];
+
+      while (curDay <= endDay && guard < 365) {
+        guard++;
+        const att = staffAtt[curDay] || null;
+        const lunchSeg = [[dayAtMinMs(curDay, lunchSMin), dayAtMinMs(curDay, lunchEMin)]];
+        let winStart = null, winEnd = null, est = false, note = '';
+
+        if (startDay === endDay) {
+          winStart = startMs;
+          winEnd = endMs;
+          note = 'จบภายในวันเดียว';
+        } else if (curDay === startDay) {
+          winStart = startMs;
+          if (att && att.outMs && att.outMs > startMs) {
+            winEnd = att.outMs;
+            note = 'วันแรก (เริ่มงาน → เวลาออกงานจริง)';
+          } else {
+            const fallbackOut = dayAtMinMs(curDay, stdOutMin);
+            winEnd = Math.max(startMs, fallbackOut);
+            est = true;
+            note = 'วันแรก (ใช้เวลาเลิกงานมาตรฐาน ' + cfg.workEnd + ')';
+          }
+        } else if (curDay === endDay) {
+          winEnd = endMs;
+          if (att && att.inMs && att.inMs < endMs) {
+            winStart = att.inMs;
+            note = 'วันสุดท้าย (เวลาเข้างานจริง → เสร็จแล้วคับ)';
+          } else {
+            const fallbackIn = dayAtMinMs(curDay, stdInMin);
+            winStart = Math.min(endMs, fallbackIn);
+            est = true;
+            note = 'วันสุดท้าย (ใช้เวลาเข้างานมาตรฐาน ' + cfg.workStart + ')';
+          }
+        } else {
+          // วันกลางระหว่างวันแรกกับวันสุดท้าย
+          const p = curDay.split('-').map(Number);
+          const dow = new Date(p[0], p[1] - 1, p[2]).getDay();
+          if (att && !att.inMs && att.isLeave) {
+            dailyBreakdown.push({ date: curDay, fromStr: '-', toStr: '-', lunchMin: 0, waitMin: 0, workMin: 0, estimated: false, note: 'ลางาน (' + att.leaveType + ')' });
+            curDay = nextDateIso(curDay);
+            continue;
+          }
+          if (!att && dow === 0) {
+            dailyBreakdown.push({ date: curDay, fromStr: '-', toStr: '-', lunchMin: 0, waitMin: 0, workMin: 0, estimated: false, note: 'วันหยุด (อาทิตย์)' });
+            curDay = nextDateIso(curDay);
+            continue;
+          }
+          if (att && att.inMs) {
+            winStart = att.inMs;
+          } else {
+            winStart = dayAtMinMs(curDay, stdInMin);
+            est = true;
+          }
+          if (att && att.outMs && att.outMs > winStart) {
+            winEnd = att.outMs;
+          } else {
+            winEnd = Math.max(winStart, dayAtMinMs(curDay, stdOutMin));
+            est = true;
+          }
+          note = est ? 'วันเต็ม (ไม่พบลงเวลาครบ — ใช้เวลามาตรฐาน)' : 'วันเต็ม (เข้า–ออกงานจริง)';
+        }
+
+        if (winEnd > winStart) {
+          // หักพักเที่ยงก่อน แล้วค่อยหักช่วงรออะไหล่/ติดปัญหา (ป้องกันการหักเวลาซ้ำซ้อน!)
+          const afterLunch = subtractIntervalList([[winStart, winEnd]], lunchSeg);
+          const afterWait = subtractIntervalList(afterLunch.segments, waitIntervals || []);
+          const netMs = afterWait.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
+          const workMin = Math.round(netMs / 60000);
+          const lunchMin = Math.round(afterLunch.cutMs / 60000);
+          const waitMin = Math.round(afterWait.cutMs / 60000);
+          totalMin += workMin;
+          if (est) anyEst = true;
+          dailyBreakdown.push({
+            date: curDay,
+            fromStr: fmtHmFromMs(winStart),
+            toStr: fmtHmFromMs(winEnd),
+            lunchMin,
+            waitMin,
+            workMin,
+            estimated: est,
+            note
+          });
+        } else {
+          dailyBreakdown.push({ date: curDay, fromStr: fmtHmFromMs(winStart), toStr: fmtHmFromMs(winEnd), lunchMin: 0, waitMin: 0, workMin: 0, estimated: est, note: note || '0 นาที' });
+        }
+        curDay = nextDateIso(curDay);
+      }
+
+      return {
+        totalMinutes: totalMin,
+        daysCount: dailyBreakdown.filter(d => d.workMin > 0).length || dailyBreakdown.length,
+        calendarDays: dailyBreakdown.length,
+        estimated: anyEst,
+        dailyBreakdown
+      };
+    }
+
+    function computeAllTaskWorkHours(tasks, allLogs, attendanceList, cfg, excludeWait) {
+      const attIdx = buildAttendanceIndex(attendanceList);
+      const logsByTask = {};
+      (allLogs || []).forEach(l => {
+        const tid = String(l.task_id || '');
+        if (!tid || tid === 'FINANCE') return;
+        if (!logsByTask[tid]) logsByTask[tid] = [];
+        logsByTask[tid].push(l);
+      });
+
+      const isStartLog = l => {
+        const st = String(l.status_after || '');
+        const tp = String(l.step_type || '');
+        return st === 'กำลังดำเนินการ' || tp === 'ระหว่างดำเนินการ' || tp.includes('กำลังทำงาน');
+      };
+      const isDoneByStaffLog = l => {
+        const st = String(l.status_after || '');
+        const tp = String(l.step_type || '');
+        return st === 'รอตรวจรับ' || tp === 'หลังดำเนินการ' || tp.includes('เสร็จแล้วคับ') || tp.includes('เสร็จแล้วครับ');
+      };
+      const isClosedLog = l => {
+        const st = String(l.status_after || '');
+        const tp = String(l.step_type || '');
+        return st === 'เสร็จสิ้น' || tp === 'ตรวจรับงาน';
+      };
+      const isPauseLog = l => {
+        const st = String(l.status_after || '');
+        return st === 'รออะไหล่' || st === 'รอตัดสินใจ' || st === 'ติดปัญหา';
+      };
+
+      const taskMap = {};
+      const staffSpans = {};
+
+      (tasks || []).forEach(t => {
+        const tLogs = (logsByTask[t.task_id] || [])
+          .map(l => ({ ...l, _ms: parseTsLocalMs(l.timestamp) }))
+          .filter(l => isFinite(l._ms))
+          .sort((a, b) => a._ms - b._ms);
+
+        const startLog = tLogs.find(isStartLog) || null;
+        const doneLogs = tLogs.filter(isDoneByStaffLog);
+        let endLog = doneLogs.length ? doneLogs[doneLogs.length - 1] : null;
+        let usedCloseFallback = false;
+        if (!endLog && t.status === 'เสร็จสิ้น') {
+          const closedLogs = tLogs.filter(isClosedLog);
+          if (closedLogs.length) {
+            endLog = closedLogs[closedLogs.length - 1];
+            usedCloseFallback = true;
+          }
+        }
+
+        if (!startLog || !endLog || endLog._ms < startLog._ms) {
+          taskMap[t.task_id] = { hasHours: false, jobMinutes: 0, totalManMinutes: 0, perStaff: {} };
+          return;
+        }
+
+        // สร้างช่วงเวลาพักงาน (รออะไหล่ / ติดปัญหา / รอตัดสินใจ) ระหว่าง startMs ถึง endMs
+        const waitIntervals = [];
+        if (excludeWait) {
+          let pauseStart = null;
+          tLogs.forEach(l => {
+            if (l._ms < startLog._ms || l._ms > endLog._ms) return;
+            if (isPauseLog(l)) {
+              if (pauseStart === null) pauseStart = l._ms;
+            } else if (pauseStart !== null && (isStartLog(l) || isDoneByStaffLog(l) || isClosedLog(l) || String(l.step_type || '').includes('อนุมัติ') || String(l.step_type || '').includes('รับของ'))) {
+              if (l._ms > pauseStart) waitIntervals.push([pauseStart, l._ms]);
+              pauseStart = null;
+            }
+          });
+          if (pauseStart !== null && endLog._ms > pauseStart) {
+            waitIntervals.push([pauseStart, endLog._ms]);
+          }
+        }
+
+        const assignees = parseAssignees(t.assignee);
+        const workers = assignees.length ? assignees : [String(startLog.updated_by || 'ไม่ระบุช่าง')];
+        const perStaff = {};
+        let totalManMinutes = 0;
+
+        workers.forEach(wName => {
+          const calc = computeStaffWorkHoursForSpan(wName, startLog._ms, endLog._ms, attIdx, cfg, waitIntervals);
+          perStaff[wName] = calc;
+          totalManMinutes += calc.totalMinutes;
+          if (!staffSpans[wName]) staffSpans[wName] = [];
+          staffSpans[wName].push({ taskId: t.task_id, startMs: startLog._ms, endMs: endLog._ms });
+        });
+
+        const leadWorker = workers[0];
+        const leadCalc = perStaff[leadWorker];
+        taskMap[t.task_id] = {
+          hasHours: true,
+          taskId: t.task_id,
+          startTs: startLog.timestamp,
+          endTs: endLog.timestamp,
+          startMs: startLog._ms,
+          endMs: endLog._ms,
+          usedCloseFallback,
+          workers,
+          leadWorker,
+          jobMinutes: leadCalc.totalMinutes,
+          totalManMinutes,
+          daysCount: leadCalc.daysCount,
+          calendarDays: leadCalc.calendarDays,
+          estimated: Object.values(perStaff).some(x => x.estimated),
+          dailyBreakdown: leadCalc.dailyBreakdown,
+          perStaff
+        };
+      });
+
+      // ตรวจจับช่างที่มีงานทำทับซ้อนช่วงเวลากัน (Parallel Tasks)
+      const staffOverlapMap = {};
+      Object.keys(staffSpans).forEach(wName => {
+        const arr = staffSpans[wName].sort((a, b) => a.startMs - b.startMs);
+        let overlapCount = 0;
+        for (let i = 1; i < arr.length; i++) {
+          if (arr[i].startMs < arr[i - 1].endMs) overlapCount++;
+        }
+        staffOverlapMap[wName] = overlapCount;
+      });
+
+      // คำนวณชั่วโมงเข้างานสุทธิจาก Attendance ในช่วงเวลาที่เลือก (หักพักเที่ยง) เพื่อคิดอัตราใช้เวลา %
+      const staffAttendanceMinMap = {};
+      const lunchSMin = parseHHmmMin(cfg.lunchStart, 12 * 60);
+      const lunchEMin = parseHHmmMin(cfg.lunchEnd, 13 * 60);
+      Object.keys(attIdx).forEach(wName => {
+        let sumMin = 0;
+        let presentDays = 0;
+        let leaveDays = 0;
+        Object.keys(attIdx[wName]).forEach(day => {
+          if (!isDateInReportRange(day)) return;
+          const rec = attIdx[wName][day];
+          if (rec.inMs) {
+            presentDays++;
+            if (rec.outMs && rec.outMs > rec.inMs) {
+              const res = subtractIntervalList([[rec.inMs, rec.outMs]], [[dayAtMinMs(day, lunchSMin), dayAtMinMs(day, lunchEMin)]]);
+              const netMs = res.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
+              sumMin += Math.round(netMs / 60000);
+            }
+          } else if (rec.isLeave) {
+            leaveDays++;
+          }
+        });
+        staffAttendanceMinMap[wName] = { netMinutes: sumMin, presentDays, leaveDays };
+      });
+
+      return { taskMap, staffOverlapMap, staffAttendanceMinMap, attIdx };
+    }
+
+    function isRoutineDueOnDate(tpl, dateIso) {
+      const freq = String(tpl.frequency || 'DAILY').toUpperCase();
+      if (freq === 'DAILY') {
+        const days = String(tpl.days_of_week || '').toUpperCase();
+        if (!days) return true;
+        const p = dateIso.split('-').map(Number);
+        const dayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+        return days.includes(dayNames[new Date(p[0], p[1] - 1, p[2]).getDay()]);
+      }
+      const p = dateIso.split('-').map(Number);
+      const dayNames = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+      const dCode = dayNames[new Date(p[0], p[1] - 1, p[2]).getDay()];
+      return String(tpl.days_of_week || 'MON,TUE,WED,THU,FRI,SAT').toUpperCase().includes(dCode);
+    }
+
+    function computeRoutineAnalytics(templates, rLogs, stFilter) {
+      const todayIso = toIsoDateLocal(new Date());
+      let startD = REPORT.startDate;
+      let endD = REPORT.endDate || todayIso;
+      if (endD > todayIso) endD = todayIso;
+      if (!startD) {
+        const d30 = new Date();
+        d30.setDate(d30.getDate() - 29);
+        const minLogDate = (rLogs || []).reduce((m, l) => (l.work_date && (!m || l.work_date < m) ? l.work_date : m), '');
+        const defStart = toIsoDateLocal(d30);
+        startD = (minLogDate && minLogDate > defStart) ? minLogDate : defStart;
+      }
+
+      const activeTpls = (templates || []).filter(t => !stFilter || hasAssignee(t.assignee, stFilter));
+      const logMap = {};
+      (rLogs || []).forEach(l => {
+        if (!l.work_date || l.work_date < startD || l.work_date > endD) return;
+        const key = `${l.routine_id}|${l.work_date}`;
+        // เก็บ Log ล่าสุดของรอบนั้น
+        if (!logMap[key] || String(l.created_at) > String(logMap[key].created_at)) {
+          logMap[key] = l;
+        }
+      });
+
+      const slots = [];
+      const staffStats = {};
+      const ensureSt = nm => {
+        const k = nm || 'ไม่ระบุ';
+        if (!staffStats[k]) staffStats[k] = { name: k, due: 0, doneOnTime: 0, doneLate: 0, abnormal: 0, missed: 0 };
+        return staffStats[k];
+      };
+
+      let curD = startD;
+      let guard = 0;
+      while (curD <= endD && guard < 366) {
+        guard++;
+        activeTpls.forEach(tpl => {
+          if (!isRoutineDueOnDate(tpl, curD)) return;
+          const log = logMap[`${tpl.routine_id}|${curD}`] || null;
+          const dueTime = tpl.due_time || '17:00';
+          let state = 'MISSED';
+          let doneTime = '';
+          if (log) {
+            doneTime = log.created_at ? String(log.created_at).slice(11, 16) : '';
+            if (log.status === 'แจ้งผิดปกติ') state = 'ABNORMAL';
+            else if (doneTime && dueTime && doneTime > dueTime) state = 'DONE_LATE';
+            else state = 'DONE_ONTIME';
+          }
+          slots.push({
+            date: curD,
+            routine_id: tpl.routine_id,
+            title: tpl.title,
+            location: tpl.location,
+            assignee: tpl.assignee || '-',
+            due_time: dueTime,
+            state,
+            doneTime,
+            doneBy: log ? log.staff_name : '',
+            note: log ? log.note : '',
+            photo_urls: log ? (log.photo_urls || []) : []
+          });
+
+          const people = parseAssignees(tpl.assignee);
+          const listP = people.length ? people : ['ไม่ระบุ'];
+          listP.forEach(pName => {
+            if (stFilter && pName !== stFilter) return;
+            const st = ensureSt(pName);
+            st.due++;
+            if (state === 'DONE_ONTIME') st.doneOnTime++;
+            else if (state === 'DONE_LATE') st.doneLate++;
+            else if (state === 'ABNORMAL') st.abnormal++;
+            else st.missed++;
+          });
+        });
+        curD = nextDateIso(curD);
+      }
+
+      const totalDue = slots.length;
+      const doneOnTime = slots.filter(s => s.state === 'DONE_ONTIME').length;
+      const doneLate = slots.filter(s => s.state === 'DONE_LATE').length;
+      const abnormal = slots.filter(s => s.state === 'ABNORMAL').length;
+      const missed = slots.filter(s => s.state === 'MISSED').length;
+      const submitted = doneOnTime + doneLate + abnormal;
+      const compliancePct = totalDue > 0 ? Math.round((submitted / totalDue) * 100) : 0;
+
+      return {
+        windowStart: startD,
+        windowEnd: endD,
+        slots: slots.sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title, 'th')),
+        staffList: Object.values(staffStats).sort((a, b) => a.name.localeCompare(b.name, 'th')),
+        summary: { totalDue, submitted, doneOnTime, doneLate, abnormal, missed, compliancePct }
+      };
+    }
+
+    function toggleWorkHoursDetail(rowId) {
+      const el = document.getElementById(rowId);
+      if (el) el.classList.toggle('hidden');
+    }
+
+    function exportActiveReportCsv() {
+      const cfg = REPORT.csvExport;
+      if (!cfg || !cfg.headers || !cfg.headers.length) {
+        Swal.fire('ไม่มีข้อมูลสำหรับส่งออก', 'กรุณาเลือกรายงานที่มีข้อมูลก่อนกดส่งออก Excel (CSV)', 'info');
+        return;
+      }
+      const esc = v => {
+        const s = String(v === null || v === undefined ? '' : v).replace(/\r?\n/g, ' ');
+        return (s.includes(',') || s.includes('"') || s.includes('\n')) ? ('"' + s.replace(/"/g, '""') + '"') : s;
+      };
+      const lines = [cfg.headers.map(esc).join(',')].concat(cfg.rows.map(r => r.map(esc).join(',')));
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeOrg = String(STATE.orgName || 'Report').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]/g, '_').slice(0, 24);
+      a.download = `${safeOrg}_${cfg.filename || REPORT.activeTab}_${toIsoDateLocal(new Date())}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function getReportFilteredDataset() {
@@ -3676,33 +4251,42 @@
     }
 
     function renderActiveReport() {
-      const { tasks, logsInRange, taskPhotosMap, mtFilter } = getReportFilteredDataset();
+      const { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter } = getReportFilteredDataset();
       const showPhotosInline = document.getElementById('rptIncludePhotosPdf').checked;
+      const excludeWait = document.getElementById('rptExcludeWait') ? document.getElementById('rptExcludeWait').checked : true;
+      const whData = computeAllTaskWorkHours(tasks, REPORT.logs, REPORT.attendance, REPORT.workHoursConfig, excludeWait);
+      const whMap = whData.taskMap;
 
       // อัปเดตหัวเอกสารรายงาน
       const titles = {
-        summary: 'รายงานสรุปความคืบหน้าแยกตามงานหลัก',
+        executive: 'รายงานสรุปผลการดำเนินงานสำหรับผู้บริหาร (Executive Summary)',
+        summary: 'รายงานวิเคราะห์ปริมาณงานและชั่วโมงทำงานแยกตามงานหลัก',
+        staff: 'รายงานชั่วโมงทำงานจริงและผลงานรายบุคคล (Actual Work Hours)',
+        routine: 'รายงานการปฏิบัติงานประจำวันและอัตราความสมบูรณ์ (Routine Work)',
         detail: 'รายงานรายการงานและหลักฐานภาพ Before–After',
         issues: 'รายงานงานค้าง / ติดปัญหา / คิวรอตรวจรับ',
-        staff: 'รายงานภาระงานและผลการปฏิบัติงานรายบุคคล',
+        finance: 'รายงานการเบิกเงิน / ขอซื้ออะไหล่ / เติมน้ำมัน และหลักฐานสลิป',
         attendance: 'รายงานการมาทำงานและลางาน (มา / กลับ / ลาป่วย / ลากิจ / อื่นๆ)'
       };
       const periodLabels = {
         all: 'ข้อมูลทั้งหมด',
         today: 'วันนี้ (' + REPORT.startDate + ')',
+        '3days': '3 วันล่าสุด (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        this_week: 'สัปดาห์นี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         week: '7 วันล่าสุด (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         month: 'เดือนนี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         last_month: 'เดือนที่แล้ว (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        year: 'ปีนี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         custom: `ช่วงวันที่ ${REPORT.startDate || 'เริ่มต้น'} ถึง ${REPORT.endDate || 'ปัจจุบัน'}`
       };
 
       document.getElementById('rptDocOrg').textContent = STATE.orgName;
-      document.getElementById('rptDocTitle').textContent = titles[REPORT.activeTab];
+      document.getElementById('rptDocTitle').textContent = titles[REPORT.activeTab] || titles.executive;
       document.getElementById('rptDocPeriod').textContent = 'ช่วงเวลา: ' + (periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด');
       document.getElementById('rptDocPrintedAt').textContent = 'วันที่ออกรายงาน: ' + new Date().toLocaleString('th-TH');
       document.getElementById('rptDocPrintedBy').textContent = 'ผู้ออกรายงาน: ' + (STATE.user ? STATE.user.name : '-');
 
-      // KPI Strip
+      // KPI Strip พื้นฐาน
       const total = tasks.length;
       const done = tasks.filter(t => t.status === 'เสร็จสิ้น').length;
       const inProg = tasks.filter(t => t.status === 'กำลังดำเนินการ').length;
@@ -3711,6 +4295,9 @@
       const issue = tasks.filter(t => t.status === 'ติดปัญหา').length;
       const cancelled = tasks.filter(t => t.status === 'ยกเลิก').length;
       const totalPhotos = tasks.reduce((sum, t) => sum + (taskPhotosMap[t.task_id] ? taskPhotosMap[t.task_id].length : 0), 0);
+      const totalJobMin = tasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].jobMinutes : 0), 0);
+      const totalManMin = tasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].totalManMinutes : 0), 0);
+      const timedTaskCount = tasks.filter(t => whMap[t.task_id] && whMap[t.task_id].hasHours).length;
 
       document.getElementById('rptKpiStrip').className = 'grid grid-cols-4 sm:grid-cols-8 gap-2 text-center';
       document.getElementById('rptKpiStrip').innerHTML = `
@@ -3720,18 +4307,212 @@
         <div class="p-2 rounded-lg bg-amber-50 border border-amber-200"><div class="text-[11px] text-amber-600">รอตรวจรับ</div><div class="text-base font-bold text-amber-700">${review}</div></div>
         <div class="p-2 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-600">เสร็จสิ้น</div><div class="text-base font-bold text-emerald-700">${done}</div></div>
         <div class="p-2 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-600">ติดปัญหา</div><div class="text-base font-bold text-rose-700">${issue}</div></div>
-        <div class="p-2 rounded-lg bg-zinc-100 border border-zinc-300"><div class="text-[11px] text-zinc-500">ยกเลิก</div><div class="text-base font-bold text-zinc-600">${cancelled}</div></div>
+        <div class="p-2 rounded-lg bg-teal-50 border border-teal-200"><div class="text-[11px] text-teal-700">⏱️ ชม.ทำงานจริง</div><div class="text-base font-bold text-teal-800">${fmtHoursDec(totalManMin)} ชม.</div></div>
         <div class="p-2 rounded-lg bg-indigo-50 border border-indigo-200"><div class="text-[11px] text-indigo-600">ภาพหลักฐาน</div><div class="text-base font-bold text-indigo-800">${totalPhotos} รูป</div></div>
       `;
 
       const bodyEl = document.getElementById('rptContentBody');
+      const todayIso = toIsoDateLocal(new Date());
+
+      // Helper คำนวณ On-Time สำหรับงานที่ปิดแล้ว (เสร็จสิ้น หรือ รอตรวจรับ)
+      const isTaskOnTime = t => {
+        if (!t.due_date) return true;
+        const dueD = String(t.due_date).slice(0, 10);
+        const wh = whMap[t.task_id];
+        const finD = (wh && wh.endTs) ? String(wh.endTs).slice(0, 10) : String(t.updated_at || '').slice(0, 10);
+        return !finD || finD <= dueD;
+      };
 
       // ---------------------------------------------------------------------
-      // TAB 1: สรุปตามงานหลัก
+      // TAB 1: 👔 สรุปผู้บริหาร (Executive Summary One-Page Report)
       // ---------------------------------------------------------------------
-      if (REPORT.activeTab === 'summary') {
+      if (REPORT.activeTab === 'executive') {
+        const activeNonCancel = tasks.filter(t => t.status !== 'ยกเลิก');
+        const completionPct = activeNonCancel.length ? Math.round((done / activeNonCancel.length) * 100) : 0;
+        const doneWithDue = tasks.filter(t => (t.status === 'เสร็จสิ้น' || t.status === 'รอตรวจรับ') && t.due_date);
+        const onTimeCnt = doneWithDue.filter(isTaskOnTime).length;
+        const onTimePct = doneWithDue.length ? Math.round((onTimeCnt / doneWithDue.length) * 100) : 100;
+        const totalRework = tasks.reduce((s, t) => s + (Number(t.rework_count) || 0), 0);
+        const overdueTasks = tasks.filter(t => t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+        const pendingApprovalPlans = tasks.filter(t => t.status === 'รออนุมัติแผน');
+        const rtStats = computeRoutineAnalytics(REPORT.routineTemplates, REPORT.routineLogs, stFilter);
+
+        const attInRange = (REPORT.attendance || []).filter(a => isDateInReportRange(a.timestamp) && (!stFilter || a.staff_name === stFilter));
+        const attInCnt = attInRange.filter(a => { const x = String(a.action || '').toLowerCase(); return x === 'มา' || x.includes('in'); }).length;
+        const attLeaveCnt = attInRange.filter(a => { const x = String(a.action || '').toLowerCase(); return x !== 'มา' && !x.includes('in') && x !== 'กลับ' && !x.includes('out'); }).length;
+
+        // Top 5 งานหลักตามชั่วโมงทำงานจริง (และจำนวนงาน)
+        const mtRank = STATE.mainTasks.map(mt => {
+          const subs = tasks.filter(t => t.main_task_id === mt.main_task_id);
+          const mins = subs.reduce((s, t) => s + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].totalManMinutes : 0), 0);
+          return { title: `${mt.seq_no}. ${mt.title}`, count: subs.length, done: subs.filter(t => t.status === 'เสร็จสิ้น').length, mins };
+        }).filter(x => x.count > 0).sort((a, b) => b.mins - a.mins || b.count - a.count).slice(0, 5);
+        const maxMtVal = Math.max(1, ...mtRank.map(x => x.mins || x.count));
+
+        // Top 5 สถานที่จุดเสี่ยง (Location Hotspots)
+        const locAgg = {};
+        tasks.forEach(t => {
+          const loc = String(t.location || '').trim() || 'ไม่ระบุสถานที่';
+          if (!locAgg[loc]) locAgg[loc] = { loc, count: 0, mins: 0, issues: 0 };
+          locAgg[loc].count++;
+          if (whMap[t.task_id] && whMap[t.task_id].hasHours) locAgg[loc].mins += whMap[t.task_id].totalManMinutes;
+          if (t.status === 'ติดปัญหา' || t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ') locAgg[loc].issues++;
+        });
+        const topLocs = Object.values(locAgg).sort((a, b) => b.count - a.count || b.mins - a.mins).slice(0, 5);
+        const maxLocCnt = Math.max(1, ...topLocs.map(x => x.count));
+
+        // สรุปทีมช่าง Top 5
+        const staffNames = Array.from(new Set([...STATE.staffList.map(s => s.name), ...tasks.flatMap(t => parseAssignees(t.assignee))]));
+        const staffPerf = staffNames.map(nm => {
+          const myT = tasks.filter(t => hasAssignee(t.assignee, nm));
+          const myDone = myT.filter(t => t.status === 'เสร็จสิ้น').length;
+          let myMin = 0;
+          myT.forEach(t => { if (whMap[t.task_id] && whMap[t.task_id].perStaff && whMap[t.task_id].perStaff[nm]) myMin += whMap[t.task_id].perStaff[nm].totalMinutes; });
+          return { name: nm, total: myT.length, done: myDone, mins: myMin };
+        }).filter(x => x.total > 0 || x.mins > 0).sort((a, b) => b.mins - a.mins || b.done - a.done).slice(0, 6);
+
+        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-center';
+        document.getElementById('rptKpiStrip').innerHTML = `
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+            <div class="text-[11px] font-semibold text-emerald-700">✅ อัตราปิดงานสำเร็จ</div>
+            <div class="text-xl font-extrabold text-emerald-800 mt-0.5">${completionPct}%</div>
+            <div class="text-[10px] text-emerald-600">${done} / ${activeNonCancel.length} งาน</div>
+          </div>
+          <div class="p-3 rounded-xl bg-blue-50 border border-blue-200">
+            <div class="text-[11px] font-semibold text-blue-700">🎯 ตรงกำหนด (SLA)</div>
+            <div class="text-xl font-extrabold text-blue-800 mt-0.5">${onTimePct}%</div>
+            <div class="text-[10px] text-blue-600">${onTimeCnt}/${doneWithDue.length} งานมีกำหนด</div>
+          </div>
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200">
+            <div class="text-[11px] font-semibold text-teal-700">⏱️ ชั่วโมงทำงานจริง</div>
+            <div class="text-xl font-extrabold text-teal-800 mt-0.5">${fmtHoursDec(totalManMin)} ชม.</div>
+            <div class="text-[10px] text-teal-600">จาก ${timedTaskCount} ใบงาน (${fmtHoursDec(totalJobMin)} Job Hrs)</div>
+          </div>
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+            <div class="text-[11px] font-semibold text-indigo-700">🔁 งานประจำครบถ้วน</div>
+            <div class="text-xl font-extrabold text-indigo-800 mt-0.5">${rtStats.summary.totalDue ? rtStats.summary.compliancePct + '%' : '-'}</div>
+            <div class="text-[10px] text-indigo-600">${rtStats.summary.submitted}/${rtStats.summary.totalDue} รอบ (ผิดปกติ ${rtStats.summary.abnormal})</div>
+          </div>
+          <div class="p-3 rounded-xl bg-sky-50 border border-sky-200">
+            <div class="text-[11px] font-semibold text-sky-700">🕒 มาทำงาน / ลางาน</div>
+            <div class="text-xl font-extrabold text-sky-800 mt-0.5">${attInCnt} / ${attLeaveCnt}</div>
+            <div class="text-[10px] text-sky-600">ลงเข้างาน / ลาป่วย-ลากิจ</div>
+          </div>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
+            <div class="text-[11px] font-semibold text-rose-700">🚨 เกินกำหนด / งานแก้</div>
+            <div class="text-xl font-extrabold text-rose-700 mt-0.5">${overdueTasks.length} / ${totalRework}</div>
+            <div class="text-[10px] text-rose-600">ติดปัญหา-รออะไหล่ ${waiting + issue} งาน</div>
+          </div>
+        `;
+
+        bodyEl.innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 avoid-break">
+              <h3 class="text-sm font-bold text-slate-800 mb-3">📂 Top 5 งานหลักที่ใช้ชั่วโมงทำงานมากที่สุด</h3>
+              <div class="space-y-2.5">
+                ${mtRank.map(m => {
+          const pct = Math.max(8, Math.round(((m.mins || m.count) / maxMtVal) * 100));
+          return `
+                    <div>
+                      <div class="flex justify-between text-xs mb-1">
+                        <span class="font-semibold text-slate-700 truncate pr-2">${escapeHtml(m.title)}</span>
+                        <span class="font-bold text-teal-800 whitespace-nowrap">${fmtHoursDec(m.mins)} ชม. · ${m.count} งาน (เสร็จ ${m.done})</span>
+                      </div>
+                      <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+                        <div class="bg-gradient-to-r from-blue-700 to-teal-500 h-2.5 rounded-full" style="width:${pct}%"></div>
+                      </div>
+                    </div>`;
+        }).join('') || '<div class="text-xs text-slate-400 py-4 text-center">ยังไม่มีข้อมูลในช่วงเวลานี้</div>'}
+              </div>
+            </div>
+
+            <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/60 avoid-break">
+              <h3 class="text-sm font-bold text-slate-800 mb-3">📍 Top 5 สถานที่จุดเสี่ยง (เกิดงานซ่อมบ่อยสุด)</h3>
+              <div class="space-y-2.5">
+                ${topLocs.map(l => {
+          const pct = Math.max(10, Math.round((l.count / maxLocCnt) * 100));
+          return `
+                    <div>
+                      <div class="flex justify-between text-xs mb-1">
+                        <span class="font-semibold text-slate-700">📍 ${escapeHtml(l.loc)}</span>
+                        <span class="font-bold text-rose-700 whitespace-nowrap">${l.count} งาน · ${fmtHoursDec(l.mins)} ชม.${l.issues ? ` · ค้าง ${l.issues}` : ''}</span>
+                      </div>
+                      <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+                        <div class="bg-gradient-to-r from-amber-500 to-rose-600 h-2.5 rounded-full" style="width:${pct}%"></div>
+                      </div>
+                    </div>`;
+        }).join('') || '<div class="text-xs text-slate-400 py-4 text-center">ยังไม่มีข้อมูลสถานที่ในช่วงเวลานี้</div>'}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+            <div class="p-4 rounded-xl border border-slate-200 bg-white avoid-break">
+              <h3 class="text-sm font-bold text-slate-800 mb-2">👷 สรุปผลงานและชั่วโมงปฏิบัติงานทีมช่าง</h3>
+              <table class="report-table w-full text-xs text-left border border-slate-200">
+                <thead class="bg-slate-100 text-slate-700">
+                  <tr>
+                    <th class="px-2.5 py-2">ชื่อช่าง</th>
+                    <th class="px-2.5 py-2 text-center">รับมอบ</th>
+                    <th class="px-2.5 py-2 text-center">เสร็จสิ้น</th>
+                    <th class="px-2.5 py-2 text-right">ชม.ทำงานจริง</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                  ${staffPerf.map(s => `
+                    <tr>
+                      <td class="px-2.5 py-1.5 font-semibold">${escapeHtml(s.name)}</td>
+                      <td class="px-2.5 py-1.5 text-center">${s.total}</td>
+                      <td class="px-2.5 py-1.5 text-center text-emerald-700 font-bold">${s.done}</td>
+                      <td class="px-2.5 py-1.5 text-right font-bold text-teal-800">${fmtHoursThai(s.mins)}</td>
+                    </tr>`).join('') || '<tr><td colspan="4" class="p-4 text-center text-slate-400">ยังไม่มีข้อมูล</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+
+            <div class="p-4 rounded-xl border border-rose-200 bg-rose-50/30 avoid-break">
+              <h3 class="text-sm font-bold text-rose-900 mb-2">🔥 ประเด็นเร่งด่วนสำหรับผู้บริหาร</h3>
+              <ul class="text-xs text-slate-700 space-y-1.5 mb-3">
+                <li>• งานเกินกำหนดเสร็จ: <b class="text-rose-700">${overdueTasks.length} รายการ</b></li>
+                <li>• งานรอหัวหน้า/Admin ตรวจรับ: <b class="text-amber-700">${review} รายการ</b></li>
+                <li>• งานรออะไหล่ / ติดปัญหา / รอตัดสินใจ: <b class="text-orange-700">${waiting + issue} รายการ</b></li>
+                <li>• แผนงานล่วงหน้ารอ Admin อนุมัติ: <b class="text-indigo-700">${pendingApprovalPlans.length} รายการ</b></li>
+                <li>• งานประจำแจ้งผิดปกติ (${rtStats.windowStart} ถึง ${rtStats.windowEnd}): <b class="text-rose-700">${rtStats.summary.abnormal} ครั้ง</b></li>
+              </ul>
+              ${overdueTasks.slice(0, 4).length ? `
+                <div class="text-[11px] font-bold text-rose-800 mb-1">รายการเกินกำหนดที่ควรเร่งติดตาม:</div>
+                <div class="space-y-1">
+                  ${overdueTasks.slice(0, 4).map(t => `<div class="p-1.5 rounded bg-white border border-rose-200 text-[11px]"><b>${escapeHtml(t.job_code || '')}</b> ${escapeHtml(t.description)} <span class="text-rose-600">(กำหนด ${escapeHtml(String(t.due_date).slice(0, 10))} · ${escapeHtml(t.assignee || 'ยังไม่ระบุ')})</span></div>`).join('')}
+                </div>` : '<div class="text-xs text-emerald-700 font-semibold">🎉 ไม่มีงานเกินกำหนดค้างอยู่</div>'}
+            </div>
+          </div>
+        `;
+
+        REPORT.csvExport = {
+          filename: 'Executive_Summary',
+          headers: ['หัวข้อ KPI', 'ค่าสรุป', 'รายละเอียดเพิ่มเติม'],
+          rows: [
+            ['ช่วงเวลารายงาน', periodLabels[REPORT.preset] || 'ทั้งหมด', ''],
+            ['จำนวนงานทั้งหมด', total, `กำลังทำ ${inProg} / รอตรวจ ${review} / เสร็จสิ้น ${done}`],
+            ['อัตราปิดงานสำเร็จ (%)', completionPct + '%', `${done}/${activeNonCancel.length}`],
+            ['อัตราเสร็จตรงกำหนด SLA (%)', onTimePct + '%', `${onTimeCnt}/${doneWithDue.length}`],
+            ['ชั่วโมงทำงานจริงรวม (Man-Hours)', fmtHoursDec(totalManMin), `Job Hours ${fmtHoursDec(totalJobMin)} จาก ${timedTaskCount} งาน`],
+            ['งานประจำครบถ้วน (%)', rtStats.summary.compliancePct + '%', `${rtStats.summary.submitted}/${rtStats.summary.totalDue} รอบ (ผิดปกติ ${rtStats.summary.abnormal})`],
+            ['มาทำงาน / ลางาน', `${attInCnt} / ${attLeaveCnt}`, 'ครั้ง'],
+            ['งานเกินกำหนด / งานแก้ (Rework)', `${overdueTasks.length} / ${totalRework}`, `รออะไหล่-ติดปัญหา ${waiting + issue}`]
+          ]
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 2: 📂 วิเคราะห์ตามงานหลัก (Main Task Analytics + Actual Hours)
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'summary') {
         const mts = STATE.mainTasks.filter(m => !mtFilter || m.main_task_id === mtFilter);
+        const csvRows = [];
+        const barItems = [];
         let rows = '';
+
         mts.forEach(mt => {
           const mtSubs = tasks.filter(t => t.main_task_id === mt.main_task_id);
           if ((REPORT.startDate || REPORT.endDate) && mtSubs.length === 0) return;
@@ -3739,57 +4520,393 @@
           const cDone = mtSubs.filter(t => t.status === 'เสร็จสิ้น').length;
           const cProg = mtSubs.filter(t => t.status === 'กำลังดำเนินการ').length;
           const cRev = mtSubs.filter(t => t.status === 'รอตรวจรับ').length;
-          const cIss = mtSubs.filter(t => t.status === 'ติดปัญหา').length;
+          const cIss = mtSubs.filter(t => t.status === 'ติดปัญหา' || t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ').length;
+          const cRework = mtSubs.reduce((s, t) => s + (Number(t.rework_count) || 0), 0);
           const pct = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
+
+          const timedSubs = mtSubs.filter(t => whMap[t.task_id] && whMap[t.task_id].hasHours);
+          const sumManMin = timedSubs.reduce((s, t) => s + whMap[t.task_id].totalManMinutes, 0);
+          const avgMin = timedSubs.length ? Math.round(sumManMin / timedSubs.length) : 0;
+          const withDue = mtSubs.filter(t => (t.status === 'เสร็จสิ้น' || t.status === 'รอตรวจรับ') && t.due_date);
+          const onTimePct = withDue.length ? Math.round((withDue.filter(isTaskOnTime).length / withDue.length) * 100) : null;
           const mtPhotos = mtSubs.reduce((arr, t) => arr.concat(taskPhotosMap[t.task_id] || []), []);
+
+          if (cTotal > 0) barItems.push({ label: `${mt.seq_no}. ${mt.title}`, count: cTotal, mins: sumManMin });
+
+          csvRows.push([mt.seq_no, mt.title, cTotal, cProg, cRev, cDone, cIss, pct + '%', fmtHoursDec(sumManMin), timedSubs.length ? fmtHoursDec(avgMin) : '-', onTimePct !== null ? onTimePct + '%' : '-', cRework, mtPhotos.length]);
 
           rows += `
             <tr class="hover:bg-slate-50">
-              <td class="px-3 py-2 text-center font-bold">${mt.seq_no}</td>
-              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(mt.title)}</td>
-              <td class="px-3 py-2 text-center">${cTotal}</td>
-              <td class="px-3 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
-              <td class="px-3 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
-              <td class="px-3 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
-              <td class="px-3 py-2 text-center text-rose-600 font-semibold">${cIss}</td>
-              <td class="px-3 py-2 text-center font-bold">${pct}%</td>
-              <td class="px-3 py-2 text-center">
-                <div class="flex items-center justify-center gap-1.5 flex-wrap">
+              <td class="px-2.5 py-2 text-center font-bold">${mt.seq_no}</td>
+              <td class="px-2.5 py-2 font-semibold text-slate-800">${escapeHtml(mt.title)}</td>
+              <td class="px-2 py-2 text-center font-bold">${cTotal}</td>
+              <td class="px-2 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
+              <td class="px-2 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
+              <td class="px-2 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
+              <td class="px-2 py-2 text-center text-rose-600 font-semibold">${cIss}</td>
+              <td class="px-2 py-2 text-center font-bold">${pct}%</td>
+              <td class="px-2.5 py-2 text-right font-bold text-teal-800">${sumManMin > 0 ? fmtHoursDec(sumManMin) + ' ชม.' : '-'}</td>
+              <td class="px-2.5 py-2 text-right text-xs text-slate-600">${timedSubs.length ? fmtHoursDec(avgMin) + ' ชม.' : '-'}</td>
+              <td class="px-2 py-2 text-center text-xs font-semibold ${onTimePct !== null && onTimePct < 80 ? 'text-rose-600' : 'text-emerald-700'}">${onTimePct !== null ? onTimePct + '%' : '-'}</td>
+              <td class="px-2 py-2 text-center text-xs">${cRework || '-'}</td>
+              <td class="px-2 py-2 text-center">
+                <div class="flex items-center justify-center gap-1 flex-wrap">
                   ${mtPhotos.length > 0
-              ? `<button onclick="openReportGallery('main', '${escapeAttr(mt.main_task_id)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${mtPhotos.length})</button><span class="hidden print:inline text-xs">${mtPhotos.length} ภาพ</span>`
+              ? `<button onclick="openReportGallery('main', '${escapeAttr(mt.main_task_id)}')" class="no-print px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 (${mtPhotos.length})</button><span class="hidden print:inline text-xs">${mtPhotos.length}</span>`
               : `<span class="text-xs text-slate-400">-</span>`}
-                  ${mt.drive_folder_url ? `<a href="${escapeAttr(mt.drive_folder_url)}" target="_blank" class="text-xs text-blue-700 underline">📁 Drive</a>` : ''}
+                  ${mt.drive_folder_url ? `<a href="${escapeAttr(mt.drive_folder_url)}" target="_blank" class="text-[11px] text-blue-700 underline">📁</a>` : ''}
                 </div>
               </td>
             </tr>
           `;
         });
 
+        const topByHrs = barItems.slice().sort((a, b) => b.mins - a.mins || b.count - a.count).slice(0, 6);
+        const maxHrs = Math.max(1, ...topByHrs.map(x => x.mins || x.count));
+
         bodyEl.innerHTML = `
-          <table class="report-table w-full text-sm text-left border border-slate-200">
+          ${topByHrs.length ? `
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 mb-4 avoid-break">
+            <div class="text-xs font-bold text-slate-700 mb-2">📊 เปรียบเทียบชั่วโมงทำงานจริงและปริมาณงาน (Top 6 งานหลัก)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+              ${topByHrs.map(b => {
+          const w = Math.max(8, Math.round(((b.mins || b.count) / maxHrs) * 100));
+          return `
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <span class="font-semibold text-slate-700 truncate pr-2">${escapeHtml(b.label)}</span>
+                      <span class="font-bold text-teal-800 whitespace-nowrap">${fmtHoursDec(b.mins)} ชม. (${b.count} งาน)</span>
+                    </div>
+                    <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                      <div class="bg-teal-600 h-2 rounded-full" style="width:${w}%"></div>
+                    </div>
+                  </div>`;
+        }).join('')}
+            </div>
+          </div>` : ''}
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
-                <th class="px-3 py-2.5 text-center w-12">ข้อ</th>
-                <th class="px-3 py-2.5">งานหลัก</th>
-                <th class="px-3 py-2.5 text-center w-16">ทั้งหมด</th>
-                <th class="px-3 py-2.5 text-center w-16">กำลังทำ</th>
-                <th class="px-3 py-2.5 text-center w-16">รอตรวจ</th>
-                <th class="px-3 py-2.5 text-center w-16">เสร็จสิ้น</th>
-                <th class="px-3 py-2.5 text-center w-16">ติดปัญหา</th>
-                <th class="px-3 py-2.5 text-center w-16">สำเร็จ</th>
-                <th class="px-3 py-2.5 text-center w-36">ภาพหลักฐาน</th>
+                <th class="px-2.5 py-2.5 text-center w-10">ข้อ</th>
+                <th class="px-2.5 py-2.5">งานหลัก</th>
+                <th class="px-2 py-2.5 text-center w-14">ทั้งหมด</th>
+                <th class="px-2 py-2.5 text-center w-14">กำลังทำ</th>
+                <th class="px-2 py-2.5 text-center w-14">รอตรวจ</th>
+                <th class="px-2 py-2.5 text-center w-14">เสร็จสิ้น</th>
+                <th class="px-2 py-2.5 text-center w-14">ติดขัด</th>
+                <th class="px-2 py-2.5 text-center w-14">สำเร็จ</th>
+                <th class="px-2.5 py-2.5 text-right w-24">ชม.จริงรวม</th>
+                <th class="px-2.5 py-2.5 text-right w-20">เฉลี่ย/งาน</th>
+                <th class="px-2 py-2.5 text-center w-16">ตรงเวลา</th>
+                <th class="px-2 py-2.5 text-center w-14">งานแก้</th>
+                <th class="px-2 py-2.5 text-center w-24">ภาพ/Drive</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="9" class="p-6 text-center text-slate-400">ไม่พบข้อมูลในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="13" class="p-6 text-center text-slate-400">ไม่พบข้อมูลในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
+
+        REPORT.csvExport = {
+          filename: 'MainTask_Analytics',
+          headers: ['ข้อ', 'งานหลัก', 'ทั้งหมด', 'กำลังทำ', 'รอตรวจ', 'เสร็จสิ้น', 'ติดปัญหา/รออะไหล่', 'สำเร็จ', 'ชม.ทำงานจริงรวม', 'เฉลี่ย ชม./งาน', 'ตรงเวลา %', 'งานแก้', 'จำนวนภาพ'],
+          rows: csvRows
+        };
       }
 
       // ---------------------------------------------------------------------
-      // TAB 2: รายการงาน & ภาพ Before-After
+      // TAB 3: ⏱️ ชั่วโมงทำงานจริง & ผลงานรายบุคคล (Actual Work Hours + Breakdown)
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'staff') {
+        const cfg = REPORT.workHoursConfig;
+        const staffNames = Array.from(new Set([
+          ...STATE.staffList.map(s => s.name),
+          ...tasks.flatMap(t => parseAssignees(t.assignee))
+        ])).filter(nm => !stFilter || nm === stFilter);
+
+        const csvRows = [];
+        const staffSummaryRows = staffNames.map(name => {
+          const myTasks = tasks.filter(t => hasAssignee(t.assignee, name));
+          const cTotal = myTasks.length;
+          const cTeam = myTasks.filter(t => parseAssignees(t.assignee).length > 1).length;
+          const cSolo = cTotal - cTeam;
+          const cDone = myTasks.filter(t => t.status === 'เสร็จสิ้น').length;
+          const cRev = myTasks.filter(t => t.status === 'รอตรวจรับ').length;
+          const cProg = myTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
+
+          let timedCnt = 0, sumMin = 0, estCnt = 0;
+          myTasks.forEach(t => {
+            const wh = whMap[t.task_id];
+            if (wh && wh.hasHours && wh.perStaff && wh.perStaff[name]) {
+              timedCnt++;
+              sumMin += wh.perStaff[name].totalMinutes;
+              if (wh.perStaff[name].estimated) estCnt++;
+            }
+          });
+          const avgMin = timedCnt ? Math.round(sumMin / timedCnt) : 0;
+          const attInfo = whData.staffAttendanceMinMap[name] || { netMinutes: 0, presentDays: 0, leaveDays: 0 };
+          const utilPct = attInfo.netMinutes > 0 ? Math.round((sumMin / attInfo.netMinutes) * 100) : null;
+          const overlaps = whData.staffOverlapMap[name] || 0;
+          const myLogs = logsInRange.filter(l => l.updated_by === name);
+          const myPhotoCount = myLogs.reduce((sum, l) => sum + (l.images ? l.images.length : 0), 0);
+
+          csvRows.push([name, cTotal, cProg, cRev, cDone, timedCnt, fmtHoursDec(sumMin), timedCnt ? fmtHoursDec(avgMin) : '-', attInfo.netMinutes ? fmtHoursDec(attInfo.netMinutes) : '-', utilPct !== null ? utilPct + '%' : '-', overlaps ? `ซ้อน ${overlaps} คู่` : '', myPhotoCount]);
+
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 font-semibold text-slate-800">
+                👷 ${escapeHtml(name)}
+                ${overlaps > 0 ? `<div class="text-[10px] text-amber-700 font-semibold">⚡ มีงานทำซ้อนเวลา ${overlaps} คู่</div>` : ''}
+              </td>
+              <td class="px-2 py-2 text-center font-bold">${cTotal}${cTeam > 0 ? `<div class="text-[10px] font-normal text-slate-500">เดี่ยว ${cSolo}/ทีม ${cTeam}</div>` : ''}</td>
+              <td class="px-2 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
+              <td class="px-2 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
+              <td class="px-2 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
+              <td class="px-2 py-2 text-center text-xs font-semibold">${timedCnt} งาน${estCnt > 0 ? `<div class="text-[10px] text-amber-600">ประมาณการ ${estCnt}</div>` : ''}</td>
+              <td class="px-3 py-2 text-right font-extrabold text-teal-800">${sumMin > 0 ? fmtHoursThai(sumMin) : '-'}<div class="text-[10px] font-normal text-slate-500">${sumMin > 0 ? fmtHoursDec(sumMin) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs text-slate-700">${timedCnt ? fmtHoursDec(avgMin) + ' ชม.' : '-'}</td>
+              <td class="px-2.5 py-2 text-right text-xs text-sky-800">${attInfo.netMinutes > 0 ? fmtHoursDec(attInfo.netMinutes) + ' ชม.' : '-'}<div class="text-[10px] text-slate-400">${attInfo.presentDays ? `มา ${attInfo.presentDays} วัน` : ''}${attInfo.leaveDays ? ` ลา ${attInfo.leaveDays}` : ''}</div></td>
+              <td class="px-2 py-2 text-center text-xs font-bold ${utilPct !== null && utilPct > 100 ? 'text-amber-700' : 'text-indigo-700'}">${utilPct !== null ? utilPct + '%' : '-'}</td>
+              <td class="px-2 py-2 text-center">
+                ${myPhotoCount > 0
+              ? `<button onclick="openReportGallery('staff', '${escapeAttr(name)}')" class="no-print px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 (${myPhotoCount})</button><span class="hidden print:inline text-xs">${myPhotoCount}</span>`
+              : '<span class="text-xs text-slate-400">-</span>'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        // ตารางแจกแจงรายใบงานที่มีเวลาครบ (กดกางดู Breakdown รายวันได้!)
+        const timedTasks = tasks
+          .filter(t => whMap[t.task_id] && whMap[t.task_id].hasHours)
+          .sort((a, b) => (whMap[b.task_id].endMs || 0) - (whMap[a.task_id].endMs || 0));
+
+        const jobDetailRows = timedTasks.map((t, idx) => {
+          const wh = whMap[t.task_id];
+          const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
+          const detId = 'wh-detail-' + idx;
+          const isTeam = wh.workers.length > 1;
+          const bdRows = (wh.dailyBreakdown || []).map(d => `
+            <tr class="bg-slate-50/80 text-[11px]">
+              <td class="px-2 py-1 font-mono font-semibold">📅 ${escapeHtml(d.date)}</td>
+              <td class="px-2 py-1 font-mono">${escapeHtml(d.fromStr)} – ${escapeHtml(d.toStr)}</td>
+              <td class="px-2 py-1 text-center text-amber-700">${d.lunchMin ? `-${d.lunchMin} น.` : '-'}</td>
+              <td class="px-2 py-1 text-center text-orange-700">${d.waitMin ? `-${d.waitMin} น.` : '-'}</td>
+              <td class="px-2 py-1 text-right font-bold text-teal-800">${fmtHoursThai(d.workMin)} (${fmtHoursDec(d.workMin)} ชม.)</td>
+              <td class="px-2 py-1 text-slate-600">${escapeHtml(d.note)}${d.estimated ? ' <span class="text-amber-600 font-semibold">⚠️</span>' : ''}</td>
+            </tr>
+          `).join('');
+
+          return `
+            <tr class="hover:bg-teal-50/30 avoid-break">
+              <td class="px-3 py-2">
+                <div class="text-[11px] font-bold text-blue-800">${mt ? `${mt.seq_no}. ${escapeHtml(mt.title)}` : ''}${t.job_code ? ` · 🏷️ ${escapeHtml(t.job_code)}` : ''}</div>
+                <div class="font-semibold text-slate-800">${escapeHtml(t.description)}</div>
+              </td>
+              <td class="px-2.5 py-2 text-xs">${escapeHtml(t.assignee || wh.leadWorker)}${isTeam ? `<div class="text-[10px] text-teal-700 font-semibold">🤝 ทีม ${wh.workers.length} คน</div>` : ''}</td>
+              <td class="px-2.5 py-2 text-xs font-mono text-blue-800">${escapeHtml(String(wh.startTs).slice(0, 16))}</td>
+              <td class="px-2.5 py-2 text-xs font-mono text-emerald-800">${escapeHtml(String(wh.endTs).slice(0, 16))}${wh.usedCloseFallback ? '<div class="text-[10px] text-slate-400">(นับจากปิดงาน)</div>' : ''}</td>
+              <td class="px-2 py-2 text-center text-xs font-semibold">${wh.calendarDays} วัน</td>
+              <td class="px-2.5 py-2 text-right font-bold text-slate-800">${fmtHoursThai(wh.jobMinutes)}<div class="text-[10px] text-slate-500">${fmtHoursDec(wh.jobMinutes)} ชม.</div></td>
+              <td class="px-2.5 py-2 text-right font-extrabold text-teal-800">${fmtHoursDec(wh.totalManMinutes)} ชม.${wh.estimated ? '<div class="text-[10px] text-amber-600 font-semibold">⚠️ ประมาณการบางวัน</div>' : ''}</td>
+              <td class="px-2 py-2 text-center">
+                <button type="button" onclick="toggleWorkHoursDetail('${detId}')" class="no-print px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold border border-teal-200">🔍 แจกแจงรายวัน</button>
+              </td>
+            </tr>
+            <tr id="${detId}" class="hidden">
+              <td colspan="8" class="px-4 py-2 bg-slate-100/70">
+                <div class="text-[11px] font-bold text-slate-700 mb-1">📋 รายละเอียดการคำนวณรายวัน (อ้างอิง Clock in/out ของ ${escapeHtml(wh.leadWorker)}):</div>
+                <table class="w-full border border-slate-200 rounded overflow-hidden">
+                  <thead class="bg-slate-200/70 text-[10px] text-slate-700">
+                    <tr>
+                      <th class="px-2 py-1 text-left">วันที่</th>
+                      <th class="px-2 py-1 text-left">ช่วงเวลาที่นับ</th>
+                      <th class="px-2 py-1 text-center">หักพักเที่ยง</th>
+                      <th class="px-2 py-1 text-center">หักรออะไหล่</th>
+                      <th class="px-2 py-1 text-right">ชั่วโมงสุทธิ</th>
+                      <th class="px-2 py-1 text-left">หมายเหตุ</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-200">${bdRows}</tbody>
+                </table>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        bodyEl.innerHTML = `
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-900 mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <b>📐 กติกาคำนวณชั่วโมงทำงานจริง:</b> นับจาก <b>"กำลังทำงาน" ครั้งแรก</b> → <b>"เสร็จแล้วคับ" ครั้งสุดท้าย</b> · ข้ามวันเชื่อมเวลา <b>มา/กลับ (Clock in–out)</b> จริง + หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b>
+              · สำรองกรณีลืมลงเวลา: <b>${escapeHtml(cfg.workStart)}–${escapeHtml(cfg.workEnd)} น.</b> · หักเวลารออะไหล่/ติดปัญหา: <b>${excludeWait ? 'เปิดอยู่' : 'ปิดอยู่'}</b>
+            </div>
+          </div>
+
+          <h3 class="text-sm font-bold text-slate-800 mb-2">👷 1. สรุปชั่วโมงทำงานจริงและภาระงานรายบุคคล</h3>
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200 mb-6">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5">ชื่อผู้รับผิดชอบ</th>
+                <th class="px-2 py-2.5 text-center w-16">รับมอบ</th>
+                <th class="px-2 py-2.5 text-center w-14">กำลังทำ</th>
+                <th class="px-2 py-2.5 text-center w-14">รอตรวจ</th>
+                <th class="px-2 py-2.5 text-center w-14">เสร็จสิ้น</th>
+                <th class="px-2 py-2.5 text-center w-20">คิดเวลาได้</th>
+                <th class="px-3 py-2.5 text-right w-28">⏱️ ชม.จริงรวม</th>
+                <th class="px-2.5 py-2.5 text-right w-20">เฉลี่ย/งาน</th>
+                <th class="px-2.5 py-2.5 text-right w-24">ชม.เข้างาน</th>
+                <th class="px-2 py-2.5 text-center w-16">ใช้เวลา %</th>
+                <th class="px-2 py-2.5 text-center w-20">ภาพ</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${staffSummaryRows || '<tr><td colspan="11" class="p-6 text-center text-slate-400">ไม่พบข้อมูล</td></tr>'}</tbody>
+          </table>
+
+          <h3 class="text-sm font-bold text-slate-800 mb-2">📋 2. ตารางแจกแจงชั่วโมงทำงานจริงรายใบงาน (${timedTasks.length} งานที่บันทึกครบทั้งเริ่ม–เสร็จ)</h3>
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5">งานหลัก / รายการงาน</th>
+                <th class="px-2.5 py-2.5 w-32">ช่างผู้รับผิดชอบ</th>
+                <th class="px-2.5 py-2.5 w-32">🔧 เริ่มทำงาน</th>
+                <th class="px-2.5 py-2.5 w-32">☑️ เสร็จแล้วคับ</th>
+                <th class="px-2 py-2.5 text-center w-16">จำนวนวัน</th>
+                <th class="px-2.5 py-2.5 text-right w-24">เวลางาน</th>
+                <th class="px-2.5 py-2.5 text-right w-24">รวมแรงงาน</th>
+                <th class="px-2 py-2.5 text-center w-28 no-print">รายวัน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${jobDetailRows || '<tr><td colspan="8" class="p-6 text-center text-slate-400">ยังไม่มีใบงานที่มีบันทึกทั้ง "กำลังทำงาน" และ "เสร็จแล้วคับ" ในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+          </table>
+        `;
+
+        REPORT.csvExport = {
+          filename: 'Staff_Actual_WorkHours',
+          headers: ['ชื่อช่าง', 'รับมอบ', 'กำลังทำ', 'รอตรวจ', 'เสร็จสิ้น', 'งานที่คำนวณเวลาได้', 'ชั่วโมงทำงานจริงรวม (ชม.)', 'เฉลี่ย ชม./งาน', 'ชั่วโมงเข้างานสุทธิ (ชม.)', 'อัตราใช้เวลา %', 'งานซ้อนเวลา', 'จำนวนภาพ'],
+          rows: csvRows
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 4: 🔁 รายงานการทำงานประจำ (Routine Work Compliance & History)
+      // ---------------------------------------------------------------------
+      else if (REPORT.activeTab === 'routine') {
+        const rt = computeRoutineAnalytics(REPORT.routineTemplates, REPORT.routineLogs, stFilter);
+        const s = rt.summary;
+
+        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2 text-center';
+        document.getElementById('rptKpiStrip').innerHTML = `
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">รอบที่ต้องส่งทั้งหมด</div><div class="text-lg font-bold text-slate-800">${s.totalDue} รอบ</div></div>
+          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">✅ ส่งตรงเวลา</div><div class="text-lg font-bold text-emerald-700">${s.doneOnTime}</div></div>
+          <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200"><div class="text-[11px] text-amber-700">⏰ ส่งช้ากว่ากำหนด</div><div class="text-lg font-bold text-amber-700">${s.doneLate}</div></div>
+          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700">🚨 แจ้งผิดปกติ</div><div class="text-lg font-bold text-rose-700">${s.abnormal}</div></div>
+          <div class="p-2.5 rounded-lg bg-zinc-100 border border-zinc-300"><div class="text-[11px] text-zinc-600">❌ ขาดส่ง</div><div class="text-lg font-bold text-zinc-700">${s.missed}</div></div>
+          <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200"><div class="text-[11px] text-teal-700">📊 ความสมบูรณ์รวม</div><div class="text-lg font-extrabold text-teal-800">${s.compliancePct}%</div></div>
+        `;
+
+        const staffRows = rt.staffList.map(st => {
+          const doneAll = st.doneOnTime + st.doneLate + st.abnormal;
+          const pct = st.due ? Math.round((doneAll / st.due) * 100) : 0;
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(st.name)}</td>
+              <td class="px-2 py-2 text-center font-bold">${st.due}</td>
+              <td class="px-2 py-2 text-center text-emerald-700 font-bold">${st.doneOnTime}</td>
+              <td class="px-2 py-2 text-center text-amber-700 font-semibold">${st.doneLate}</td>
+              <td class="px-2 py-2 text-center text-rose-700 font-semibold">${st.abnormal}</td>
+              <td class="px-2 py-2 text-center text-slate-600 font-semibold">${st.missed}</td>
+              <td class="px-3 py-2 text-center font-extrabold ${pct >= 90 ? 'text-emerald-700' : (pct >= 70 ? 'text-amber-700' : 'text-rose-700')}">${pct}%</td>
+            </tr>`;
+        }).join('');
+
+        const csvRows = [];
+        const slotRows = rt.slots.slice(0, 300).map(item => {
+          const badgeMap = {
+            DONE_ONTIME: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">✅ ตรงเวลา</span>',
+            DONE_LATE: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">⏰ ส่งช้า</span>',
+            ABNORMAL: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">🚨 แจ้งผิดปกติ</span>',
+            MISSED: '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-600">❌ ขาดส่ง</span>'
+          };
+          const stateThai = { DONE_ONTIME: 'ส่งตรงเวลา', DONE_LATE: 'ส่งช้า', ABNORMAL: 'แจ้งผิดปกติ', MISSED: 'ขาดส่ง' }[item.state];
+          csvRows.push([item.date, item.title, item.location || '-', item.assignee, item.due_time, item.doneTime || '-', stateThai, item.doneBy || '-', item.note || '-']);
+
+          let photoHtml = '<span class="text-xs text-slate-300">-</span>';
+          if (item.photo_urls && item.photo_urls.length) {
+            const firstUrl = String(item.photo_urls[0] || '');
+            const m = firstUrl.match(/[-\w]{25,}/);
+            const thumb = m ? ('https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w800') : firstUrl;
+            photoHtml = showPhotosInline
+              ? `<img src="${escapeAttr(thumb)}" onclick="openLightbox('${escapeAttr(thumb)}','${escapeAttr(firstUrl)}')" class="w-16 h-12 object-cover rounded border cursor-pointer">`
+              : `<button onclick="openLightbox('${escapeAttr(thumb)}','${escapeAttr(firstUrl)}')" class="no-print px-2 py-0.5 rounded-full bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold border border-teal-200">📷 ดูภาพ (${item.photo_urls.length})</button><span class="hidden print:inline text-xs">${item.photo_urls.length} รูป</span>`;
+          }
+
+          return `
+            <tr class="avoid-break hover:bg-slate-50 ${item.state === 'ABNORMAL' ? 'bg-rose-50/40' : ''}">
+              <td class="px-2.5 py-2 text-xs font-mono font-semibold whitespace-nowrap">${escapeHtml(item.date)}</td>
+              <td class="px-2.5 py-2">
+                <div class="font-semibold text-slate-800">${escapeHtml(item.title)}</div>
+                ${item.location ? `<div class="text-[11px] text-teal-700">📍 ${escapeHtml(item.location)}</div>` : ''}
+              </td>
+              <td class="px-2.5 py-2 text-xs">${escapeHtml(item.assignee)}</td>
+              <td class="px-2 py-2 text-center text-xs font-mono">ก่อน ${escapeHtml(item.due_time)}</td>
+              <td class="px-2.5 py-2 text-xs">
+                ${badgeMap[item.state]}
+                ${item.doneTime ? `<div class="text-[11px] text-slate-500 mt-0.5">🕒 ${escapeHtml(item.doneTime)} น. (${escapeHtml(item.doneBy)})</div>` : ''}
+              </td>
+              <td class="px-2.5 py-2 text-xs text-slate-600">${escapeHtml(item.note || '-')}</td>
+              <td class="px-2 py-2 text-center">${photoHtml}</td>
+            </tr>`;
+        }).join('');
+
+        bodyEl.innerHTML = `
+          <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-900 mb-4">
+            📅 ช่วงวันที่ประเมินงานประจำ: <b>${escapeHtml(rt.windowStart)} ถึง ${escapeHtml(rt.windowEnd)}</b> (แม่แบบงานประจำที่เปิดใช้งาน ${REPORT.routineTemplates.length} รายการ)
+          </div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">👷 1. สรุปอัตราความสมบูรณ์งานประจำรายบุคคล</h3>
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200 mb-6">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5">ผู้รับผิดชอบ (แม่บ้าน / ช่าง)</th>
+                <th class="px-2 py-2.5 text-center w-24">รอบที่ต้องส่ง</th>
+                <th class="px-2 py-2.5 text-center w-20">✅ ตรงเวลา</th>
+                <th class="px-2 py-2.5 text-center w-20">⏰ ส่งช้า</th>
+                <th class="px-2 py-2.5 text-center w-24">🚨 ผิดปกติ</th>
+                <th class="px-2 py-2.5 text-center w-20">❌ ขาดส่ง</th>
+                <th class="px-3 py-2.5 text-center w-24">% ครบถ้วน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${staffRows || '<tr><td colspan="7" class="p-6 text-center text-slate-400">ยังไม่มีข้อมูลงานประจำ (ตั้งค่าแม่แบบได้ที่ปุ่ม 🔁 งานประจำ บนหน้าหลัก)</td></tr>'}</tbody>
+          </table>
+
+          <h3 class="text-sm font-bold text-slate-800 mb-2">📋 2. ตารางประวัติการส่งงานประจำรายวัน (${rt.slots.length} รอบ${rt.slots.length > 300 ? ' — แสดงล่าสุด 300 รอบ' : ''})</h3>
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-2.5 py-2.5 w-24">วันที่</th>
+                <th class="px-2.5 py-2.5">รายการงานประจำ / สถานที่</th>
+                <th class="px-2.5 py-2.5 w-28">ผู้รับผิดชอบ</th>
+                <th class="px-2 py-2.5 text-center w-20">กำหนดส่ง</th>
+                <th class="px-2.5 py-2.5 w-32">สถานะ / เวลาส่ง</th>
+                <th class="px-2.5 py-2.5">หมายเหตุ</th>
+                <th class="px-2 py-2.5 text-center w-24">ภาพ</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${slotRows || '<tr><td colspan="7" class="p-6 text-center text-slate-400">ไม่พบรายการงานประจำในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+          </table>
+        `;
+
+        REPORT.csvExport = {
+          filename: 'Routine_Work_Report',
+          headers: ['วันที่', 'รายการงานประจำ', 'สถานที่', 'ผู้รับผิดชอบ', 'กำหนดส่ง', 'เวลาส่งจริง', 'สถานะ', 'ผู้ส่งจริง', 'หมายเหตุ'],
+          rows: csvRows
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // TAB 5: 📋 รายการงาน & ภาพ Before-After (+ ชม.ทำงานจริง)
       // ---------------------------------------------------------------------
       else if (REPORT.activeTab === 'detail') {
         const mts = STATE.mainTasks.filter(m => !mtFilter || m.main_task_id === mtFilter);
+        const csvRows = [];
         let rows = '';
         mts.forEach(mt => {
           const items = tasks.filter(t => t.main_task_id === mt.main_task_id).sort((a, b) => Number(a.sub_no) - Number(b.sub_no));
@@ -3797,9 +4914,12 @@
 
           items.forEach((t, idx) => {
             const photos = taskPhotosMap[t.task_id] || [];
+            const wh = whMap[t.task_id];
             const beforePhoto = photos.find(p => p.step_type === 'ก่อนดำเนินการ');
             const afterPhoto = photos.slice().reverse().find(p => p.step_type === 'หลังดำเนินการ' || p.step_type === 'ตรวจรับงาน');
             const fallbackPhoto = photos[photos.length - 1];
+
+            csvRows.push([`${mt.seq_no}. ${mt.title}`, t.job_code || '', `${t.sub_no}. ${t.description}`, t.location || '', t.assignee || '-', t.status, t.progress + '%', wh && wh.hasHours ? fmtHoursDec(wh.jobMinutes) : '-', t.remarks || '', photos.length]);
 
             let photoCell = '';
             if (showPhotosInline && photos.length > 0) {
@@ -3823,9 +4943,10 @@
             rows += `
               <tr class="avoid-break hover:bg-slate-50">
                 ${idx === 0 ? `<td rowspan="${items.length}" class="px-3 py-2 font-bold bg-slate-50/70">${mt.seq_no}. ${escapeHtml(mt.title)}</td>` : ''}
-                <td class="px-3 py-2">${t.sub_no}. ${escapeHtml(t.description)} ${t.remarks ? `<div class="text-xs text-amber-700 mt-0.5">หมายเหตุ: ${escapeHtml(t.remarks)}</div>` : ''}</td>
+                <td class="px-3 py-2">${t.job_code ? `<span class="text-[11px] font-bold text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${t.sub_no}. ${escapeHtml(t.description)} ${t.location ? `<span class="text-[11px] text-teal-700">📍${escapeHtml(t.location)}</span>` : ''} ${t.remarks ? `<div class="text-xs text-amber-700 mt-0.5">หมายเหตุ: ${escapeHtml(t.remarks)}</div>` : ''}</td>
                 <td class="px-3 py-2 text-xs">${escapeHtml(t.assignee || '-')}</td>
-                <td class="px-3 py-2 text-center text-xs font-semibold">${escapeHtml(t.status)} (${t.progress}%)</td>
+                <td class="px-2.5 py-2 text-center text-xs font-semibold">${escapeHtml(t.status)} (${t.progress}%)</td>
+                <td class="px-2.5 py-2 text-right text-xs font-bold text-teal-800">${wh && wh.hasHours ? fmtHoursDec(wh.jobMinutes) + ' ชม.' : '-'}</td>
                 <td class="px-3 py-2">${photoCell}</td>
               </tr>
             `;
@@ -3836,23 +4957,29 @@
           <table class="report-table w-full text-sm text-left border border-slate-200">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
-                <th class="px-3 py-2.5 w-48">งานหลัก</th>
+                <th class="px-3 py-2.5 w-44">งานหลัก</th>
                 <th class="px-3 py-2.5">รายการงาน / หมายเหตุ</th>
                 <th class="px-3 py-2.5 w-28">ผู้รับผิดชอบ</th>
-                <th class="px-3 py-2.5 text-center w-28">สถานะ</th>
-                <th class="px-3 py-2.5 w-48">ภาพหลักฐาน (Before/After)</th>
+                <th class="px-2.5 py-2.5 text-center w-28">สถานะ</th>
+                <th class="px-2.5 py-2.5 text-right w-20">ชม.จริง</th>
+                <th class="px-3 py-2.5 w-44">ภาพหลักฐาน (Before/After)</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="5" class="p-6 text-center text-slate-400">ไม่พบรายการงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+            <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="6" class="p-6 text-center text-slate-400">ไม่พบรายการงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
+
+        REPORT.csvExport = {
+          filename: 'Task_Detail_List',
+          headers: ['งานหลัก', 'รหัสงาน', 'รายการงาน', 'สถานที่', 'ผู้รับผิดชอบ', 'สถานะ', 'ความคืบหน้า', 'ชม.ทำงานจริง', 'หมายเหตุ', 'จำนวนภาพ'],
+          rows: csvRows
+        };
       }
 
       // ---------------------------------------------------------------------
-      // TAB 3: งานค้าง / ติดปัญหา / รอตรวจรับ
+      // TAB 6: 🚨 งานค้าง / ติดปัญหา / รอตรวจรับ
       // ---------------------------------------------------------------------
       else if (REPORT.activeTab === 'issues') {
-        const todayIso = toIsoDateLocal(new Date());
         const flagged = tasks.filter(t => {
           if (t.status === 'ยกเลิก') return false;
           return t.status === 'ติดปัญหา' ||
@@ -3863,6 +4990,7 @@
             (t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น');
         });
 
+        const csvRows = [];
         const rows = flagged.map(t => {
           const mt = STATE.mainTasks.find(m => m.main_task_id === t.main_task_id);
           const photos = taskPhotosMap[t.task_id] || [];
@@ -3872,12 +5000,14 @@
           if (t.status === 'รอตัดสินใจ') reasons.push('🤔 รอตัดสินใจ');
           if (t.status === 'รอตรวจรับ') reasons.push('🟡 รอหัวหน้าตรวจรับ');
           if (!t.assignee) reasons.push('👤 ยังไม่มอบหมาย');
-          if (t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น') reasons.push('⏰ เกินกำหนด');
+          if (t.due_date && String(t.due_date).slice(0, 10) < todayIso && t.status !== 'เสร็จสิ้น') reasons.push('⏰ เกินกำหนด (' + String(t.due_date).slice(0, 10) + ')');
+
+          csvRows.push([mt ? `${mt.seq_no}. ${mt.title}` : '-', t.job_code || '', `${t.sub_no}. ${t.description}`, t.assignee || 'ยังไม่ระบุ', reasons.join(' | '), photos.length]);
 
           return `
             <tr class="hover:bg-rose-50/30">
               <td class="px-3 py-2 text-xs font-semibold">${mt ? `${mt.seq_no}. ${escapeHtml(mt.title)}` : '-'}</td>
-              <td class="px-3 py-2 text-sm">${t.sub_no}. ${escapeHtml(t.description)}</td>
+              <td class="px-3 py-2 text-sm">${t.job_code ? `<span class="text-xs font-bold text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${t.sub_no}. ${escapeHtml(t.description)}</td>
               <td class="px-3 py-2 text-xs">${escapeHtml(t.assignee || 'ยังไม่ระบุ')}</td>
               <td class="px-3 py-2 text-xs font-semibold text-rose-700">${reasons.join('<br>')}</td>
               <td class="px-3 py-2 text-center">
@@ -3896,81 +5026,121 @@
                 <th class="px-3 py-2.5 w-44">งานหลัก</th>
                 <th class="px-3 py-2.5">รายการที่ต้องติดตาม</th>
                 <th class="px-3 py-2.5 w-28">ผู้รับผิดชอบ</th>
-                <th class="px-3 py-2.5 w-36">ประเด็นที่พบ</th>
+                <th class="px-3 py-2.5 w-40">ประเด็นที่พบ</th>
                 <th class="px-3 py-2.5 text-center w-28">ภาพหลักฐาน</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">${rows || '<tr><td colspan="5" class="p-6 text-center text-emerald-600 font-semibold">🎉 ไม่มีงานติดปัญหาหรืองานค้างในช่วงเวลานี้</td></tr>'}</tbody>
           </table>
         `;
+
+        REPORT.csvExport = {
+          filename: 'Issues_Pending_Report',
+          headers: ['งานหลัก', 'รหัสงาน', 'รายการที่ต้องติดตาม', 'ผู้รับผิดชอบ', 'ประเด็นที่พบ', 'จำนวนภาพ'],
+          rows: csvRows
+        };
       }
 
       // ---------------------------------------------------------------------
-      // TAB 4: ภาระงานรายบุคคล
+      // TAB 7: 💰 รายงานการเบิกเงิน / ซื้ออะไหล่ / เติมน้ำมัน (Disbursement & Fuel Ledger)
       // ---------------------------------------------------------------------
-      else if (REPORT.activeTab === 'staff') {
-        const staffNames = Array.from(new Set([
-          ...STATE.staffList.map(s => s.name),
-          ...tasks.flatMap(t => parseAssignees(t.assignee))
-        ]));
+      else if (REPORT.activeTab === 'finance') {
+        const isFinLog = l => {
+          if (String(l.task_id) === 'FINANCE' || String(l.main_task_id) === 'FINANCE') return true;
+          const txt = `${l.step_type || ''} ${l.status_after || ''}`;
+          return txt.includes('ขอซื้ออะไหล่') || txt.includes('อนุมัติให้ซื้อของ') || txt.includes('อนุมัติซื้ออะไหล่') ||
+            txt.includes('ไม่อนุมัติซื้ออะไหล่') || txt.includes('โอนเงินมาหน่อย') || txt.includes('โอนเงินเรียบร้อย') || txt.includes('รับของเรียบร้อย');
+        };
 
-        const rows = staffNames.map(name => {
-          const myTasks = tasks.filter(t => hasAssignee(t.assignee, name));
-          const cTotal = myTasks.length;
-          const cTeam = myTasks.filter(t => parseAssignees(t.assignee).length > 1).length;
-          const cSolo = cTotal - cTeam;
-          const cProg = myTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
-          const cRev = myTasks.filter(t => t.status === 'รอตรวจรับ').length;
-          const cDone = myTasks.filter(t => t.status === 'เสร็จสิ้น').length;
-          const cIss = myTasks.filter(t => t.status === 'ติดปัญหา' || t.status === 'รอตัดสินใจ').length;
-          const pct = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
-          const myLogs = logsInRange.filter(l => l.updated_by === name);
-          const myPhotoCount = myLogs.reduce((sum, l) => sum + (l.images ? l.images.length : 0), 0);
+        const finLogs = logsInRange
+          .filter(isFinLog)
+          .filter(l => {
+            if (!stFilter) return true;
+            if (String(l.updated_by || '').trim() === stFilter) return true;
+            if (String(l.note || '').includes(stFilter)) return true;
+            const linkedT = STATE.subTasks.find(x => x.task_id === l.task_id);
+            return Boolean(linkedT && hasAssignee(linkedT.assignee, stFilter));
+          })
+          .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
+
+        const cntReq = finLogs.filter(l => String(l.step_type || '').includes('ขอซื้อ')).length;
+        const cntAskPay = finLogs.filter(l => String(l.step_type || '').includes('โอนเงินมาหน่อย')).length;
+        const cntPaid = finLogs.filter(l => String(l.step_type || '').includes('โอนเงินเรียบร้อย')).length;
+        const cntReceipt = finLogs.filter(l => String(l.step_type || '').includes('รับของเรียบร้อย')).length;
+        const cntPhotos = finLogs.reduce((s, l) => s + (l.images ? l.images.length : 0), 0);
+
+        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2 text-center';
+        document.getElementById('rptKpiStrip').innerHTML = `
+          <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300"><div class="text-[11px] text-amber-800">รายการเบิก/น้ำมันทั้งหมด</div><div class="text-lg font-bold text-amber-900">${finLogs.length}</div></div>
+          <div class="p-2.5 rounded-lg bg-orange-50 border border-orange-200"><div class="text-[11px] text-orange-700">🛒 ขอซื้อ/เติมน้ำมัน</div><div class="text-lg font-bold text-orange-800">${cntReq}</div></div>
+          <div class="p-2.5 rounded-lg bg-yellow-50 border border-yellow-300"><div class="text-[11px] text-yellow-800">💸 แจ้งยอด/QR โอนเงิน</div><div class="text-lg font-bold text-yellow-900">${cntAskPay}</div></div>
+          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">🏦 โอนเงินเรียบร้อย</div><div class="text-lg font-bold text-emerald-700">${cntPaid}</div></div>
+          <div class="p-2.5 rounded-lg bg-green-50 border border-green-200"><div class="text-[11px] text-green-700">📦 รับของ/ส่งใบเสร็จ</div><div class="text-lg font-bold text-green-800">${cntReceipt}</div></div>
+          <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200"><div class="text-[11px] text-indigo-700">📷 ภาพหลักฐาน/สลิป</div><div class="text-lg font-bold text-indigo-800">${cntPhotos} รูป</div></div>
+        `;
+
+        const csvRows = [];
+        const finRows = finLogs.map(l => {
+          const stp = String(l.step_type || l.status_after || 'การเบิกเงิน');
+          const linkedT = (l.task_id && l.task_id !== 'FINANCE') ? STATE.subTasks.find(x => x.task_id === l.task_id) : null;
+          const jobRef = linkedT ? `${linkedT.job_code ? '[' + linkedT.job_code + '] ' : ''}${linkedT.description}` : 'ทั่วไป / เติมน้ำมัน (ไม่ผูกใบงาน)';
+          let badgeCls = 'bg-amber-100 text-amber-900';
+          if (stp.includes('โอนเงินเรียบร้อย')) badgeCls = 'bg-emerald-100 text-emerald-800';
+          else if (stp.includes('รับของเรียบร้อย')) badgeCls = 'bg-green-100 text-green-800';
+          else if (stp.includes('อนุมัติ')) badgeCls = 'bg-purple-100 text-purple-800';
+          else if (stp.includes('โอนเงินมาหน่อย')) badgeCls = 'bg-rose-100 text-rose-800';
+
+          const imgs = l.images || [];
+          let photoHtml = '<span class="text-xs text-slate-300">-</span>';
+          if (imgs.length) {
+            if (showPhotosInline) {
+              photoHtml = `<div class="flex flex-wrap gap-1.5">${imgs.map(im => `<img src="${escapeAttr(im.thumbUrl)}" onclick="openLightbox('${escapeAttr(im.thumbUrl)}','${escapeAttr(im.viewUrl)}')" class="w-16 h-14 object-cover rounded border cursor-pointer">`).join('')}</div>`;
+            } else {
+              photoHtml = imgs.map((im, i) => `<button onclick="openLightbox('${escapeAttr(im.thumbUrl)}','${escapeAttr(im.viewUrl)}')" class="no-print mr-1 mb-1 px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 รูป ${i + 1}</button>`).join('') +
+                `<span class="hidden print:inline text-xs">${imgs.length} ภาพ</span>`;
+            }
+          }
+
+          csvRows.push([String(l.timestamp || '').slice(0, 16), stp, jobRef, l.updated_by || '-', l.note || '-', imgs.length]);
 
           return `
-            <tr class="hover:bg-slate-50">
-              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(name)}</td>
-              <td class="px-3 py-2 text-center font-bold">${cTotal}${cTeam > 0 ? `<div class="text-[10px] font-normal text-slate-500">เดี่ยว ${cSolo} / ทีม ${cTeam}</div>` : ''}</td>
-              <td class="px-3 py-2 text-center text-blue-700 font-semibold">${cProg}</td>
-              <td class="px-3 py-2 text-center text-amber-600 font-semibold">${cRev}</td>
-              <td class="px-3 py-2 text-center text-emerald-700 font-bold">${cDone}</td>
-              <td class="px-3 py-2 text-center text-rose-600 font-semibold">${cIss}</td>
-              <td class="px-3 py-2 text-center font-bold">${pct}%</td>
-              <td class="px-3 py-2 text-center text-xs">${myLogs.length} ครั้ง</td>
-              <td class="px-3 py-2 text-center">
-                ${myPhotoCount > 0
-              ? `<button onclick="openReportGallery('staff', '${escapeAttr(name)}')" class="no-print px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200">📷 ดูภาพ (${myPhotoCount})</button><span class="hidden print:inline text-xs">${myPhotoCount} ภาพ</span>`
-              : '<span class="text-xs text-slate-400">-</span>'}
-              </td>
-            </tr>
-          `;
+            <tr class="avoid-break hover:bg-amber-50/30">
+              <td class="px-2.5 py-2 text-xs font-mono whitespace-nowrap">${escapeHtml(String(l.timestamp || '').slice(0, 16))}</td>
+              <td class="px-2.5 py-2"><span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeCls}">${escapeHtml(stp)}</span></td>
+              <td class="px-2.5 py-2 text-xs font-semibold text-slate-800">${escapeHtml(jobRef)}</td>
+              <td class="px-2.5 py-2 text-xs font-semibold text-slate-700">${escapeHtml(l.updated_by || '-')}</td>
+              <td class="px-2.5 py-2 text-xs text-slate-600">${escapeHtml(l.note || '-')}</td>
+              <td class="px-2.5 py-2">${photoHtml}</td>
+            </tr>`;
         }).join('');
 
         bodyEl.innerHTML = `
-          <table class="report-table w-full text-sm text-left border border-slate-200">
-            <thead class="bg-slate-100 text-slate-700 text-xs">
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200">
+            <thead class="bg-amber-50 text-slate-800 text-xs">
               <tr>
-                <th class="px-3 py-2.5">ชื่อผู้รับผิดชอบ</th>
-                <th class="px-3 py-2.5 text-center w-16">รับมอบ</th>
-                <th class="px-3 py-2.5 text-center w-16">กำลังทำ</th>
-                <th class="px-3 py-2.5 text-center w-16">รอตรวจ</th>
-                <th class="px-3 py-2.5 text-center w-16">เสร็จสิ้น</th>
-                <th class="px-3 py-2.5 text-center w-16">ติดปัญหา</th>
-                <th class="px-3 py-2.5 text-center w-16">ปิดงาน</th>
-                <th class="px-3 py-2.5 text-center w-20">อัปเดต</th>
-                <th class="px-3 py-2.5 text-center w-28">ภาพผลงาน</th>
+                <th class="px-2.5 py-2.5 w-32">วัน–เวลา</th>
+                <th class="px-2.5 py-2.5 w-40">ประเภท / ขั้นตอน</th>
+                <th class="px-2.5 py-2.5 w-52">ใบงาน / หมวดหมู่</th>
+                <th class="px-2.5 py-2.5 w-28">ผู้บันทึก</th>
+                <th class="px-2.5 py-2.5">หมายเหตุ / รายละเอียด</th>
+                <th class="px-2.5 py-2.5 w-40">หลักฐาน (มิเตอร์/QR/สลิป/ใบเสร็จ)</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${rows}</tbody>
+            <tbody class="divide-y divide-slate-200">${finRows || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ยังไม่มีรายการเบิกเงินหรือเติมน้ำมันในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
+
+        REPORT.csvExport = {
+          filename: 'Finance_Fuel_Disbursement',
+          headers: ['วัน-เวลา', 'ประเภท/ขั้นตอน', 'ใบงาน/หมวดหมู่', 'ผู้บันทึก', 'หมายเหตุ/รายละเอียด', 'จำนวนภาพหลักฐาน'],
+          rows: csvRows
+        };
       }
 
       // ---------------------------------------------------------------------
-      // TAB 5: รายงานการมาทำงาน / ลางาน รายวัน (มา / กลับ / ลาป่วย / ลากิจ / อื่นๆ + Clock in/out)
+      // TAB 8: 🕒 รายงานการมาทำงาน / ลางาน รายวัน (Clock in/out)
       // ---------------------------------------------------------------------
       else if (REPORT.activeTab === 'attendance') {
-        const stFilter = document.getElementById('rptFilterStaff').value;
         const attFiltered = (REPORT.attendance || []).filter(a => {
           if (!isDateInReportRange(a.timestamp)) return false;
           if (stFilter && a.staff_name !== stFilter) return false;
@@ -3980,7 +5150,6 @@
         const isCheckIn = act => act === 'มา' || act.includes('in');
         const isCheckOut = act => act === 'กลับ' || act.includes('out');
 
-        // จัดกลุ่มตามวันที่ (YYYY-MM-DD) -> ชื่อช่าง -> เก็บเวลาเข้าแรกสุด, เวลาออกล่าสุด, และรายการลา/อื่นๆ
         const byDay = {};
         attFiltered.forEach(a => {
           const day = String(a.timestamp || '').slice(0, 10) || 'ไม่ระบุวันที่';
@@ -4012,7 +5181,6 @@
           return !isCheckIn(act) && !isCheckOut(act);
         }).length;
 
-        // อัปเดต KPI Strip ให้ตรงกับรายงานการมาทำงาน
         document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-5 gap-2 text-center';
         document.getElementById('rptKpiStrip').innerHTML = `
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">จำนวนวันที่มีข้อมูล</div><div class="text-lg font-bold text-slate-800">${sortedDays.length} วัน</div></div>
@@ -4023,20 +5191,31 @@
         `;
 
         const formatTimeOnly = ts => ts ? String(ts).slice(11, 16) + ' น.' : '-';
-        const calcDuration = (tIn, tOut, leaves) => {
+        const lunchSMin = parseHHmmMin(REPORT.workHoursConfig.lunchStart, 12 * 60);
+        const lunchEMin = parseHHmmMin(REPORT.workHoursConfig.lunchEnd, 13 * 60);
+        const calcDuration = (dayIso, tIn, tOut, leaves) => {
           if (!tIn && leaves && leaves.length) {
-            return leaves.map(l => {
-              const icon = l.action === 'ลาป่วย' ? '🤒' : (l.action === 'ลากิจ' ? '📝' : '📌');
-              return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
-            }).join(' ');
+            return {
+              html: leaves.map(l => {
+                const icon = l.action === 'ลาป่วย' ? '🤒' : (l.action === 'ลากิจ' ? '📝' : '📌');
+                return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
+              }).join(' '),
+              csv: leaves.map(l => l.action).join(', ')
+            };
           }
-          if (!tIn) return '-';
-          if (!tOut) return '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
-          const d1 = new Date(String(tIn).replace(' ', 'T'));
-          const d2 = new Date(String(tOut).replace(' ', 'T'));
-          const mins = Math.round((d2.getTime() - d1.getTime()) / 60000);
-          if (isNaN(mins) || mins < 0) return '-';
-          return `${Math.floor(mins / 60)} ชม. ${mins % 60} นาที`;
+          if (!tIn) return { html: '-', csv: '-' };
+          if (!tOut) return { html: '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>', csv: 'กำลังปฏิบัติงาน' };
+          const ms1 = parseTsLocalMs(tIn);
+          const ms2 = parseTsLocalMs(tOut);
+          if (!isFinite(ms1) || !isFinite(ms2) || ms2 < ms1) return { html: '-', csv: '-' };
+          const rawMins = Math.round((ms2 - ms1) / 60000);
+          const afterLunch = subtractIntervalList([[ms1, ms2]], [[dayAtMinMs(dayIso, lunchSMin), dayAtMinMs(dayIso, lunchEMin)]]);
+          const netMins = Math.round(afterLunch.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0) / 60000);
+          const txt = `${Math.floor(netMins / 60)} ชม. ${netMins % 60} น.`;
+          return {
+            html: `<div class="font-bold text-teal-800">${txt}</div>${afterLunch.cutMs > 0 ? `<div class="text-[10px] text-slate-400">(รวม ${Math.floor(rawMins / 60)} ชม. ${rawMins % 60} น. หักพักเที่ยง)</div>` : ''}`,
+            csv: fmtHoursDec(netMins) + ' ชม.'
+          };
         };
         const renderAttPhotoBtn = (rec) => {
           if (!rec || !rec.thumbUrl) return '';
@@ -4046,6 +5225,7 @@
           return ` <button onclick="openLightbox('${escapeAttr(rec.thumbUrl)}','${escapeAttr(rec.viewUrl)}')" class="no-print ml-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 ดูภาพ</button>`;
         };
 
+        const csvRows = [];
         let rowsHtml = '';
         sortedDays.forEach(day => {
           const staffListDay = Object.values(byDay[day]).sort((a, b) => a.name.localeCompare(b.name, 'th'));
@@ -4054,6 +5234,9 @@
           staffListDay.forEach((item, idx) => {
             const uniqueNotes = Array.from(new Set(item.notes)).join(' | ');
             const leavePhotoBtns = (item.leaves || []).map(l => renderAttPhotoBtn(l)).join('');
+            const dur = calcDuration(day, item.clockIn && item.clockIn.timestamp, item.clockOut && item.clockOut.timestamp, item.leaves);
+            csvRows.push([day, item.name, item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-', item.clockOut ? formatTimeOnly(item.clockOut.timestamp) : '-', dur.csv, uniqueNotes || '-']);
+
             rowsHtml += `
               <tr class="avoid-break hover:bg-slate-50">
                 ${idx === 0 ? `<td rowspan="${staffListDay.length}" class="px-3 py-2 font-bold bg-sky-50/50 align-top"><div>📅 ${escapeHtml(day)}</div><div class="text-[11px] text-emerald-700 font-semibold mt-0.5">มาทำงาน ${presentCount} คน</div>${leaveCount ? `<div class="text-[11px] text-amber-700 font-semibold">ลา/อื่นๆ ${leaveCount} คน</div>` : ''}</td>` : ''}
@@ -4064,7 +5247,7 @@
                 <td class="px-3 py-2 text-rose-700 font-semibold">
                   ${item.clockOut ? `🔴 ${formatTimeOnly(item.clockOut.timestamp)}${renderAttPhotoBtn(item.clockOut)}` : (item.clockIn ? '<span class="text-slate-400 font-normal">ยังไม่ลงกลับ</span>' : '<span class="text-slate-400 font-normal">-</span>')}
                 </td>
-                <td class="px-3 py-2 text-center text-xs font-medium">${calcDuration(item.clockIn && item.clockIn.timestamp, item.clockOut && item.clockOut.timestamp, item.leaves)}${leavePhotoBtns}</td>
+                <td class="px-3 py-2 text-center text-xs font-medium">${dur.html}${leavePhotoBtns}</td>
                 <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(uniqueNotes || '-')}</td>
               </tr>
             `;
@@ -4079,13 +5262,19 @@
                 <th class="px-3 py-2.5 w-40">ชื่อช่าง</th>
                 <th class="px-3 py-2.5 w-40">🟢 เวลาเข้า (มา)</th>
                 <th class="px-3 py-2.5 w-40">🔴 เวลาออก (กลับ)</th>
-                <th class="px-3 py-2.5 text-center w-32">รวมชั่วโมง / สถานะลา</th>
+                <th class="px-3 py-2.5 text-center w-36">ชม.สุทธิ (หักเที่ยง) / ลา</th>
                 <th class="px-3 py-2.5">หมายเหตุ / รายละเอียด</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">${rowsHtml || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ยังไม่มีข้อมูลการมาทำงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
+
+        REPORT.csvExport = {
+          filename: 'Attendance_ClockInOut',
+          headers: ['วันที่', 'ชื่อช่าง', 'เวลาเข้า (มา)', 'เวลาออก (กลับ)', 'ชั่วโมงสุทธิ/สถานะลา', 'หมายเหตุ'],
+          rows: csvRows
+        };
       }
     }
 
