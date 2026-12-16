@@ -1189,11 +1189,68 @@
 
   <script>
     // ========================================================================
-    // FRONT-END CONFIG (ไม่เก็บความลับใดๆ — กรอก LIFF_ID และ Web App /exec URL ของ SBAC)
+    // MULTI-COMPANY FRONT-END CONFIG (1 GitHub Pages รองรับหลายบริษัทพร้อมกัน!)
+    // - บริษัทหลัก (default): เปิดได้โดยไม่ต้องใส่ ?org=... (คงลิงก์เดิมของ SBAC ไว้ 100%)
+    // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
+    //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
+    const DEFAULT_TENANT_KEY = "sbac";
+    const TENANTS = {
+      sbac: {
+        LIFF_ID: "2013154371-cWUgcjJh",
+        API_URL: "https://script.google.com/macros/s/AKfycbxH4Sk195VIRwxtGimnY3AGv1NdR7ZoiWw2IOGIO8gq2d2csGTIF2_lXD35saLqxy28/exec",
+        DEFAULT_ORG_NAME: "งานอาคารสถานที่ SBAC",
+        DEFAULT_CODE_PREFIX: "SB"
+      }
+      // ตัวอย่างการเพิ่มบริษัทที่ 2 (นำเครื่องหมาย /* */ ออก แล้วกรอก LIFF_ID และ API_URL ของบริษัทใหม่):
+      /*
+      , company2: {
+        LIFF_ID: "2000000000-xxxxxxxx",
+        API_URL: "https://script.google.com/macros/s/YOUR_COMPANY2_DEPLOYMENT_ID/exec",
+        DEFAULT_ORG_NAME: "ระบบติดตามงาน บริษัทที่ 2",
+        DEFAULT_CODE_PREFIX: "C2"
+      }
+      */
+    };
+
+    function parseLiffStateQuery_(ls) {
+      const s = String(ls || "").trim();
+      if (!s) return new URLSearchParams("");
+      const q = s.includes("?") ? s.slice(s.indexOf("?") + 1) : s.replace(/^\/+/, "");
+      return new URLSearchParams(q);
+    }
+
+    function resolveActiveTenant_() {
+      const usp = new URLSearchParams(window.location.search);
+      let orgKey = String(usp.get("org") || "").trim().toLowerCase();
+      if (!orgKey) {
+        const ls = String(usp.get("liff.state") || "").trim();
+        if (ls) orgKey = String(parseLiffStateQuery_(ls).get("org") || "").trim().toLowerCase();
+      }
+      const hasTenant = k => Boolean(k) && Object.prototype.hasOwnProperty.call(TENANTS, k);
+      if (hasTenant(orgKey)) {
+        return Object.assign({ key: orgKey }, TENANTS[orgKey]);
+      }
+      const reqLiff = String(usp.get("liffId") || "").trim();
+      if (reqLiff) {
+        const hitKey = Object.keys(TENANTS).find(k => TENANTS[k] && TENANTS[k].LIFF_ID === reqLiff);
+        if (hitKey) return Object.assign({ key: hitKey }, TENANTS[hitKey]);
+      }
+      // ป้องกันการส่งข้อมูลผิดบริษัทหากระบุ ?org=... ที่ยังไม่ได้เพิ่มใน TENANTS
+      if (orgKey && !hasTenant(orgKey)) {
+        return { key: orgKey, invalidOrg: true, LIFF_ID: "", API_URL: "" };
+      }
+      return Object.assign({ key: DEFAULT_TENANT_KEY }, TENANTS[DEFAULT_TENANT_KEY]);
+    }
+
+    const ACTIVE_TENANT = resolveActiveTenant_();
     const CONFIG = {
-      LIFF_ID: "2013154371-cWUgcjJh",
-      API_URL: "https://script.google.com/macros/s/AKfycbxH4Sk195VIRwxtGimnY3AGv1NdR7ZoiWw2IOGIO8gq2d2csGTIF2_lXD35saLqxy28/exec",
+      TENANT_KEY: ACTIVE_TENANT.key,
+      INVALID_ORG: Boolean(ACTIVE_TENANT.invalidOrg),
+      LIFF_ID: ACTIVE_TENANT.LIFF_ID || "",
+      API_URL: ACTIVE_TENANT.API_URL || "",
+      DEFAULT_ORG_NAME: ACTIVE_TENANT.DEFAULT_ORG_NAME || "ระบบติดตามงาน",
+      DEFAULT_CODE_PREFIX: ACTIVE_TENANT.DEFAULT_CODE_PREFIX || "FT",
       MAX_PHOTOS: 10,
       MAX_EDGE_PX: 1280,
       JPEG_QUALITY: 0.75,
@@ -1243,8 +1300,8 @@
     const STATE = {
       demoMode: false,
       idToken: "",
-      orgName: "ระบบติดตามงาน",
-      codePrefix: "SB",
+      orgName: CONFIG.DEFAULT_ORG_NAME || "ระบบติดตามงาน",
+      codePrefix: CONFIG.DEFAULT_CODE_PREFIX || "SB",
       staff: { staffName: "ผู้ทดสอบระบบ", role: "SUPERVISOR", lineUserId: "DEMO", isLinked: true },
       mainTasks: [],
       openTasks: [],
@@ -1330,7 +1387,7 @@
     // 2. INSTANT UI + LOCAL CACHE (STALE-WHILE-REVALIDATE) + LIFF BOOTSTRAP
     // ========================================================================
     function getBootCacheKey() {
-      return "PS_BOOT_CACHE_V1_" + String(CONFIG.LIFF_ID || "DEFAULT");
+      return "PS_BOOT_CACHE_V1_" + String(CONFIG.TENANT_KEY || "default") + "_" + String(CONFIG.LIFF_ID || "DEFAULT");
     }
 
     function readCachedBootstrap() {
@@ -1371,6 +1428,18 @@
     }
 
     async function initApp() {
+      const orgBadgeEl = document.getElementById("orgBadge");
+      if (orgBadgeEl && CONFIG.DEFAULT_ORG_NAME) orgBadgeEl.textContent = CONFIG.DEFAULT_ORG_NAME;
+      document.title = `ถ่ายภาพประทับตรา & ส่งงาน — ${CONFIG.DEFAULT_ORG_NAME}`;
+
+      if (CONFIG.INVALID_ORG) {
+        showFatalError(
+          `ไม่พบรหัสบริษัท "${CONFIG.TENANT_KEY}"`,
+          `กรุณาเพิ่มค่าตั้งค่าของบริษัท "${CONFIG.TENANT_KEY}" (LIFF_ID และ API_URL) ในอ็อบเจกต์ TENANTS ของไฟล์ photostamp/index.html แล้ว Push ขึ้น GitHub ครับ`
+        );
+        return;
+      }
+
       STATE.previewCode = generateVerificationCode();
       const jInp = document.getElementById("njJobCode");
       if (jInp) jInp.addEventListener("input", () => { STATE.njJobCodeTouched = true; });
@@ -1658,8 +1727,7 @@
       if (val) return val;
       const ls = String(usp.get("liff.state") || "").trim();
       if (ls) {
-        const sp = new URLSearchParams(ls.replace(/^\?/, ""));
-        val = sp.get(key);
+        val = parseLiffStateQuery_(ls).get(key);
       }
       return val || "";
     }
