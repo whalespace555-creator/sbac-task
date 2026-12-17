@@ -199,10 +199,10 @@ function setupDatabase() {
       ['STF-003', 'ช่างคนที่ 1', 'STAFF', '0002', 'งานอาคารสถานที่', '', true, ''],
       ['STF-004', 'ช่างคนที่ 2', 'STAFF', '0003', 'งานอาคารสถานที่', '', true, '']
     ];
-    staffSheet.getRange(2, 1, defaultStaff.length, defaultStaff[0].length).setValues(defaultStaff);
-    // ตั้งฟอร์แมตคอลัมน์ PIN และ Telegram Chat ID เป็นข้อความ
+    // ตั้งฟอร์แมตคอลัมน์ PIN และ LINE User ID เป็นข้อความก่อนเขียนค่า (ป้องกัน Google Sheets ตัดเลข 0 นำหน้า เช่น 0000 -> 0)
     staffSheet.getRange('D:D').setNumberFormat('@');
     staffSheet.getRange('H:H').setNumberFormat('@');
+    staffSheet.getRange(2, 1, defaultStaff.length, defaultStaff[0].length).setValues(defaultStaff);
   }
 
   // 2.5 นำเข้าข้อมูลงานหลักข้อ 1-20 + รายการย่อยจากภาพที่แนบ (หากยังไม่มีข้อมูล)
