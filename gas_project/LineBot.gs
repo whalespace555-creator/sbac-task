@@ -1517,6 +1517,11 @@ function runPeriodicTaskAlerts() {
     if (typeof maybeSendDailyRoutineSummary_ === 'function') maybeSendDailyRoutineSummary_(settings);
   } catch (e) {}
 
+  // รายงานสรุปประจำสัปดาห์อัตโนมัติส่งเข้า LINE Admin (ค่าเริ่มต้น: ทุกวันเสาร์ 18:00 น.)
+  try {
+    if (typeof maybeSendWeeklyExecutiveReport_ === 'function') maybeSendWeeklyExecutiveReport_(settings);
+  } catch (e) {}
+
   // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างเปิดกล้องได้ไวโดยไม่สะดุดอ่านชีต)
   try {
     if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_();
@@ -4019,4 +4024,553 @@ function deleteLineRichMenu_(channelToken, richMenuId) {
     headers: { Authorization: 'Bearer ' + channelToken },
     muteHttpExceptions: true
   });
+}
+
+
+// ============================================================================
+// 11. WEEKLY EXECUTIVE REPORT — SINGLE MEGA LINE FLEX CARD + PLAIN TEXT FALLBACK
+// ============================================================================
+
+function wrFxText_(val, fallback) {
+  const s = String(val === undefined || val === null ? '' : val).trim();
+  return s || (fallback || '-');
+}
+
+function wrFxCardBox_(topColor, titleText, innerContents) {
+  return {
+    type: 'box',
+    layout: 'vertical',
+    backgroundColor: '#ffffff',
+    cornerRadius: '12px',
+    borderWidth: '1px',
+    borderColor: '#e2e8f0',
+    contents: [
+      {
+        type: 'box',
+        layout: 'vertical',
+        height: '4px',
+        backgroundColor: topColor || '#0284c7',
+        contents: []
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '12px',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'text',
+            text: wrFxText_(titleText),
+            weight: 'bold',
+            size: 'sm',
+            color: '#0f172a',
+            wrap: true
+          }
+        ].concat(innerContents || [])
+      }
+    ]
+  };
+}
+
+function wrFxKpiBox_(numStr, labelStr, subStr, accentColor) {
+  return {
+    type: 'box',
+    layout: 'vertical',
+    flex: 1,
+    backgroundColor: '#ffffff',
+    cornerRadius: '12px',
+    borderWidth: '1px',
+    borderColor: '#e2e8f0',
+    contents: [
+      {
+        type: 'box',
+        layout: 'vertical',
+        paddingTop: '10px',
+        paddingBottom: '8px',
+        paddingStart: '8px',
+        paddingEnd: '8px',
+        alignItems: 'center',
+        contents: [
+          {
+            type: 'text',
+            text: wrFxText_(numStr, '0'),
+            size: 'xxl',
+            weight: 'bold',
+            color: accentColor,
+            align: 'center'
+          },
+          {
+            type: 'text',
+            text: wrFxText_(labelStr),
+            size: 'xs',
+            weight: 'bold',
+            color: '#0f172a',
+            align: 'center',
+            wrap: true,
+            margin: 'xs'
+          },
+          {
+            type: 'text',
+            text: wrFxText_(subStr),
+            size: 'xxs',
+            color: '#64748b',
+            align: 'center',
+            wrap: true,
+            margin: 'xs'
+          }
+        ]
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        height: '4px',
+        backgroundColor: accentColor,
+        contents: []
+      }
+    ]
+  };
+}
+
+function wrFxCallout_(accentColor, bgColor, titleStr, subStr) {
+  const textKids = [
+    {
+      type: 'text',
+      text: wrFxText_(titleStr),
+      size: 'xs',
+      weight: 'bold',
+      color: '#0f172a',
+      wrap: true
+    }
+  ];
+  if (subStr) {
+    textKids.push({
+      type: 'text',
+      text: wrFxText_(subStr),
+      size: 'xxs',
+      color: '#475569',
+      wrap: true,
+      margin: 'xs'
+    });
+  }
+  return {
+    type: 'box',
+    layout: 'horizontal',
+    backgroundColor: bgColor || '#f8fafc',
+    cornerRadius: '8px',
+    contents: [
+      {
+        type: 'box',
+        layout: 'vertical',
+        width: '4px',
+        backgroundColor: accentColor || '#64748b',
+        contents: []
+      },
+      {
+        type: 'box',
+        layout: 'vertical',
+        flex: 1,
+        paddingAll: '8px',
+        contents: textKids
+      }
+    ]
+  };
+}
+
+/**
+ * สร้างการ์ด LINE Flex ยาวใบเดียวจบ (Single Giga Bubble — กินโควตาแค่ 1 Push ต่อคน!)
+ */
+function buildWeeklyReportFlexMessage_(r, infographicUrl) {
+  const bodyItems = [];
+
+  // 1) KPI 2x2 Grid (4 กล่องตัวเลขเทียบสัปดาห์ก่อน — อ่านชัดเต็มตาบนจอมือถือ)
+  bodyItems.push({
+    type: 'box',
+    layout: 'vertical',
+    spacing: 'sm',
+    contents: [
+      {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        contents: [
+          wrFxKpiBox_(String(r.kpis.inScope), 'งานในสัปดาห์นี้', 'สัปดาห์ก่อน ' + r.kpis.lastWeekInScope, '#2563eb'),
+          wrFxKpiBox_(String(r.kpis.finished), 'เสร็จแล้ว (' + r.kpis.finishedPct + '%)', 'สัปดาห์ก่อน ' + r.kpis.lastWeekFinishedPct + '%', '#059669')
+        ]
+      },
+      {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        contents: [
+          wrFxKpiBox_(String(r.kpis.overdue), 'เลยกำหนด', 'สัปดาห์ก่อน ' + r.kpis.lastWeekOverdue, '#dc2626'),
+          wrFxKpiBox_(String(r.kpis.unassigned), 'ยังไม่มอบหมาย', 'สัปดาห์ก่อน ' + r.kpis.lastWeekUnassigned, '#d97706')
+        ]
+      }
+    ]
+  });
+
+  // 2) ความคืบหน้าตามกลุ่มงาน (Progress Bars)
+  const groupContents = [];
+  const shownGroups = (r.groups || []).slice(0, 10);
+  if (shownGroups.length === 0) {
+    groupContents.push({ type: 'text', text: 'ยังไม่มีงานในรอบสัปดาห์นี้', size: 'xs', color: '#64748b' });
+  } else {
+    shownGroups.forEach(g => {
+      const barCol = g.pct >= 60 ? '#10b981' : (g.pct > 0 ? '#f59e0b' : '#cbd5e1');
+      const trackContents = g.pct > 0
+        ? [{
+            type: 'box',
+            layout: 'vertical',
+            width: Math.min(100, Math.max(4, g.pct)) + '%',
+            height: '8px',
+            backgroundColor: barCol,
+            cornerRadius: '4px',
+            contents: []
+          }]
+        : [];
+      groupContents.push({
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        contents: [
+          {
+            type: 'box',
+            layout: 'horizontal',
+            contents: [
+              { type: 'text', text: wrFxText_(g.label), size: 'xs', color: '#334155', flex: 5, wrap: false },
+              { type: 'text', text: g.done + '/' + g.total + ' · ' + g.pct + '%', size: 'xs', weight: 'bold', color: '#0f172a', align: 'end', flex: 2 }
+            ]
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            height: '8px',
+            backgroundColor: '#e2e8f0',
+            cornerRadius: '4px',
+            contents: trackContents
+          }
+        ]
+      });
+    });
+    if (r.groups.length > 10) {
+      groupContents.push({ type: 'text', text: '...และอีก ' + (r.groups.length - 10) + ' กลุ่มงาน (ดูครบในใบ Infographic)', size: 'xxs', color: '#64748b' });
+    }
+  }
+  const metaSummary = [
+    'ภาพหลักฐาน ' + r.groupFooter.photoCount + ' รูป',
+    'ชั่วโมงทำงาน ' + r.groupFooter.totalWorkHoursDec + ' ชม.',
+    r.groupFooter.onTimeWithDue > 0
+      ? ('ตรงเวลา ' + r.groupFooter.onTimeDone + '/' + r.groupFooter.onTimeWithDue + ' (' + r.groupFooter.onTimePct + '%)')
+      : 'ตรงเวลา -',
+    r.groupFooter.pendingReviewCount > 0 ? ('รอตรวจรับ ' + r.groupFooter.pendingReviewCount + ' งาน') : 'ไม่มีงานรอตรวจรับ'
+  ].join(' · ');
+  groupContents.push({ type: 'separator', color: '#f1f5f9', margin: 'sm' });
+  groupContents.push({ type: 'text', text: metaSummary, size: 'xxs', color: '#64748b', wrap: true });
+  bodyItems.push(wrFxCardBox_('#0284c7', '📊 ความคืบหน้าตามกลุ่มงาน', groupContents));
+
+  // 3) ต้องติดตาม (งานค้างในสัปดาห์)
+  const followContents = [];
+  (r.followUps.overdueItems || []).slice(0, 3).forEach(it => {
+    followContents.push(wrFxCallout_(
+      '#ef4444', '#fef2f2',
+      it.description + ' · ' + it.assignee,
+      'เลยกำหนด (' + it.dueLabel + ')' + (it.location ? ' · ' + it.location : '') + ' · ' + it.status
+    ));
+  });
+  (r.followUps.waitingItems || []).slice(0, 2).forEach(it => {
+    followContents.push(wrFxCallout_(
+      '#f59e0b', '#fffbeb',
+      it.description + ' · ' + it.assignee,
+      it.status + (it.location ? ' · ' + it.location : '') + (it.dueLabel ? ' · กำหนด ' + it.dueLabel : '')
+    ));
+  });
+  (r.followUps.notStartedByStaff || []).slice(0, 2).forEach(grp => {
+    const names = grp.items.slice(0, 3).map(x => x.description + (x.location ? ' (' + x.location + ')' : '')).join(', ') +
+      (grp.items.length > 3 ? ' และอีก ' + (grp.items.length - 3) + ' งาน' : '');
+    followContents.push(wrFxCallout_(
+      '#64748b', '#f8fafc',
+      grp.staffName + ' ยังไม่เริ่ม ' + grp.count + ' งาน:',
+      names
+    ));
+  });
+  (r.followUps.decisionItems || []).slice(0, 1).forEach(it => {
+    followContents.push(wrFxCallout_(
+      '#8b5cf6', '#f5f3ff',
+      'รอตัดสินใจ: ' + it.description,
+      (it.location ? it.location + ' · ' : '') + it.assignee
+    ));
+  });
+  if (!followContents.length) {
+    followContents.push(wrFxCallout_('#10b981', '#ecfdf5', 'ไม่มีงานค้างที่ต้องติดตามเป็นพิเศษ 🎉', 'งานทุกชิ้นดำเนินการตามแผน'));
+  }
+  bodyItems.push(wrFxCardBox_('#ef4444', '⚠️ ต้องติดตาม (' + r.followUps.totalCount + ' งานค้าง)', followContents));
+
+  // 4) ยังไม่มอบหมาย
+  const unassContents = [];
+  if (r.unassignedSummary.newThisWeekCount > 0) {
+    const newNames = r.unassignedSummary.newThisWeekItems.slice(0, 3)
+      .map(x => x.description + (x.seqNo ? ' (' + x.seqNo + ')' : '')).join(', ') +
+      (r.unassignedSummary.newThisWeekItems.length > 3 ? ' และอีก ' + (r.unassignedSummary.newThisWeekItems.length - 3) + ' งาน' : '');
+    unassContents.push(wrFxCallout_('#f59e0b', '#fffbeb', 'สัปดาห์นี้ ' + r.unassignedSummary.newThisWeekCount + ' งาน:', newNames));
+  }
+  const diffUn = r.unassignedSummary.totalCount - r.unassignedSummary.lastWeekCount;
+  const unTrend = diffUn < 0 ? ('ลดจาก ' + r.unassignedSummary.lastWeekCount)
+    : (diffUn > 0 ? ('เพิ่มจาก ' + r.unassignedSummary.lastWeekCount) : ('เท่าสัปดาห์ก่อน ' + r.unassignedSummary.lastWeekCount));
+  const topGrpStr = (r.unassignedSummary.topGroups || []).slice(0, 4).map(g => g.label + ' (' + g.count + ')').join(', ');
+  unassContents.push({
+    type: 'text',
+    text: 'รวมทั้งหมด ' + r.unassignedSummary.totalCount + ' งาน (' + unTrend + ')' + (topGrpStr ? '\nมากสุด: ' + topGrpStr : ''),
+    size: 'xs',
+    color: '#334155',
+    wrap: true
+  });
+  if (r.unassignedSummary.alertTitle) {
+    unassContents.push(wrFxCallout_('#e11d48', '#fff1f2', '🔎 ' + r.unassignedSummary.alertTitle, r.unassignedSummary.alertText));
+  }
+  bodyItems.push(wrFxCardBox_('#f59e0b', '📋 ยังไม่มอบหมาย', unassContents));
+
+  // 5) ผลงานรายบุคคล
+  const staffContents = [];
+  if (!r.staffPerformance || r.staffPerformance.length === 0) {
+    staffContents.push({ type: 'text', text: 'ยังไม่มีงานมอบหมายรายบุคคลในสัปดาห์นี้', size: 'xs', color: '#64748b' });
+  } else {
+    staffContents.push({
+      type: 'box',
+      layout: 'horizontal',
+      paddingBottom: '4px',
+      contents: [
+        { type: 'text', text: 'ช่าง', size: 'xxs', weight: 'bold', color: '#64748b', flex: 4 },
+        { type: 'text', text: 'งาน', size: 'xxs', weight: 'bold', color: '#64748b', align: 'center', flex: 1 },
+        { type: 'text', text: 'เสร็จ', size: 'xxs', weight: 'bold', color: '#64748b', align: 'center', flex: 1 },
+        { type: 'text', text: '%ปิด', size: 'xxs', weight: 'bold', color: '#64748b', align: 'center', flex: 2 },
+        { type: 'text', text: 'รูป', size: 'xxs', weight: 'bold', color: '#64748b', align: 'end', flex: 1 }
+      ]
+    });
+    staffContents.push({ type: 'separator', color: '#e2e8f0' });
+
+    r.staffPerformance.slice(0, 10).forEach(s => {
+      const pBg = s.pct >= 70 ? '#dcfce7' : (s.pct > 0 ? '#fef3c7' : '#fee2e2');
+      const pFg = s.pct >= 70 ? '#15803d' : (s.pct > 0 ? '#b45309' : '#b91c1c');
+      staffContents.push({
+        type: 'box',
+        layout: 'horizontal',
+        alignItems: 'center',
+        paddingTop: '4px',
+        paddingBottom: '4px',
+        contents: [
+          { type: 'text', text: wrFxText_(s.name), size: 'xs', weight: 'bold', color: '#0f172a', flex: 4, wrap: false },
+          { type: 'text', text: String(s.assigned), size: 'xs', color: '#334155', align: 'center', flex: 1 },
+          { type: 'text', text: String(s.finished), size: 'xs', color: '#334155', align: 'center', flex: 1 },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 2,
+            backgroundColor: pBg,
+            cornerRadius: '99px',
+            paddingTop: '2px',
+            paddingBottom: '2px',
+            contents: [{ type: 'text', text: s.pct + '%', size: 'xxs', weight: 'bold', color: pFg, align: 'center' }]
+          },
+          { type: 'text', text: String(s.photos), size: 'xs', color: '#334155', align: 'end', flex: 1 }
+        ]
+      });
+    });
+  }
+  if (r.photoOnlyStaff && r.photoOnlyStaff.length) {
+    staffContents.push({
+      type: 'text',
+      text: r.photoOnlyStaff.slice(0, 4).map(p => p.name + ' (' + p.photos + ' รูป)').join(', ') + ' ไม่มีงานมอบหมายแต่มีการอัปโหลดภาพ',
+      size: 'xxs',
+      color: '#64748b',
+      wrap: true
+    });
+  }
+  staffContents.push(wrFxCallout_('#10b981', '#ecfdf5', '🌟 ทำได้ดี', r.insights.didWell));
+  staffContents.push(wrFxCallout_('#f59e0b', '#fffbeb', '🔎 ควรติดตาม', r.insights.needFollowUp));
+  bodyItems.push(wrFxCardBox_('#6366f1', '👷 ผลงานรายบุคคล', staffContents));
+
+  // 6) การลงเวลาเข้า-ออกงาน
+  const attContents = [
+    {
+      type: 'text',
+      text: 'มีข้อมูล ' + r.attendance.daysWithRecords + ' วัน · ลงเข้า ' + r.attendance.clockInCount + ' ครั้ง · ลงออก ' + r.attendance.clockOutCount + ' ครั้ง' +
+        (r.attendance.leaveCount > 0 ? ' · ลางาน ' + r.attendance.leaveCount + ' ครั้ง' : ''),
+      size: 'xs',
+      weight: 'bold',
+      color: '#0f172a',
+      wrap: true
+    }
+  ];
+  const attSubBits = [];
+  if (r.attendance.staffNotes && r.attendance.staffNotes.length) {
+    attSubBits.push(r.attendance.staffNotes.slice(0, 5).join(' · '));
+  }
+  if (r.attendance.noRecordNames && r.attendance.noRecordNames.length) {
+    attSubBits.push('ไม่มีบันทึก: ' + r.attendance.noRecordNames.slice(0, 5).join(', '));
+  }
+  if (attSubBits.length) {
+    attContents.push({ type: 'text', text: attSubBits.join(' · '), size: 'xxs', color: '#475569', wrap: true });
+  }
+  attContents.push({ type: 'text', text: wrFxText_(r.attendance.comparisonText), size: 'xxs', weight: 'bold', color: '#0f766e', wrap: true });
+  bodyItems.push(wrFxCardBox_('#0d9488', '🕒 การลงเวลาเข้า-ออกงาน', attContents));
+
+  // 7) ลำดับความสำคัญสัปดาห์หน้า (1, 2, 3)
+  const prioContents = (r.insights.priorities || []).slice(0, 3).map((p, idx) => ({
+    type: 'box',
+    layout: 'horizontal',
+    spacing: 'sm',
+    alignItems: 'flex-start',
+    contents: [
+      {
+        type: 'box',
+        layout: 'vertical',
+        width: '22px',
+        height: '22px',
+        backgroundColor: '#2563eb',
+        cornerRadius: '99px',
+        justifyContent: 'center',
+        alignItems: 'center',
+        contents: [{ type: 'text', text: String(idx + 1), size: 'xs', weight: 'bold', color: '#ffffff', align: 'center' }]
+      },
+      {
+        type: 'text',
+        text: wrFxText_(p),
+        size: 'xs',
+        color: '#1e293b',
+        flex: 1,
+        wrap: true
+      }
+    ]
+  }));
+  bodyItems.push(wrFxCardBox_('#2563eb', '🎯 ลำดับความสำคัญสัปดาห์หน้า', prioContents));
+
+  const footerContents = [];
+  if (infographicUrl && infographicUrl.indexOf('https://') === 0) {
+    footerContents.push({
+      type: 'button',
+      style: 'primary',
+      color: '#0f766e',
+      height: 'sm',
+      action: {
+        type: 'uri',
+        label: '📄 เปิดใบ Infographic เต็มแผ่น',
+        uri: infographicUrl
+      }
+    });
+  }
+  footerContents.push({
+    type: 'text',
+    text: 'ข้อมูลจากศูนย์รายงาน ' + r.orgName + ' · เทียบสัปดาห์ก่อน (' + r.prevWeekLabelTh + ')',
+    size: 'xxs',
+    color: '#cbd5e1',
+    align: 'center',
+    wrap: true
+  });
+
+  const bubble = {
+    type: 'bubble',
+    size: 'giga',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '16px',
+      spacing: 'xs',
+      background: {
+        type: 'linearGradient',
+        angle: '135deg',
+        startColor: '#0f766e',
+        endColor: '#1d4ed8'
+      },
+      contents: [
+        {
+          type: 'box',
+          layout: 'horizontal',
+          contents: [
+            {
+              type: 'box',
+              layout: 'vertical',
+              backgroundColor: '#ffffff33',
+              cornerRadius: '99px',
+              paddingTop: '3px',
+              paddingBottom: '3px',
+              paddingStart: '10px',
+              paddingEnd: '10px',
+              contents: [
+                { type: 'text', text: '📅 WEEKLY REPORT · ' + r.weekLabelEn, size: 'xxs', weight: 'bold', color: '#ffffff' }
+              ]
+            },
+            { type: 'filler' }
+          ]
+        },
+        {
+          type: 'text',
+          text: wrFxText_(r.orgName + ' Weekly'),
+          size: 'xl',
+          weight: 'bold',
+          color: '#ffffff',
+          wrap: true,
+          margin: 'sm'
+        },
+        {
+          type: 'text',
+          text: 'สรุปประจำสัปดาห์ (' + r.weekLabelTh + ')' + (r.insights.aiEnhanced ? ' · ✨ Gemini' : ''),
+          size: 'xs',
+          color: '#e0f2fe',
+          wrap: true
+        }
+      ]
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#f1f5f9',
+      paddingAll: '12px',
+      spacing: 'md',
+      contents: bodyItems
+    },
+    footer: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#1e293b',
+      paddingAll: '12px',
+      spacing: 'sm',
+      contents: footerContents
+    }
+  };
+
+  return {
+    type: 'flex',
+    altText: ('📊 รายงานประจำสัปดาห์ ' + r.orgName + ' (' + r.weekLabelTh + ') — เสร็จ ' + r.kpis.finished + '/' + r.kpis.inScope + ' (' + r.kpis.finishedPct + '%)').slice(0, 390),
+    contents: bubble
+  };
+}
+
+/**
+ * ข้อความสำรอง (Plain Text Fallback) กรณี LINE Flex ส่งไม่ผ่าน
+ */
+function buildWeeklyReportPlainText_(r, infographicUrl) {
+  const lines = [
+    '📊 รายงานสรุปประจำสัปดาห์ — ' + r.orgName,
+    '📅 รอบสัปดาห์: ' + r.weekLabelTh + ' (เทียบสัปดาห์ก่อน)',
+    '━━━━━━━━━━━━━━━',
+    '• งานในสัปดาห์นี้: ' + r.kpis.inScope + ' (สัปดาห์ก่อน ' + r.kpis.lastWeekInScope + ')',
+    '• เสร็จแล้ว: ' + r.kpis.finished + ' (' + r.kpis.finishedPct + '% | สัปดาห์ก่อน ' + r.kpis.lastWeekFinishedPct + '%)',
+    '• เลยกำหนด: ' + r.kpis.overdue + ' (สัปดาห์ก่อน ' + r.kpis.lastWeekOverdue + ')',
+    '• ยังไม่มอบหมาย: ' + r.kpis.unassigned + ' (สัปดาห์ก่อน ' + r.kpis.lastWeekUnassigned + ')',
+    '• ภาพหลักฐาน ' + r.groupFooter.photoCount + ' รูป · ชั่วโมงทำงาน ' + r.groupFooter.totalWorkHoursDec + ' ชม.',
+    '',
+    '🌟 ทำได้ดี: ' + r.insights.didWell,
+    '🔎 ควรติดตาม: ' + r.insights.needFollowUp,
+    '',
+    '🕒 ลงเวลา: มีข้อมูล ' + r.attendance.daysWithRecords + ' วัน (เข้า ' + r.attendance.clockInCount + ' / ออก ' + r.attendance.clockOutCount + ' ครั้ง)',
+    '',
+    '🎯 ลำดับความสำคัญสัปดาห์หน้า:'
+  ];
+  (r.insights.priorities || []).forEach((p, idx) => {
+    lines.push((idx + 1) + '. ' + p);
+  });
+  if (infographicUrl) {
+    lines.push('', '📄 เปิดใบ Infographic เต็มแผ่น: ' + infographicUrl);
+  }
+  return lines.join('\n');
 }

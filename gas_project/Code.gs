@@ -49,6 +49,11 @@ function doGet(e) {
   let planToken = String(params.planToken || '').trim();
   let planEditToken = String(params.planEditToken || '').trim();
   let mode = String(params.mode || '').trim().toLowerCase();
+  const weeklyToken = String(params.wt || '').trim();
+
+  if (mode === 'weekly') {
+    return renderWeeklyInfographicPage_(weeklyToken);
+  }
 
   // กรณีเปิดผ่าน https://liff.line.me/<LIFF_ID>?draftId=... LINE อาจส่งพารามิเตอร์มาใน liff.state
   const liffState = String(params['liff.state'] || '').trim();
@@ -179,6 +184,10 @@ function setupDatabase() {
     ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
+    ['WEEKLY_REPORT_ENABLED', 'TRUE', 'เปิดส่งรายงานสรุปประจำสัปดาห์เข้า LINE อัตโนมัติ (TRUE/FALSE)'],
+    ['WEEKLY_REPORT_DAY', 'SAT', 'วันในสัปดาห์ที่ส่งรายงานอัตโนมัติ (SUN,MON,TUE,WED,THU,FRI,SAT — ค่าเริ่มต้น SAT)'],
+    ['WEEKLY_REPORT_TIME', '18:00', 'เวลาส่งรายงานสรุปประจำสัปดาห์ (HH:mm เช่น 18:00)'],
+    ['WEEKLY_REPORT_RECIPIENTS', 'ADMIN', 'กลุ่มผู้รับรายงานประจำสัปดาห์ใน LINE (ADMIN = เฉพาะ Admin, ADMIN_AND_SUP = Admin+หัวหน้า, GROUP_ONLY = กลุ่ม LINE)'],
     ['WORK_START_TIME', '08:00', 'เวลาเข้างานมาตรฐานสำรองสำหรับคำนวณชั่วโมงทำงานจริง (HH:mm เช่น 08:00)'],
     ['WORK_END_TIME', '17:00', 'เวลาเลิกงานมาตรฐานสำรองสำหรับคำนวณชั่วโมงทำงานจริง (HH:mm เช่น 17:00)'],
     ['LUNCH_START_TIME', '12:00', 'เวลาเริ่มพักเที่ยงสำหรับหักชั่วโมงพัก (HH:mm เช่น 12:00)'],
@@ -1799,6 +1808,7 @@ function saveSystemSettings(token, payload) {
     'LINE_ENABLED', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID', 'WEB_APP_URL', 'LINE_LIFF_ID',
     'LINE_LOGIN_CHANNEL_ID', 'PHOTO_STAMP_LIFF_ID',
     'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
+    'WEEKLY_REPORT_ENABLED', 'WEEKLY_REPORT_DAY', 'WEEKLY_REPORT_TIME', 'WEEKLY_REPORT_RECIPIENTS',
     'WORK_START_TIME', 'WORK_END_TIME', 'LUNCH_START_TIME', 'LUNCH_END_TIME',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
@@ -3644,5 +3654,1302 @@ function maybeSendDailyRoutineSummary_(settings) {
     props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
   } catch (e) {
     Logger.log('maybeSendDailyRoutineSummary_ warn: ' + e.message);
+  }
+}
+
+
+// ============================================================================
+// 16. WEEKLY EXECUTIVE REPORT ENGINE (LINE MEGA FLEX + INFOGRAPHIC + AUTO-TRIGGER)
+// ============================================================================
+
+const WR_MONTHS_EN_ = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WR_MONTHS_TH_ = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const WR_DAYS_CODE_ = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+function wrPad2_(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function wrDateToIso_(d) {
+  return d.getFullYear() + '-' + wrPad2_(d.getMonth() + 1) + '-' + wrPad2_(d.getDate());
+}
+
+function wrIsoToDate_(iso) {
+  const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
+}
+
+function wrAddDaysIso_(iso, delta) {
+  const d = wrIsoToDate_(iso);
+  if (!d) return '';
+  d.setDate(d.getDate() + delta);
+  return wrDateToIso_(d);
+}
+
+function wrParseTsMs_(ts) {
+  if (!ts) return NaN;
+  if (ts instanceof Date) return ts.getTime();
+  const s = String(ts).trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    return new Date(
+      Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+      Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)
+    ).getTime();
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? NaN : d.getTime();
+}
+
+function wrExtractDateIso_(val) {
+  if (!val) return '';
+  if (val instanceof Date) return wrDateToIso_(val);
+  const m = String(val).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+}
+
+function wrFmtShortTh_(iso) {
+  const d = wrIsoToDate_(iso);
+  if (!d) return String(iso || '');
+  return d.getDate() + ' ' + WR_MONTHS_TH_[d.getMonth()];
+}
+
+function wrFmtRangeEn_(startIso, endIso) {
+  const s = wrIsoToDate_(startIso);
+  const e = wrIsoToDate_(endIso);
+  if (!s || !e) return startIso + '–' + endIso;
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
+    return s.getDate() + '–' + e.getDate() + ' ' + WR_MONTHS_EN_[e.getMonth()] + ' ' + e.getFullYear();
+  }
+  if (s.getFullYear() === e.getFullYear()) {
+    return s.getDate() + ' ' + WR_MONTHS_EN_[s.getMonth()] + '–' + e.getDate() + ' ' + WR_MONTHS_EN_[e.getMonth()] + ' ' + e.getFullYear();
+  }
+  return s.getDate() + ' ' + WR_MONTHS_EN_[s.getMonth()] + ' ' + s.getFullYear() + '–' + e.getDate() + ' ' + WR_MONTHS_EN_[e.getMonth()] + ' ' + e.getFullYear();
+}
+
+function wrFmtRangeTh_(startIso, endIso) {
+  const s = wrIsoToDate_(startIso);
+  const e = wrIsoToDate_(endIso);
+  if (!s || !e) return startIso + '–' + endIso;
+  const beEnd = e.getFullYear() + 543;
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
+    return s.getDate() + '–' + e.getDate() + ' ' + WR_MONTHS_TH_[e.getMonth()] + ' ' + beEnd;
+  }
+  return s.getDate() + ' ' + WR_MONTHS_TH_[s.getMonth()] + '–' + e.getDate() + ' ' + WR_MONTHS_TH_[e.getMonth()] + ' ' + beEnd;
+}
+
+/**
+ * คำนวณกรอบสัปดาห์ อาทิตย์–เสาร์ (Sun–Sat) จากวันที่อ้างอิง
+ */
+function getSunSatWeekBounds_(refDateIso) {
+  const tz = Session.getScriptTimeZone();
+  const baseIso = (refDateIso && /^\d{4}-\d{2}-\d{2}$/.test(String(refDateIso).trim()))
+    ? String(refDateIso).trim()
+    : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const d = wrIsoToDate_(baseIso);
+  const dow = d.getDay(); // 0=Sun .. 6=Sat
+  const weekStart = wrAddDaysIso_(baseIso, -dow);
+  const weekEnd = wrAddDaysIso_(weekStart, 6);
+  const prevWeekStart = wrAddDaysIso_(weekStart, -7);
+  const prevWeekEnd = wrAddDaysIso_(weekStart, -1);
+  return {
+    refDate: baseIso,
+    weekStart: weekStart,
+    weekEnd: weekEnd,
+    prevWeekStart: prevWeekStart,
+    prevWeekEnd: prevWeekEnd,
+    weekLabelEn: wrFmtRangeEn_(weekStart, weekEnd),
+    weekLabelTh: wrFmtRangeTh_(weekStart, weekEnd),
+    prevWeekLabelTh: wrFmtRangeTh_(prevWeekStart, prevWeekEnd)
+  };
+}
+
+function wrParseHHmmMin_(hhmm, fallbackMin) {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallbackMin;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function wrDayAtMinMs_(iso, mins) {
+  const d = wrIsoToDate_(iso);
+  if (!d) return NaN;
+  return d.getTime() + mins * 60000;
+}
+
+function wrSubtractIntervals_(baseSegs, cutSegs) {
+  let cur = baseSegs.slice();
+  (cutSegs || []).forEach(pair => {
+    const cs = pair[0], ce = pair[1];
+    if (!isFinite(cs) || !isFinite(ce) || ce <= cs) return;
+    const next = [];
+    cur.forEach(b => {
+      const bs = b[0], be = b[1];
+      if (ce <= bs || cs >= be) {
+        next.push([bs, be]);
+      } else {
+        if (bs < cs) next.push([bs, cs]);
+        if (ce < be) next.push([ce, be]);
+      }
+    });
+    cur = next;
+  });
+  return cur;
+}
+
+function wrBuildAttendanceIndex_(attList) {
+  const idx = {};
+  (attList || []).forEach(a => {
+    const name = String(a.staff_name || '').trim();
+    const ms = wrParseTsMs_(a.timestamp);
+    if (!name || !isFinite(ms)) return;
+    const day = wrDateToIso_(new Date(ms));
+    if (!idx[name]) idx[name] = {};
+    if (!idx[name][day]) idx[name][day] = { inMs: null, outMs: null, isLeave: false };
+    const rec = idx[name][day];
+    const act = String(a.action || '').trim().toLowerCase();
+    if (act === 'มา' || act.indexOf('in') !== -1) {
+      if (rec.inMs === null || ms < rec.inMs) rec.inMs = ms;
+    } else if (act === 'กลับ' || act.indexOf('out') !== -1) {
+      if (rec.outMs === null || ms > rec.outMs) rec.outMs = ms;
+    } else {
+      rec.isLeave = true;
+    }
+  });
+  return idx;
+}
+
+function wrComputeTaskActualMinutes_(staffName, taskLogs, attIdx, cfg) {
+  if (!taskLogs || !taskLogs.length) return 0;
+  const sorted = taskLogs.slice().sort((a, b) => wrParseTsMs_(a.timestamp) - wrParseTsMs_(b.timestamp));
+  let startMs = NaN;
+  let lastFinishMs = NaN; // ช่างกด "เสร็จแล้วคับ" (รอตรวจรับ) ครั้งสุดท้าย
+  let lastCloseMs = NaN;  // สำรองกรณีหัวหน้าปิดงานตรงโดยไม่มี log เสร็จแล้วคับ
+  const waitIntervals = [];
+  let waitOpen = null;
+
+  sorted.forEach(l => {
+    const ms = wrParseTsMs_(l.timestamp);
+    if (!isFinite(ms)) return;
+    const st = String(l.status_after || '').trim();
+    const step = String(l.step_type || '').trim();
+    const isStart = (st === 'กำลังดำเนินการ' || step.indexOf('กำลังทำงาน') !== -1 || step === 'START');
+    const isTechFinish = (st === 'รอตรวจรับ' || step.indexOf('เสร็จแล้ว') !== -1 || step === 'COMPLETE');
+    const isSupClose = (st === 'เสร็จสิ้น' || step.indexOf('ปิดงาน') !== -1);
+    const isWait = (st === 'รออะไหล่' || st === 'ติดปัญหา' || st === 'รอตัดสินใจ');
+    if (isStart && !isFinite(startMs)) startMs = ms;
+    if (isTechFinish) lastFinishMs = ms;
+    else if (isSupClose) lastCloseMs = ms;
+    if (isWait && waitOpen === null) waitOpen = ms;
+    else if ((isStart || isTechFinish || isSupClose) && waitOpen !== null) {
+      if (ms > waitOpen) waitIntervals.push([waitOpen, ms]);
+      waitOpen = null;
+    }
+  });
+
+  const endMs = isFinite(lastFinishMs) ? lastFinishMs : lastCloseMs;
+  if (!isFinite(startMs) || !isFinite(endMs) || endMs <= startMs) return 0;
+
+  const stdInMin = wrParseHHmmMin_(cfg.workStart, 8 * 60);
+  const stdOutMin = wrParseHHmmMin_(cfg.workEnd, 17 * 60);
+  const lunchSMin = wrParseHHmmMin_(cfg.lunchStart, 12 * 60);
+  const lunchEMin = wrParseHHmmMin_(cfg.lunchEnd, 13 * 60);
+
+  const startDay = wrDateToIso_(new Date(startMs));
+  const endDay = wrDateToIso_(new Date(endMs));
+  const staffAtt = attIdx[staffName] || {};
+  let curDay = startDay;
+  let guard = 0;
+  let totalMin = 0;
+
+  while (curDay <= endDay && guard < 180) {
+    guard++;
+    const att = staffAtt[curDay] || null;
+    const lunchSeg = [[wrDayAtMinMs_(curDay, lunchSMin), wrDayAtMinMs_(curDay, lunchEMin)]];
+    let winStart = null, winEnd = null;
+
+    if (startDay === endDay) {
+      winStart = startMs;
+      winEnd = endMs;
+    } else if (curDay === startDay) {
+      winStart = startMs;
+      winEnd = (att && att.outMs && att.outMs > startMs)
+        ? att.outMs
+        : Math.max(startMs, wrDayAtMinMs_(curDay, stdOutMin));
+    } else if (curDay === endDay) {
+      winEnd = endMs;
+      winStart = (att && att.inMs && att.inMs < endMs)
+        ? att.inMs
+        : Math.min(endMs, wrDayAtMinMs_(curDay, stdInMin));
+    } else {
+      const dow = wrIsoToDate_(curDay).getDay();
+      if ((att && !att.inMs && att.isLeave) || (!att && dow === 0)) {
+        curDay = wrAddDaysIso_(curDay, 1);
+        continue;
+      }
+      winStart = (att && att.inMs) ? att.inMs : wrDayAtMinMs_(curDay, stdInMin);
+      winEnd = (att && att.outMs && att.outMs > winStart)
+        ? att.outMs
+        : Math.max(winStart, wrDayAtMinMs_(curDay, stdOutMin));
+    }
+
+    if (winEnd > winStart) {
+      const afterLunch = wrSubtractIntervals_([[winStart, winEnd]], lunchSeg);
+      const afterWait = wrSubtractIntervals_(afterLunch, waitIntervals);
+      const netMs = afterWait.reduce((s, p) => s + Math.max(0, p[1] - p[0]), 0);
+      totalMin += Math.round(netMs / 60000);
+    }
+    curDay = wrAddDaysIso_(curDay, 1);
+  }
+  return totalMin;
+}
+
+function wrFmtHoursTh_(minutes) {
+  const m = Math.max(0, Math.round(minutes || 0));
+  if (m === 0) return '0 ชม.';
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  if (h === 0) return rm + ' นาที';
+  if (rm === 0) return h + ' ชม.';
+  return h + ' ชม. ' + rm + ' นาที';
+}
+
+function wrCountLogImages_(log) {
+  try {
+    if (log.image_file_ids) {
+      const arr = JSON.parse(log.image_file_ids);
+      if (Array.isArray(arr)) return arr.filter(Boolean).length;
+    }
+  } catch (e) {}
+  try {
+    if (log.image_urls) {
+      const arr2 = JSON.parse(log.image_urls);
+      if (Array.isArray(arr2)) return arr2.filter(Boolean).length;
+    }
+  } catch (e) {}
+  return 0;
+}
+
+/**
+ * คำนวณชุดข้อมูลรายงานประจำสัปดาห์แบบครบวงจร (อาทิตย์–เสาร์ เทียบสัปดาห์ก่อน)
+ */
+function buildWeeklyReportPayload_(refDateIso, options) {
+  const opts = options || {};
+  const settings = getSettingsMap_();
+  const orgName = String(settings['ORG_NAME'] || 'งานอาคารสถานที่').trim();
+  const codePrefix = String(settings['CODE_PREFIX'] || 'SB').trim().toUpperCase();
+  const bounds = getSunSatWeekBounds_(refDateIso);
+  const workCfg = {
+    workStart: String(settings['WORK_START_TIME'] || '08:00').trim() || '08:00',
+    workEnd: String(settings['WORK_END_TIME'] || '17:00').trim() || '17:00',
+    lunchStart: String(settings['LUNCH_START_TIME'] || '12:00').trim() || '12:00',
+    lunchEnd: String(settings['LUNCH_END_TIME'] || '13:00').trim() || '13:00'
+  };
+
+  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
+    .filter(m => isTrue_(m.is_active))
+    .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
+  const mainMap = {};
+  mainTasks.forEach(m => { mainMap[String(m.main_task_id)] = m; });
+
+  const allSubTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => Boolean(mainMap[String(t.main_task_id)]))
+    .filter(t => String(t.status || '').trim() !== 'ยกเลิก');
+
+  const allLogs = getSheetObjects_(SHEETS.TASK_LOGS);
+  const logsByTask = {};
+  allLogs.forEach(l => {
+    const tid = String(l.task_id || '').trim();
+    if (!tid) return;
+    if (!logsByTask[tid]) logsByTask[tid] = [];
+    logsByTask[tid].push(l);
+  });
+
+  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
+  const staffRoleMap = {};
+  activeStaff.forEach(s => {
+    staffRoleMap[String(s.name || '').trim()] = String(s.role || 'STAFF').trim().toUpperCase();
+  });
+
+  const allAttendance = getSheetObjects_(SHEETS.ATTENDANCE);
+  const attIdx = wrBuildAttendanceIndex_(allAttendance);
+
+  const inRange = (iso, s, e) => Boolean(iso && iso >= s && iso <= e);
+
+  // ช่วยจำแนกงานที่อยู่ในขอบเขตของสัปดาห์ [wStart, wEnd]
+  const evaluateWeek = (wStart, wEnd) => {
+    const inScope = [];
+    const doneIds = {};
+    allSubTasks.forEach(t => {
+      const tid = String(t.task_id || '');
+      const status = String(t.status || '').trim();
+      const createdD = wrExtractDateIso_(t.created_at);
+      const updatedD = wrExtractDateIso_(t.updated_at);
+      const dueD = wrExtractDateIso_(t.due_date);
+      const schedD = wrExtractDateIso_(t.scheduled_at);
+      const tLogs = logsByTask[tid] || [];
+      const hasLogInWeek = tLogs.some(l => inRange(wrExtractDateIso_(l.timestamp), wStart, wEnd));
+      const hasAssignee = parseAssignees_(t.assignee).length > 0;
+      const activeDuringWeek = inRange(createdD, wStart, wEnd) || hasLogInWeek ||
+        (hasAssignee && (inRange(updatedD, wStart, wEnd) || inRange(dueD, wStart, wEnd) || inRange(schedD, wStart, wEnd)));
+
+      if (!activeDuringWeek) return;
+      inScope.push(t);
+
+      // นับว่า "เสร็จแล้ว" ในสัปดาห์นั้น
+      const finishedLogInWeek = tLogs.some(l => {
+        const ld = wrExtractDateIso_(l.timestamp);
+        if (!inRange(ld, wStart, wEnd)) return false;
+        const sa = String(l.status_after || '').trim();
+        return sa === 'เสร็จสิ้น' || sa === 'รอตรวจรับ';
+      });
+      if (status === 'เสร็จสิ้น' || (wEnd !== bounds.weekEnd && finishedLogInWeek)) {
+        doneIds[tid] = true;
+      }
+    });
+
+    const overdueInScope = inScope.filter(t => {
+      if (doneIds[String(t.task_id)]) return false;
+      const dueD = wrExtractDateIso_(t.due_date);
+      return Boolean(dueD && dueD < wEnd);
+    });
+
+    const finishedCount = Object.keys(doneIds).length;
+    const finishedPct = inScope.length > 0 ? Math.round((finishedCount / inScope.length) * 100) : 0;
+    return {
+      inScope: inScope,
+      doneIds: doneIds,
+      finishedCount: finishedCount,
+      finishedPct: finishedPct,
+      overdueCount: overdueInScope.length,
+      overdueTasks: overdueInScope
+    };
+  };
+
+  const curW = evaluateWeek(bounds.weekStart, bounds.weekEnd);
+  const prevW = evaluateWeek(bounds.prevWeekStart, bounds.prevWeekEnd);
+
+  // งานที่ยังไม่มอบหมาย (รวมทั้งหมดปัจจุบัน + สร้างใหม่ในสัปดาห์นี้)
+  const openTasksAll = allSubTasks.filter(t => {
+    const st = String(t.status || '').trim();
+    return st !== 'เสร็จสิ้น' && st !== 'ยกเลิก';
+  });
+  const unassignedAll = openTasksAll.filter(t => parseAssignees_(t.assignee).length === 0);
+  const newUnassignedThisWeek = unassignedAll.filter(t => inRange(wrExtractDateIso_(t.created_at), bounds.weekStart, bounds.weekEnd));
+  const assignedDuringThisWeekCount = allSubTasks.filter(t => {
+    const cD = wrExtractDateIso_(t.created_at);
+    const uD = wrExtractDateIso_(t.updated_at);
+    return parseAssignees_(t.assignee).length > 0 && cD && cD < bounds.weekStart && inRange(uD, bounds.weekStart, bounds.weekEnd);
+  }).length;
+  const estLastWeekUnassigned = Math.max(0, unassignedAll.length - newUnassignedThisWeek.length + assignedDuringThisWeekCount);
+
+  // ส่วนที่ 1: ความคืบหน้าตามกลุ่มงาน (MainTasks)
+  const groupMap = {};
+  curW.inScope.forEach(t => {
+    const mid = String(t.main_task_id || '');
+    const mt = mainMap[mid];
+    if (!groupMap[mid]) {
+      groupMap[mid] = {
+        main_task_id: mid,
+        seq_no: mt ? Number(mt.seq_no || 0) : 999,
+        title: mt ? String(mt.title || mid) : mid,
+        label: mt ? (mt.seq_no + ' ' + mt.title) : mid,
+        done: 0,
+        total: 0
+      };
+    }
+    groupMap[mid].total++;
+    if (curW.doneIds[String(t.task_id)]) groupMap[mid].done++;
+  });
+  const groups = Object.keys(groupMap).map(k => {
+    const g = groupMap[k];
+    g.pct = g.total > 0 ? Math.round((g.done / g.total) * 100) : 0;
+    return g;
+  }).sort((a, b) => (b.pct - a.pct) || (b.total - a.total) || (a.seq_no - b.seq_no));
+
+  // ภาพหลักฐานทั้งหมดในสัปดาห์นี้ + แยกรายบุคคล
+  let totalPhotosWeek = 0;
+  const photosByPerson = {};
+  allLogs.forEach(l => {
+    const ld = wrExtractDateIso_(l.timestamp);
+    if (!inRange(ld, bounds.weekStart, bounds.weekEnd)) return;
+    const cnt = wrCountLogImages_(l);
+    if (cnt <= 0) return;
+    totalPhotosWeek += cnt;
+    const by = String(l.updated_by || '').trim();
+    if (by) photosByPerson[by] = (photosByPerson[by] || 0) + cnt;
+  });
+
+  // ชั่วโมงทำงานจริงรวม + อัตราตรงเวลา + งานรอตรวจรับ
+  let totalWorkMinutes = 0;
+  const workMinByPerson = {};
+  let onTimeWithDue = 0;
+  let onTimeDone = 0;
+
+  curW.inScope.forEach(t => {
+    const tid = String(t.task_id || '');
+    const tLogs = logsByTask[tid] || [];
+    const assignees = parseAssignees_(t.assignee);
+    const primaryStaff = assignees[0] || '';
+    const mins = wrComputeTaskActualMinutes_(primaryStaff, tLogs, attIdx, workCfg);
+    if (mins > 0) {
+      totalWorkMinutes += mins;
+      if (assignees.length) {
+        assignees.forEach(name => {
+          workMinByPerson[name] = (workMinByPerson[name] || 0) + mins;
+        });
+      }
+    }
+    if (curW.doneIds[tid]) {
+      const dueD = wrExtractDateIso_(t.due_date);
+      if (dueD) {
+        onTimeWithDue++;
+        let doneD = wrExtractDateIso_(t.updated_at);
+        const doneLog = tLogs.slice().reverse().find(l => {
+          const sa = String(l.status_after || '').trim();
+          return sa === 'เสร็จสิ้น' || sa === 'รอตรวจรับ';
+        });
+        if (doneLog) doneD = wrExtractDateIso_(doneLog.timestamp) || doneD;
+        if (doneD && doneD <= dueD) onTimeDone++;
+      }
+    }
+  });
+
+  const pendingReviewTasks = openTasksAll.filter(t => String(t.status || '').trim() === 'รอตรวจรับ');
+  const onTimePct = onTimeWithDue > 0 ? Math.round((onTimeDone / onTimeWithDue) * 100) : null;
+
+  // ส่วนที่ 2A: ต้องติดตาม (งานค้างในสัปดาห์นี้)
+  const pendingInScope = curW.inScope.filter(t => !curW.doneIds[String(t.task_id)]);
+  const overdueItems = [];
+  const waitingItems = [];
+  const decisionItems = [];
+  const notStartedMap = {};
+
+  pendingInScope.forEach(t => {
+    const st = String(t.status || '').trim();
+    const dueD = wrExtractDateIso_(t.due_date);
+    const isOverdue = Boolean(dueD && dueD < bounds.weekEnd);
+    const assignStr = formatAssigneesDisplay_(t.assignee) || 'ยังไม่มอบหมาย';
+    const itemObj = {
+      task_id: String(t.task_id || ''),
+      description: String(t.description || '').trim(),
+      assignee: assignStr,
+      location: String(t.location || '').trim(),
+      status: st,
+      due_date: dueD,
+      dueLabel: dueD ? wrFmtShortTh_(dueD) : ''
+    };
+    if (isOverdue) {
+      overdueItems.push(itemObj);
+    } else if (st === 'รออะไหล่' || st === 'ติดปัญหา') {
+      waitingItems.push(itemObj);
+    } else if (st === 'รอตัดสินใจ') {
+      decisionItems.push(itemObj);
+    } else if (parseAssignees_(t.assignee).length > 0 && (st === 'รอดำเนินการ' || st === 'รอเริ่มงาน' || st === 'นัดหมายล่วงหน้า' || st === 'รออนุมัติแผน')) {
+      if (!notStartedMap[assignStr]) notStartedMap[assignStr] = [];
+      notStartedMap[assignStr].push(itemObj);
+    }
+  });
+
+  const notStartedByStaff = Object.keys(notStartedMap).map(name => ({
+    staffName: name,
+    count: notStartedMap[name].length,
+    items: notStartedMap[name]
+  })).sort((a, b) => b.count - a.count);
+
+  // ส่วนที่ 2B: ยังไม่มอบหมาย + กลุ่มงานค้างสูงสุด + จุดแจ้งเตือนผิดปกติ
+  const unassGroupCount = {};
+  unassignedAll.forEach(t => {
+    const mid = String(t.main_task_id || '');
+    const mt = mainMap[mid];
+    const lbl = mt ? (mt.seq_no + ' ' + mt.title) : mid;
+    unassGroupCount[lbl] = (unassGroupCount[lbl] || 0) + 1;
+  });
+  const topUnassignedGroups = Object.keys(unassGroupCount)
+    .map(k => ({ label: k, count: unassGroupCount[k] }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const newUnassignedItems = newUnassignedThisWeek.map(t => {
+    const mt = mainMap[String(t.main_task_id || '')];
+    return {
+      description: String(t.description || '').trim(),
+      seqNo: mt ? mt.seq_no : '',
+      location: String(t.location || '').trim()
+    };
+  });
+
+  // ตรวจจับความผิดปกติ / จุดควรตรวจสอบ (งานรอตรวจรับค้าง หรือ งานเลยกำหนดเก่านอกสัปดาห์นี้ หรือ งานซ่อมซ้ำ)
+  const oldOverdueTasks = openTasksAll.filter(t => {
+    const dueD = wrExtractDateIso_(t.due_date);
+    const inCur = curW.inScope.some(x => String(x.task_id) === String(t.task_id));
+    return !inCur && dueD && dueD < bounds.weekStart;
+  });
+  let alertTitle = '';
+  let alertText = '';
+  if (pendingReviewTasks.length > 0) {
+    alertTitle = 'รอตรวจรับค้าง ' + pendingReviewTasks.length + ' งาน';
+    alertText = pendingReviewTasks.slice(0, 3).map(t => String(t.description || '').trim() + ' (' + (formatAssigneesDisplay_(t.assignee) || '-') + ')').join(', ') +
+      (pendingReviewTasks.length > 3 ? ' และอีก ' + (pendingReviewTasks.length - 3) + ' งาน' : '');
+  } else if (oldOverdueTasks.length > 0) {
+    alertTitle = 'งานเลยกำหนดสะสมจากสัปดาห์ก่อน ' + oldOverdueTasks.length + ' งาน';
+    alertText = oldOverdueTasks.slice(0, 3).map(t => String(t.description || '').trim() + ' (' + (formatAssigneesDisplay_(t.assignee) || 'ยังไม่มอบหมาย') + ')').join(', ') +
+      (oldOverdueTasks.length > 3 ? ' และอีก ' + (oldOverdueTasks.length - 3) + ' งาน' : '') + ' — ควรตรวจสอบและปิดหรืออัปเดตสถานะ';
+  }
+
+  // ส่วนที่ 3: ผลงานรายบุคคล
+  const staffStatsMap = {};
+  curW.inScope.forEach(t => {
+    const tid = String(t.task_id || '');
+    const assignees = parseAssignees_(t.assignee);
+    const isDone = Boolean(curW.doneIds[tid]);
+    const st = String(t.status || '').trim();
+    const dueD = wrExtractDateIso_(t.due_date);
+    const isOv = !isDone && Boolean(dueD && dueD < bounds.weekEnd);
+    const isNotStarted = !isDone && (st === 'รอดำเนินการ' || st === 'รอเริ่มงาน');
+    assignees.forEach(name => {
+      if (!staffStatsMap[name]) {
+        staffStatsMap[name] = {
+          name: name,
+          role: staffRoleMap[name] || 'STAFF',
+          assigned: 0,
+          finished: 0,
+          pct: 0,
+          photos: photosByPerson[name] || 0,
+          workMinutes: workMinByPerson[name] || 0,
+          workHoursStr: wrFmtHoursTh_(workMinByPerson[name] || 0),
+          overdueCount: 0,
+          notStartedCount: 0
+        };
+      }
+      staffStatsMap[name].assigned++;
+      if (isDone) staffStatsMap[name].finished++;
+      if (isOv) staffStatsMap[name].overdueCount++;
+      if (isNotStarted) staffStatsMap[name].notStartedCount++;
+    });
+  });
+
+  const staffPerformance = Object.keys(staffStatsMap).map(k => {
+    const s = staffStatsMap[k];
+    s.pct = s.assigned > 0 ? Math.round((s.finished / s.assigned) * 100) : 0;
+    return s;
+  }).sort((a, b) => (b.assigned - a.assigned) || (b.finished - a.finished));
+
+  const photoOnlyStaff = Object.keys(photosByPerson)
+    .filter(name => !staffStatsMap[name] && photosByPerson[name] > 0)
+    .map(name => ({ name: name, photos: photosByPerson[name] }))
+    .sort((a, b) => b.photos - a.photos);
+
+  // ส่วนที่ 4: การลงเวลาเข้า-ออกงาน (สัปดาห์นี้ vs สัปดาห์ก่อน)
+  const evalAttendance = (wStart, wEnd) => {
+    const daysSet = {};
+    let inCnt = 0, outCnt = 0, leaveCnt = 0;
+    const byStaff = {};
+    allAttendance.forEach(a => {
+      const ms = wrParseTsMs_(a.timestamp);
+      if (!isFinite(ms)) return;
+      const dayIso = wrDateToIso_(new Date(ms));
+      if (!inRange(dayIso, wStart, wEnd)) return;
+      daysSet[dayIso] = true;
+      const name = String(a.staff_name || '').trim() || 'ไม่ระบุ';
+      const act = String(a.action || '').trim().toLowerCase();
+      if (!byStaff[name]) byStaff[name] = {};
+      if (!byStaff[name][dayIso]) byStaff[name][dayIso] = { inStr: '', outStr: '', leave: false };
+      const hm = wrPad2_(new Date(ms).getHours()) + ':' + wrPad2_(new Date(ms).getMinutes());
+      if (act === 'มา' || act.indexOf('in') !== -1) {
+        inCnt++;
+        if (!byStaff[name][dayIso].inStr) byStaff[name][dayIso].inStr = hm;
+      } else if (act === 'กลับ' || act.indexOf('out') !== -1) {
+        outCnt++;
+        byStaff[name][dayIso].outStr = hm;
+      } else {
+        leaveCnt++;
+        byStaff[name][dayIso].leave = true;
+      }
+    });
+    return {
+      daysCount: Object.keys(daysSet).length,
+      inCount: inCnt,
+      outCount: outCnt,
+      leaveCount: leaveCnt,
+      byStaff: byStaff
+    };
+  };
+
+  const attCur = evalAttendance(bounds.weekStart, bounds.weekEnd);
+  const attPrev = evalAttendance(bounds.prevWeekStart, bounds.prevWeekEnd);
+
+  const staffAttNotes = [];
+  const noRecordNames = [];
+  const trackedNames = Array.from(new Set(
+    staffPerformance.map(s => s.name).concat(Object.keys(attCur.byStaff))
+  ));
+  trackedNames.forEach(name => {
+    const daysObj = attCur.byStaff[name];
+    if (!daysObj) {
+      if (staffStatsMap[name]) noRecordNames.push(name);
+      return;
+    }
+    const dayKeys = Object.keys(daysObj).sort();
+    const fullDays = dayKeys.filter(d => daysObj[d].inStr && daysObj[d].outStr);
+    if (fullDays.length >= 2) {
+      staffAttNotes.push(name + ' เข้า-ออกครบ ' + fullDays.map(d => wrIsoToDate_(d).getDate()).join(', ') + ' ' + WR_MONTHS_TH_[wrIsoToDate_(fullDays[fullDays.length - 1]).getMonth()]);
+    } else if (fullDays.length === 1) {
+      const d = fullDays[0];
+      staffAttNotes.push(name + ' ' + wrFmtShortTh_(d) + ' ' + daysObj[d].inStr + '–' + daysObj[d].outStr);
+    } else {
+      const inOnly = dayKeys.filter(d => daysObj[d].inStr).length;
+      if (inOnly > 0) staffAttNotes.push(name + ' ลงเข้า ' + inOnly + ' วัน (ยังไม่ลงออก)');
+    }
+  });
+
+  let attCompText = '';
+  if (attCur.daysCount > attPrev.daysCount || attCur.outCount > attPrev.outCount) {
+    attCompText = 'ดีขึ้นจากสัปดาห์ก่อนที่มีข้อมูล ' + attPrev.daysCount + ' วัน (ลงออก ' + attPrev.outCount + ' ครั้ง)';
+  } else if (attCur.daysCount < attPrev.daysCount) {
+    attCompText = 'ลดลงจากสัปดาห์ก่อนที่มีข้อมูล ' + attPrev.daysCount + ' วัน (เข้า ' + attPrev.inCount + ' / ออก ' + attPrev.outCount + ' ครั้ง)';
+  } else {
+    attCompText = 'ใกล้เคียงสัปดาห์ก่อน (มีข้อมูล ' + attPrev.daysCount + ' วัน, ลงเข้า ' + attPrev.inCount + ' / ออก ' + attPrev.outCount + ' ครั้ง)';
+  }
+
+  // ส่วนที่ 5: คำนวณ Insights & ลำดับความสำคัญสัปดาห์หน้า (Deterministic 100%)
+  const didWellParts = [];
+  if (staffPerformance.length > 0) {
+    const byPct = staffPerformance.slice().filter(s => s.finished > 0).sort((a, b) => (b.pct - a.pct) || (b.finished - a.finished));
+    const byFinished = staffPerformance.slice().filter(s => s.finished > 0).sort((a, b) => (b.finished - a.finished) || (b.workMinutes - a.workMinutes));
+    if (byPct.length) {
+      const top1 = byPct[0];
+      didWellParts.push(top1.name + ' (ปิด ' + top1.finished + '/' + top1.assigned + ' · ' + top1.pct + '%)');
+    }
+    if (byFinished.length && (!byPct.length || byFinished[0].name !== byPct[0].name)) {
+      const top2 = byFinished[0];
+      const hrs = top2.workMinutes > 0 ? ', ' + top2.workHoursStr : '';
+      didWellParts.push(top2.name + ' (เสร็จมากสุด ' + top2.finished + ' งาน' + hrs + ')');
+    } else if (byPct.length && byPct[0].workMinutes > 0) {
+      didWellParts[0] = byPct[0].name + ' (ปิด ' + byPct[0].finished + '/' + byPct[0].assigned + ', ' + byPct[0].workHoursStr + ')';
+    }
+  }
+  const didWellText = didWellParts.length
+    ? didWellParts.join(', ')
+    : (curW.finishedCount > 0 ? 'ปิดงานรวม ' + curW.finishedCount + ' งานในสัปดาห์นี้' : 'ยังไม่มีงานปิดในรอบสัปดาห์นี้');
+
+  const needFollowParts = [];
+  staffPerformance.forEach(s => {
+    const reasons = [];
+    if (s.overdueCount > 0) reasons.push('เลยกำหนด ' + s.overdueCount + ' งาน');
+    if (s.notStartedCount > 0) reasons.push('ยังไม่เริ่ม ' + s.notStartedCount + ' งาน');
+    if (reasons.length) needFollowParts.push(s.name + ' (' + reasons.join(', ') + ')');
+  });
+  const needFollowText = needFollowParts.length
+    ? needFollowParts.slice(0, 3).join(', ')
+    : 'ไม่มีช่างที่มีงานเลยกำหนดในสัปดาห์นี้';
+
+  const priorities = [];
+  // Priority 1: Overdue + Waiting parts
+  const p1Parts = [];
+  if (overdueItems.length) {
+    p1Parts.push('ติดตาม ' + overdueItems[0].assignee + ' ปิดงาน "' + overdueItems[0].description + '" (เลยกำหนด ' + overdueItems[0].dueLabel + ')');
+  }
+  if (waitingItems.length) {
+    p1Parts.push('จัดหาอะไหล่/แก้ปัญหา "' + waitingItems[0].description + '" ของ ' + waitingItems[0].assignee + (waitingItems[0].dueLabel ? ' (กำหนด ' + waitingItems[0].dueLabel + ')' : ''));
+  }
+  if (p1Parts.length) {
+    priorities.push(p1Parts.join(' และ '));
+  } else if (pendingReviewTasks.length) {
+    priorities.push('ตรวจรับงานที่ช่างส่งเสร็จแล้ว ' + pendingReviewTasks.length + ' งาน เพื่อปิดงานในระบบให้ครบ 100%');
+  } else {
+    priorities.push('รักษามาตรฐานการปิดงานให้ตรงกำหนดและกระตุ้นให้ลงเวลาเข้า-ออกงานครบทุกวัน');
+  }
+
+  // Priority 2: Not started + New unassigned
+  const p2Parts = [];
+  if (notStartedByStaff.length) {
+    p2Parts.push('ติดตาม ' + notStartedByStaff[0].count + ' งานของ ' + notStartedByStaff[0].staffName + ' ที่ยังไม่เริ่ม');
+  }
+  if (newUnassignedItems.length) {
+    p2Parts.push('มอบหมาย ' + newUnassignedItems.length + ' งานใหม่สัปดาห์นี้ที่ยังไม่มีผู้รับผิดชอบ');
+  }
+  if (p2Parts.length) {
+    priorities.push(p2Parts.join(' และ '));
+  } else {
+    priorities.push('ติดตามงานที่อยู่ระหว่างดำเนินการให้แล้วเสร็จตามแผนในสัปดาห์หน้า');
+  }
+
+  // Priority 3: Decisions + Unassigned Backlog
+  const p3Parts = [];
+  if (decisionItems.length) {
+    p3Parts.push('ตัดสินใจเรื่อง "' + decisionItems[0].description + '"' + (decisionItems.length > 1 ? ' และอีก ' + (decisionItems.length - 1) + ' งาน' : ''));
+  }
+  if (unassignedAll.length > 0) {
+    const topStr = topUnassignedGroups.slice(0, 3).map(g => g.label.split(' ')[0]).join(', ');
+    p3Parts.push('ทยอยมอบหมายงานค้าง ' + unassignedAll.length + ' งาน' + (topStr ? ' (เริ่มกลุ่ม ' + topStr + ')' : ''));
+  }
+  if (alertTitle && !decisionItems.length) {
+    p3Parts.push('ตรวจสอบ ' + alertTitle);
+  }
+  if (p3Parts.length) {
+    priorities.push(p3Parts.join(', '));
+  } else {
+    priorities.push('วางแผนงานบำรุงรักษาเชิงป้องกันและตรวจสอบความพร้อมอุปกรณ์ล่วงหน้า');
+  }
+
+  const report = {
+    orgName: orgName,
+    codePrefix: codePrefix,
+    weekStart: bounds.weekStart,
+    weekEnd: bounds.weekEnd,
+    prevWeekStart: bounds.prevWeekStart,
+    prevWeekEnd: bounds.prevWeekEnd,
+    weekLabelEn: bounds.weekLabelEn,
+    weekLabelTh: bounds.weekLabelTh,
+    prevWeekLabelTh: bounds.prevWeekLabelTh,
+    generatedAt: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm'),
+    kpis: {
+      inScope: curW.inScope.length,
+      lastWeekInScope: prevW.inScope.length,
+      finished: curW.finishedCount,
+      finishedPct: curW.finishedPct,
+      lastWeekFinishedPct: prevW.finishedPct,
+      overdue: curW.overdueCount,
+      lastWeekOverdue: prevW.overdueCount,
+      unassigned: unassignedAll.length,
+      lastWeekUnassigned: estLastWeekUnassigned
+    },
+    groups: groups,
+    groupFooter: {
+      photoCount: totalPhotosWeek,
+      totalWorkMinutes: totalWorkMinutes,
+      totalWorkHoursDec: (totalWorkMinutes / 60).toFixed(1),
+      onTimeDone: onTimeDone,
+      onTimeWithDue: onTimeWithDue,
+      onTimePct: onTimePct,
+      pendingReviewCount: pendingReviewTasks.length
+    },
+    followUps: {
+      totalCount: pendingInScope.length,
+      overdueItems: overdueItems,
+      waitingItems: waitingItems,
+      notStartedByStaff: notStartedByStaff,
+      decisionItems: decisionItems
+    },
+    unassignedSummary: {
+      newThisWeekCount: newUnassignedItems.length,
+      newThisWeekItems: newUnassignedItems,
+      totalCount: unassignedAll.length,
+      lastWeekCount: estLastWeekUnassigned,
+      topGroups: topUnassignedGroups,
+      alertTitle: alertTitle,
+      alertText: alertText
+    },
+    staffPerformance: staffPerformance,
+    photoOnlyStaff: photoOnlyStaff,
+    insights: {
+      didWell: didWellText,
+      needFollowUp: needFollowText,
+      priorities: priorities.slice(0, 3),
+      aiEnhanced: false
+    },
+    attendance: {
+      daysWithRecords: attCur.daysCount,
+      clockInCount: attCur.inCount,
+      clockOutCount: attCur.outCount,
+      leaveCount: attCur.leaveCount,
+      staffNotes: staffAttNotes,
+      noRecordNames: noRecordNames,
+      prevDaysWithRecords: attPrev.daysCount,
+      prevClockInCount: attPrev.inCount,
+      prevClockOutCount: attPrev.outCount,
+      comparisonText: attCompText
+    }
+  };
+
+  // หากเปิดใช้งาน Gemini API ไว้และไม่ได้ปิด useAi → ให้ Gemini ช่วยเกลาส่วน Insights ให้อ่านลื่นแบบผู้บริหาร (fallback ทันทีหากล้มเหลว)
+  if (opts.useAi !== false) {
+    maybePolishWeeklyInsightsWithGemini_(report, settings);
+  }
+
+  return report;
+}
+
+/**
+ * ใช้ Gemini ช่วยเกลาข้อความสรุปจุดเด่น / ควรติดตาม / ลำดับความสำคัญ 3 ข้อ (ทำงานเฉพาะเมื่อเปิด Gemini และใส่ API Key ไว้)
+ */
+function maybePolishWeeklyInsightsWithGemini_(report, settings) {
+  try {
+    const enabled = isTrue_(settings['GEMINI_OCR_ENABLED']);
+    const apiKey = String(settings['GEMINI_API_KEY'] || '').trim();
+    if (!enabled || !apiKey) return;
+    const model = String(settings['GEMINI_MODEL'] || 'gemini-2.0-flash-lite').trim() || 'gemini-2.0-flash-lite';
+
+    const compactFact = {
+      org: report.orgName,
+      week: report.weekLabelTh,
+      kpi: report.kpis,
+      overdue: report.followUps.overdueItems.slice(0, 4).map(x => x.description + ' (' + x.assignee + ', กำหนด ' + x.dueLabel + ')'),
+      waiting: report.followUps.waitingItems.slice(0, 4).map(x => x.description + ' (' + x.assignee + ', ' + x.status + ')'),
+      notStarted: report.followUps.notStartedByStaff.slice(0, 4).map(x => x.staffName + ': ' + x.count + ' งาน'),
+      decision: report.followUps.decisionItems.slice(0, 3).map(x => x.description),
+      unassignedNew: report.unassignedSummary.newThisWeekCount,
+      unassignedTotal: report.unassignedSummary.totalCount,
+      topUnassigned: report.unassignedSummary.topGroups.slice(0, 4),
+      staff: report.staffPerformance.slice(0, 8).map(s => ({
+        name: s.name, assigned: s.assigned, finished: s.finished, pct: s.pct, hours: s.workHoursStr, overdue: s.overdueCount, notStarted: s.notStartedCount
+      })),
+      draft: report.insights
+    };
+
+    const prompt =
+      'คุณคือผู้ช่วยผู้บริหารฝ่ายอาคารสถานที่ กรุณาเกลาข้อความรายงานประจำสัปดาห์ให้กระชับ ชัดเจน เป็นภาษาไทยแบบผู้บริหาร ' +
+      'โดยห้ามแต่งตัวเลขหรือชื่อคนใหม่ ให้ใช้เฉพาะข้อเท็จจริงจาก JSON นี้เท่านั้น และตอบกลับเป็น JSON ล้วนตามโครงสร้าง:\n' +
+      '{"didWell":"...","needFollowUp":"...","priorities":["ข้อ1","ข้อ2","ข้อ3"]}\n' +
+      'เงื่อนไข: แต่ละข้อไม่เกิน 140 ตัวอักษร, priorities ต้องมีครบ 3 ข้อ\nDATA:\n' + JSON.stringify(compactFact);
+
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 500 }
+      })
+    });
+    if (res.getResponseCode() < 200 || res.getResponseCode() >= 300) return;
+    const body = JSON.parse(res.getContentText() || '{}');
+    const rawText = (body.candidates && body.candidates[0] && body.candidates[0].content && body.candidates[0].content.parts && body.candidates[0].content.parts[0] && body.candidates[0].content.parts[0].text) || '';
+    const m = rawText.match(/\{[\s\S]*\}/);
+    if (!m) return;
+    const parsed = JSON.parse(m[0]);
+    if (parsed.didWell && typeof parsed.didWell === 'string') {
+      report.insights.didWell = parsed.didWell.trim().slice(0, 220);
+    }
+    if (parsed.needFollowUp && typeof parsed.needFollowUp === 'string') {
+      report.insights.needFollowUp = parsed.needFollowUp.trim().slice(0, 220);
+    }
+    if (Array.isArray(parsed.priorities) && parsed.priorities.length >= 3) {
+      const cleanP = parsed.priorities.slice(0, 3).map(x => String(x || '').trim().slice(0, 220)).filter(Boolean);
+      if (cleanP.length === 3) {
+        report.insights.priorities = cleanP;
+        report.insights.aiEnhanced = true;
+      }
+    }
+  } catch (e) {
+    Logger.log('maybePolishWeeklyInsightsWithGemini_ fallback: ' + e.message);
+  }
+}
+
+/**
+ * ออก Read-only Share Token (อายุ 30 วัน) สำหรับปุ่มเปิดดูใบ Infographic จาก LINE โดยไม่ต้องล็อกอินซ้ำ
+ */
+function issueWeeklyReportToken_(weekEndIso, insightsSnapshot) {
+  const props = PropertiesService.getScriptProperties();
+  let list = [];
+  try { list = JSON.parse(props.getProperty('WEEKLY_REPORT_TOKENS_JSON') || '[]'); } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+  const nowMs = Date.now();
+  const maxAgeMs = 30 * 24 * 3600 * 1000;
+  list = list.filter(x => x && x.token && (nowMs - Number(x.createdAt || 0)) < maxAgeMs);
+
+  const token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+  list.unshift({
+    token: token,
+    weekEnd: String(weekEndIso || ''),
+    createdAt: nowMs,
+    insights: insightsSnapshot || null
+  });
+  if (list.length > 6) list = list.slice(0, 6);
+  props.setProperty('WEEKLY_REPORT_TOKENS_JSON', JSON.stringify(list));
+  return token;
+}
+
+function resolveWeeklyReportToken_(token) {
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  const props = PropertiesService.getScriptProperties();
+  let list = [];
+  try { list = JSON.parse(props.getProperty('WEEKLY_REPORT_TOKENS_JSON') || '[]'); } catch (e) { return null; }
+  const hit = list.find(x => x && x.token === clean);
+  if (!hit) return null;
+  if (Date.now() - Number(hit.createdAt || 0) > 30 * 24 * 3600 * 1000) return null;
+  return hit;
+}
+
+/**
+ * Render หน้า Standalone Weekly Infographic (เปิดจากปุ่มบนการ์ด LINE: ?mode=weekly&wt=...)
+ */
+function renderWeeklyInfographicPage_(weeklyToken) {
+  const hit = resolveWeeklyReportToken_(weeklyToken);
+  if (!hit) {
+    return HtmlService.createHtmlOutput(
+      '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>ลิงก์รายงานหมดอายุ</title><style>body{font-family:"Prompt","Sarabun",sans-serif;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;}' +
+      '.box{background:#fff;border-radius:16px;padding:28px;max-width:420px;text-align:center;box-shadow:0 10px 25px rgba(15,23,42,.08);}</style></head>' +
+      '<body><div class="box"><div style="font-size:44px;">🔒</div><h2 style="margin:10px 0 6px;color:#0f172a;">ลิงก์ใบรายงานหมดอายุหรือไม่ถูกต้อง</h2>' +
+      '<p style="color:#64748b;font-size:14px;line-height:1.6;">กรุณาเปิดดูใบรายงานประจำสัปดาห์ล่าสุดผ่านเมนู <b>ศูนย์รายงาน / PDF</b> ใน Web App ครับ</p></div></body></html>'
+    ).setTitle('รายงานประจำสัปดาห์').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
+  const report = buildWeeklyReportPayload_(hit.weekEnd, { useAi: false });
+  if (hit.insights && hit.insights.priorities && hit.insights.priorities.length) {
+    report.insights = hit.insights;
+  }
+  return HtmlService.createHtmlOutput(buildWeeklyInfographicHtml_(report))
+    .setTitle('Weekly Report — ' + report.orgName + ' (' + report.weekLabelEn + ')')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * สร้าง HTML ใบรายงาน Weekly Infographic 1 แผ่นเต็ม (รองรับเซฟ PNG 2x และพิมพ์ PDF)
+ */
+function buildWeeklyInfographicHtml_(r) {
+  const esc = escapeHtml_;
+  const barColor = pct => pct >= 60 ? '#10b981' : (pct > 0 ? '#f59e0b' : '#cbd5e1');
+
+  const groupRowsHtml = r.groups.length
+    ? r.groups.map(g =>
+        '<div class="grp-row">' +
+          '<div class="grp-name">' + esc(g.label) + '</div>' +
+          '<div class="grp-track"><div class="grp-fill" style="width:' + Math.max(g.pct, g.pct > 0 ? 4 : 0) + '%;background:' + barColor(g.pct) + ';"></div></div>' +
+          '<div class="grp-val">' + g.done + '/' + g.total + ' · ' + g.pct + '%</div>' +
+        '</div>'
+      ).join('')
+    : '<div style="color:#64748b;font-size:13px;padding:8px 0;">ยังไม่มีงานในรอบสัปดาห์นี้</div>';
+
+  const metaBits = [
+    'ภาพหลักฐาน ' + r.groupFooter.photoCount + ' รูป',
+    'ชั่วโมงทำงาน ' + r.groupFooter.totalWorkHoursDec + ' ชม.',
+    r.groupFooter.onTimeWithDue > 0
+      ? ('ตรงเวลา ' + r.groupFooter.onTimeDone + '/' + r.groupFooter.onTimeWithDue + ' งาน (' + r.groupFooter.onTimePct + '%)')
+      : 'ตรงเวลา -',
+    r.groupFooter.pendingReviewCount > 0
+      ? ('รอตรวจรับ ' + r.groupFooter.pendingReviewCount + ' งาน')
+      : 'ไม่มีงานรอตรวจรับ'
+  ].join(' · ');
+
+  const followCards = [];
+  r.followUps.overdueItems.slice(0, 4).forEach(it => {
+    followCards.push(
+      '<div class="callout red"><div class="c-title">' + esc(it.description) + ' · ' + esc(it.assignee) + '</div>' +
+      '<div class="c-sub">เลยกำหนด (' + esc(it.dueLabel) + ')' + (it.location ? ' · ' + esc(it.location) : '') + ' · ' + esc(it.status) + '</div></div>'
+    );
+  });
+  r.followUps.waitingItems.slice(0, 3).forEach(it => {
+    followCards.push(
+      '<div class="callout amber"><div class="c-title">' + esc(it.description) + ' · ' + esc(it.assignee) + '</div>' +
+      '<div class="c-sub">' + esc(it.status) + (it.location ? ' · ' + esc(it.location) : '') + (it.dueLabel ? ' · กำหนด ' + esc(it.dueLabel) : '') + '</div></div>'
+    );
+  });
+  r.followUps.notStartedByStaff.slice(0, 3).forEach(grp => {
+    const titles = grp.items.slice(0, 4).map(x => x.description + (x.location ? ' (' + x.location + ')' : '')).join(', ') +
+      (grp.items.length > 4 ? ' และอีก ' + (grp.items.length - 4) + ' งาน' : '');
+    followCards.push(
+      '<div class="callout slate"><div class="c-title">' + esc(grp.staffName) + ' ยังไม่เริ่ม ' + grp.count + ' งาน:</div>' +
+      '<div class="c-sub">' + esc(titles) + '</div></div>'
+    );
+  });
+  r.followUps.decisionItems.slice(0, 2).forEach(it => {
+    followCards.push(
+      '<div class="callout purple"><div class="c-title">รอตัดสินใจ: ' + esc(it.description) + '</div>' +
+      '<div class="c-sub">' + (it.location ? esc(it.location) + ' · ' : '') + esc(it.assignee) + '</div></div>'
+    );
+  });
+  if (!followCards.length) {
+    followCards.push('<div class="callout green"><div class="c-title">ไม่มีงานค้างที่ต้องติดตามเป็นพิเศษ 🎉</div><div class="c-sub">งานทุกชิ้นในรอบสัปดาห์นี้ดำเนินการตามแผน</div></div>');
+  }
+
+  const newUnassHtml = r.unassignedSummary.newThisWeekCount > 0
+    ? '<div class="callout amber"><div class="c-title">สัปดาห์นี้ ' + r.unassignedSummary.newThisWeekCount + ' งาน:</div><div class="c-sub">' +
+      esc(r.unassignedSummary.newThisWeekItems.slice(0, 4).map(x => x.description + (x.seqNo ? ' (' + x.seqNo + ')' : '')).join(', ')) +
+      (r.unassignedSummary.newThisWeekItems.length > 4 ? ' และอีก ' + (r.unassignedSummary.newThisWeekItems.length - 4) + ' งาน' : '') + '</div></div>'
+    : '<div class="c-sub" style="margin-bottom:8px;">สัปดาห์นี้ไม่มีงานใหม่ค้างมอบหมาย</div>';
+
+  const topUnassStr = r.unassignedSummary.topGroups.map(g => g.label + ' (' + g.count + ')').join(', ');
+  const diffUnass = r.unassignedSummary.totalCount - r.unassignedSummary.lastWeekCount;
+  const unassTrend = diffUnass < 0 ? ('ลดจาก ' + r.unassignedSummary.lastWeekCount)
+    : (diffUnass > 0 ? ('เพิ่มจาก ' + r.unassignedSummary.lastWeekCount) : ('เท่ากับสัปดาห์ก่อน ' + r.unassignedSummary.lastWeekCount));
+
+  const alertHtml = r.unassignedSummary.alertTitle
+    ? '<div class="callout rose" style="margin-top:8px;"><div class="c-title">🔎 ' + esc(r.unassignedSummary.alertTitle) + '</div><div class="c-sub">' + esc(r.unassignedSummary.alertText) + '</div></div>'
+    : '';
+
+  const staffRowsHtml = r.staffPerformance.length
+    ? r.staffPerformance.map(s => {
+        const pillCls = s.pct >= 70 ? 'pill-green' : (s.pct > 0 ? 'pill-amber' : 'pill-red');
+        return '<tr>' +
+          '<td style="font-weight:700;color:#0f172a;">' + esc(s.name) + '</td>' +
+          '<td class="tc">' + s.assigned + '</td>' +
+          '<td class="tc">' + s.finished + '</td>' +
+          '<td class="tc"><span class="pill ' + pillCls + '">' + s.pct + '%</span></td>' +
+          '<td class="tc">' + s.photos + '</td>' +
+        '</tr>';
+      }).join('')
+    : '<tr><td colspan="5" class="tc" style="color:#64748b;padding:12px;">ยังไม่มีงานมอบหมายรายบุคคลในสัปดาห์นี้</td></tr>';
+
+  const photoOnlyHtml = r.photoOnlyStaff.length
+    ? '<div class="footnote">' + esc(r.photoOnlyStaff.map(p => p.name + ' (' + p.photos + ' รูป)').join(', ')) + ' ไม่มีงานมอบหมายสัปดาห์นี้ แต่มีการอัปโหลดภาพหลักฐานเข้าระบบ</div>'
+    : '';
+
+  const attNotesHtml = [];
+  if (r.attendance.staffNotes.length) attNotesHtml.push('<b>' + esc(r.attendance.staffNotes.slice(0, 6).join(' · ')) + '</b>');
+  if (r.attendance.noRecordNames.length) attNotesHtml.push('ไม่มีบันทึก: ' + esc(r.attendance.noRecordNames.join(', ')));
+
+  const prioritiesHtml = r.insights.priorities.map((p, idx) =>
+    '<div class="prio-row"><span class="prio-num">' + (idx + 1) + '</span><div class="prio-txt">' + esc(p) + '</div></div>'
+  ).join('');
+
+  const fileSafeName = 'WeeklyReport_' + r.codePrefix + '_' + r.weekStart + '.png';
+
+  return '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8">' +
+    '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
+    '<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;700;800&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">' +
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>' +
+    '<style>' +
+      '*{box-sizing:border-box;}' +
+      'body{margin:0;padding:16px 12px 40px;background:#e2e8f0;font-family:"Sarabun","Prompt",sans-serif;color:#1e293b;}' +
+      '.toolbar{max-width:760px;margin:0 auto 14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;}' +
+      '.tbtn{border:none;border-radius:10px;padding:9px 16px;font-family:"Prompt",sans-serif;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 2px 6px rgba(15,23,42,.12);}' +
+      '.tbtn-png{background:#0f766e;color:#fff;} .tbtn-pdf{background:#1d4ed8;color:#fff;}' +
+      '.sheet{max-width:760px;margin:0 auto;background:#f1f5f9;border-radius:20px;overflow:hidden;box-shadow:0 18px 40px rgba(15,23,42,.15);}' +
+      '.hero{background:linear-gradient(135deg,#0f766e 0%,#0284c7 55%,#1d4ed8 100%);color:#fff;padding:24px 26px 22px;}' +
+      '.hero-badge{display:inline-block;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:4px 12px;font-family:"Prompt",sans-serif;font-size:11px;font-weight:700;letter-spacing:.4px;}' +
+      '.hero h1{margin:10px 0 4px;font-family:"Prompt",sans-serif;font-size:28px;font-weight:800;line-height:1.15;}' +
+      '.hero-sub{font-size:14px;opacity:.92;}' +
+      '.body{padding:18px 20px 22px;display:flex;flex-direction:column;gap:14px;}' +
+      '.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}' +
+      '.kpi{background:#fff;border-radius:14px;padding:14px 10px 12px;text-align:center;box-shadow:0 2px 6px rgba(15,23,42,.05);border-bottom:4px solid #cbd5e1;}' +
+      '.kpi.k-blue{border-bottom-color:#2563eb;} .kpi.k-green{border-bottom-color:#10b981;} .kpi.k-red{border-bottom-color:#ef4444;} .kpi.k-amber{border-bottom-color:#f59e0b;}' +
+      '.kpi-num{font-family:"Prompt",sans-serif;font-size:30px;font-weight:800;line-height:1.1;}' +
+      '.k-blue .kpi-num{color:#2563eb;} .k-green .kpi-num{color:#059669;} .k-red .kpi-num{color:#dc2626;} .k-amber .kpi-num{color:#d97706;}' +
+      '.kpi-lbl{font-family:"Prompt",sans-serif;font-size:13px;font-weight:700;color:#0f172a;margin-top:4px;}' +
+      '.kpi-sub{font-size:11px;color:#64748b;margin-top:2px;}' +
+      '.card{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 2px 6px rgba(15,23,42,.05);border-top:3px solid #0284c7;}' +
+      '.card.c-red{border-top-color:#ef4444;} .card.c-amber{border-top-color:#f59e0b;} .card.c-purple{border-top-color:#6366f1;} .card.c-teal{border-top-color:#0d9488;} .card.c-blue{border-top-color:#2563eb;}' +
+      '.card-title{font-family:"Prompt",sans-serif;font-size:15px;font-weight:800;color:#0f172a;margin:0 0 12px;}' +
+      '.grp-row{display:grid;grid-template-columns:195px 1fr 82px;align-items:center;gap:10px;margin-bottom:7px;font-size:13px;}' +
+      '.grp-name{font-weight:600;color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '.grp-track{height:11px;background:#e2e8f0;border-radius:999px;overflow:hidden;}' +
+      '.grp-fill{height:100%;border-radius:999px;}' +
+      '.grp-val{text-align:right;font-family:"Prompt",sans-serif;font-size:12px;font-weight:700;color:#0f172a;}' +
+      '.meta-line{margin-top:10px;padding-top:8px;border-top:1px solid #f1f5f9;font-size:12px;color:#64748b;}' +
+      '.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px;}' +
+      '.callout{border-left:4px solid #94a3b8;background:#f8fafc;border-radius:8px;padding:8px 10px;margin-bottom:8px;}' +
+      '.callout.red{border-left-color:#ef4444;background:#fef2f2;} .callout.amber{border-left-color:#f59e0b;background:#fffbeb;}' +
+      '.callout.purple{border-left-color:#8b5cf6;background:#f5f3ff;} .callout.rose{border-left-color:#e11d48;background:#fff1f2;}' +
+      '.callout.green{border-left-color:#10b981;background:#ecfdf5;} .callout.slate{border-left-color:#64748b;background:#f8fafc;}' +
+      '.c-title{font-size:13px;font-weight:700;color:#0f172a;line-height:1.35;}' +
+      '.c-sub{font-size:12px;color:#475569;line-height:1.4;margin-top:2px;}' +
+      'table.stbl{width:100%;border-collapse:collapse;font-size:13px;}' +
+      'table.stbl th{text-align:left;color:#64748b;font-weight:700;font-size:12px;padding:6px 8px;border-bottom:1.5px solid #e2e8f0;}' +
+      'table.stbl td{padding:7px 8px;border-bottom:1px solid #f1f5f9;}' +
+      '.tc{text-align:center !important;}' +
+      '.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-family:"Prompt",sans-serif;font-size:11px;font-weight:700;}' +
+      '.pill-green{background:#dcfce7;color:#15803d;} .pill-amber{background:#fef3c7;color:#b45309;} .pill-red{background:#fee2e2;color:#b91c1c;}' +
+      '.footnote{font-size:11.5px;color:#64748b;margin-top:8px;}' +
+      '.hl-box{border-radius:10px;padding:8px 12px;font-size:13px;margin-top:8px;line-height:1.45;}' +
+      '.hl-good{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;}' +
+      '.hl-warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;}' +
+      '.prio-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:9px;}' +
+      '.prio-num{flex:0 0 24px;height:24px;border-radius:50%;background:#2563eb;color:#fff;font-family:"Prompt",sans-serif;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;}' +
+      '.prio-txt{font-size:13.5px;color:#1e293b;line-height:1.45;}' +
+      '.footer{background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 20px;text-align:center;}' +
+      '@media (max-width:640px){.kpi-grid{grid-template-columns:repeat(2,1fr);}.two-col{grid-template-columns:1fr;}.grp-row{grid-template-columns:125px 1fr 72px;}}' +
+      '@media print{body{background:#fff;padding:0;}.toolbar{display:none;}.sheet{box-shadow:none;border-radius:0;}}' +
+    '</style></head><body>' +
+    '<div class="toolbar">' +
+      '<button class="tbtn tbtn-png" id="btnPng" onclick="downloadPng()">🖼️ บันทึกเป็นรูปภาพ PNG</button>' +
+      '<button class="tbtn tbtn-pdf" onclick="window.print()">🖨️ พิมพ์ / บันทึก PDF</button>' +
+    '</div>' +
+    '<div class="sheet" id="weeklyCardRoot">' +
+      '<div class="hero">' +
+        '<div class="hero-badge">📅 WEEKLY REPORT · ' + esc(r.weekLabelEn) + '</div>' +
+        '<h1>' + esc(r.orgName) + ' Weekly</h1>' +
+        '<div class="hero-sub">สรุปรายงานประจำสัปดาห์ (' + esc(r.weekLabelTh) + ')' + (r.insights.aiEnhanced ? ' · ✨ Gemini Summary' : '') + '</div>' +
+      '</div>' +
+      '<div class="body">' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi k-blue"><div class="kpi-num">' + r.kpis.inScope + '</div><div class="kpi-lbl">งานในสัปดาห์นี้</div><div class="kpi-sub">สัปดาห์ก่อน ' + r.kpis.lastWeekInScope + '</div></div>' +
+          '<div class="kpi k-green"><div class="kpi-num">' + r.kpis.finished + '</div><div class="kpi-lbl">เสร็จแล้ว (' + r.kpis.finishedPct + '%)</div><div class="kpi-sub">สัปดาห์ก่อน ' + r.kpis.lastWeekFinishedPct + '%</div></div>' +
+          '<div class="kpi k-red"><div class="kpi-num">' + r.kpis.overdue + '</div><div class="kpi-lbl">เลยกำหนด</div><div class="kpi-sub">สัปดาห์ก่อน ' + r.kpis.lastWeekOverdue + '</div></div>' +
+          '<div class="kpi k-amber"><div class="kpi-num">' + r.kpis.unassigned + '</div><div class="kpi-lbl">ยังไม่มอบหมาย</div><div class="kpi-sub">สัปดาห์ก่อน ' + r.kpis.lastWeekUnassigned + '</div></div>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="card-title">📊 ความคืบหน้าตามกลุ่มงาน (Finished by group)</div>' +
+          groupRowsHtml +
+          '<div class="meta-line">' + esc(metaBits) + '</div>' +
+        '</div>' +
+        '<div class="two-col">' +
+          '<div class="card c-red"><div class="card-title">⚠️ ต้องติดตาม (' + r.followUps.totalCount + ' งานค้าง)</div>' + followCards.join('') + '</div>' +
+          '<div class="card c-amber"><div class="card-title">📋 ยังไม่มอบหมาย</div>' + newUnassHtml +
+            '<div class="c-sub"><b>รวมทั้งหมด ' + r.unassignedSummary.totalCount + ' งาน</b> (' + esc(unassTrend) + ')' +
+              (topUnassStr ? '<br>มากสุด: ' + esc(topUnassStr) : '') +
+            '</div>' + alertHtml +
+          '</div>' +
+        '</div>' +
+        '<div class="card c-purple">' +
+          '<div class="card-title">👷 ผลงานรายบุคคล (Each person\'s week)</div>' +
+          '<table class="stbl"><thead><tr><th>ช่าง</th><th class="tc">ได้รับมอบหมาย</th><th class="tc">เสร็จ</th><th class="tc">% ปิดงาน</th><th class="tc">รูป</th></tr></thead><tbody>' + staffRowsHtml + '</tbody></table>' +
+          photoOnlyHtml +
+          '<div class="hl-box hl-good"><b>🌟 ทำได้ดี:</b> ' + esc(r.insights.didWell) + '</div>' +
+          '<div class="hl-box hl-warn"><b>🔎 ควรติดตาม:</b> ' + esc(r.insights.needFollowUp) + '</div>' +
+        '</div>' +
+        '<div class="card c-teal">' +
+          '<div class="card-title">🕒 การลงเวลาเข้า-ออกงาน</div>' +
+          '<div class="c-title">มีข้อมูล ' + r.attendance.daysWithRecords + ' วัน · ลงเวลาเข้า ' + r.attendance.clockInCount + ' ครั้ง · ลงเวลาออก ' + r.attendance.clockOutCount + ' ครั้ง' + (r.attendance.leaveCount > 0 ? ' · ลางาน ' + r.attendance.leaveCount + ' ครั้ง' : '') + '</div>' +
+          (attNotesHtml.length ? '<div class="c-sub" style="margin-top:4px;">' + attNotesHtml.join(' · ') + '</div>' : '') +
+          '<div class="c-sub" style="margin-top:4px;color:#0f766e;font-weight:600;">' + esc(r.attendance.comparisonText) + '</div>' +
+        '</div>' +
+        '<div class="card c-blue">' +
+          '<div class="card-title">🎯 ลำดับความสำคัญสัปดาห์หน้า</div>' +
+          prioritiesHtml +
+        '</div>' +
+      '</div>' +
+      '<div class="footer">ข้อมูลจากศูนย์รายงาน ' + esc(r.orgName) + ' · เปรียบเทียบกับสัปดาห์ก่อน (' + esc(r.prevWeekLabelTh) + ') · อัปเดต ' + esc(r.generatedAt) + ' (Bangkok)</div>' +
+    '</div>' +
+    '<script>' +
+      'async function downloadPng(){' +
+        'const btn=document.getElementById("btnPng"); const old=btn.textContent; btn.textContent="⏳ กำลังสร้างภาพ PNG..."; btn.disabled=true;' +
+        'try{' +
+          'const el=document.getElementById("weeklyCardRoot");' +
+          'const canvas=await html2canvas(el,{scale:2,useCORS:true,backgroundColor:"#f1f5f9"});' +
+          'const a=document.createElement("a"); a.download=' + JSON.stringify(fileSafeName) + '; a.href=canvas.toDataURL("image/png"); a.click();' +
+        '}catch(e){alert("ไม่สามารถบันทึกภาพได้: "+e.message);}finally{btn.textContent=old;btn.disabled=false;}' +
+      '}' +
+    '</script></body></html>';
+}
+
+/**
+ * Web App RPC: ดึงข้อมูลรายงานประจำสัปดาห์ (สำหรับแท็บที่ 9 ในศูนย์รายงาน)
+ */
+function getWeeklyReportData(token, refDateIso, useAi) {
+  requireAuth_(token, 'SUPERVISOR');
+  const report = buildWeeklyReportPayload_(refDateIso || '', { useAi: Boolean(useAi) });
+  return { success: true, report: report };
+}
+
+/**
+ * ดึงรายชื่อ LINE User ID / Group ID ผู้รับรายงานประจำสัปดาห์ตามการตั้งค่า WEEKLY_REPORT_RECIPIENTS
+ */
+function resolveWeeklyReportRecipients_(settings) {
+  const mode = String((settings && settings['WEEKLY_REPORT_RECIPIENTS']) || 'ADMIN').trim().toUpperCase();
+  const groupId = String((settings && settings['LINE_GROUP_ID']) || '').trim();
+  const activeStaff = getSheetObjects_(SHEETS.STAFF)
+    .filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+
+  const targets = [];
+  if (mode === 'GROUP_ONLY') {
+    if (isValidLineTargetId_(groupId)) targets.push(groupId);
+  } else if (mode === 'ADMIN_AND_SUP') {
+    activeStaff.forEach(s => {
+      const r = String(s.role || '').trim().toUpperCase();
+      if (r === 'ADMIN' || r === 'SUPERVISOR') targets.push(String(s.line_user_id).trim());
+    });
+  } else {
+    // ค่าเริ่มต้น: ADMIN เท่านั้น (ประหยัดโควตา LINE Push สูงสุด)
+    activeStaff.forEach(s => {
+      if (String(s.role || '').trim().toUpperCase() === 'ADMIN') targets.push(String(s.line_user_id).trim());
+    });
+  }
+  return Array.from(new Set(targets));
+}
+
+/**
+ * ส่งรายงานประจำสัปดาห์ (Single Mega Flex Card + ลิงก์ใบ Infographic) เข้า LINE
+ */
+function dispatchWeeklyExecutiveReport_(refDateIso, options) {
+  const opts = options || {};
+  const settings = getSettingsMap_();
+  const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (!channelToken) throw new Error('ยังไม่ได้ตั้งค่า LINE Channel Access Token');
+
+  const recipients = resolveWeeklyReportRecipients_(settings);
+  if (!recipients.length) {
+    throw new Error('ไม่พบผู้รับที่มี LINE User ID ตามโหมดผู้รับที่ตั้งไว้ (กรุณาผูก LINE User ID ให้บัญชี Admin ในหน้าจัดการทีมงาน)');
+  }
+
+  const report = buildWeeklyReportPayload_(refDateIso || '', { useAi: opts.useAi !== false });
+  const webAppUrl = String(settings['WEB_APP_URL'] || '').trim();
+  let infographicUrl = '';
+  if (webAppUrl && webAppUrl.indexOf('https://') === 0) {
+    const shareToken = issueWeeklyReportToken_(report.weekEnd, report.insights);
+    infographicUrl = webAppUrl + (webAppUrl.indexOf('?') === -1 ? '?' : '&') + 'mode=weekly&wt=' + encodeURIComponent(shareToken);
+  }
+
+  const flexMsg = buildWeeklyReportFlexMessage_(report, infographicUrl);
+  const plainText = buildWeeklyReportPlainText_(report, infographicUrl);
+
+  const pushItems = recipients.map(toId => ({
+    toId: toId,
+    messages: [flexMsg],
+    fallbackCard: flexMsg,
+    plainText: plainText.slice(0, 4500)
+  }));
+
+  const delivery = { attempted: 0, sent: 0, failed: 0, errors: [] };
+  sendLinePushParallel_(channelToken, pushItems, delivery);
+
+  return {
+    success: delivery.sent > 0,
+    sentCount: delivery.sent,
+    totalTargets: recipients.length,
+    failedCount: delivery.failed,
+    errors: delivery.errors,
+    infographicUrl: infographicUrl,
+    weekLabelTh: report.weekLabelTh,
+    aiEnhanced: Boolean(report.insights.aiEnhanced)
+  };
+}
+
+/**
+ * Web App RPC: ส่งรายงานประจำสัปดาห์เข้า LINE ทันที (ปุ่มทดสอบ/ส่งด่วน)
+ */
+function sendWeeklyReportNow(token, refDateIso, useAi) {
+  requireAuth_(token, 'SUPERVISOR');
+  return dispatchWeeklyExecutiveReport_(refDateIso || '', { useAi: useAi !== false });
+}
+
+/**
+ * ตรวจสอบและส่งรายงานประจำสัปดาห์อัตโนมัติ (ทำงานใน Trigger ทุก 15 นาที — ค่าเริ่มต้น: ทุกวันเสาร์ เวลา 18:00 น.)
+ */
+function maybeSendWeeklyExecutiveReport_(settings) {
+  try {
+    const enabledRaw = String((settings && settings['WEEKLY_REPORT_ENABLED']) || 'TRUE').trim().toUpperCase();
+    if (enabledRaw === 'FALSE' || enabledRaw === 'OFF' || enabledRaw === '0') return;
+    if (!isLinePushActive_(settings)) return;
+
+    const targetDay = String((settings && settings['WEEKLY_REPORT_DAY']) || 'SAT').trim().toUpperCase();
+    const targetHHmm = String((settings && settings['WEEKLY_REPORT_TIME']) || '18:00').trim();
+    if (!/^\d{1,2}:\d{2}$/.test(targetHHmm)) return;
+
+    const tz = Session.getScriptTimeZone();
+    const now = new Date();
+    const todayDowCode = WR_DAYS_CODE_[now.getDay()];
+    if (todayDowCode !== targetDay) return;
+
+    const parts = targetHHmm.split(':');
+    const targetMins = Number(parts[0]) * 60 + Number(parts[1]);
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    if (nowMins < targetMins) return;
+
+    // หากตั้งส่งวันอาทิตย์หรือวันจันทร์ → สรุปรอบสัปดาห์ (อาทิตย์–เสาร์) ที่เพิ่งจบไป; หากส่งวันศุกร์/เสาร์ (ค่าเริ่มต้น) → สรุปรอบสัปดาห์ปัจจุบัน
+    let refIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    if (todayDowCode === 'SUN') {
+      refIso = wrAddDaysIso_(refIso, -1);
+    } else if (todayDowCode === 'MON') {
+      refIso = wrAddDaysIso_(refIso, -2);
+    }
+    const bounds = getSunSatWeekBounds_(refIso);
+    const weekKey = bounds.weekStart;
+
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty('WEEKLY_REPORT_SENT_WEEK') === weekKey) return;
+
+    const res = dispatchWeeklyExecutiveReport_(refIso, { useAi: true });
+    if (res && res.sentCount > 0) {
+      props.setProperty('WEEKLY_REPORT_SENT_WEEK', weekKey);
+      Logger.log('✅ Weekly Executive Report sent (' + weekKey + ') to ' + res.sentCount + ' recipient(s)');
+    }
+  } catch (e) {
+    Logger.log('maybeSendWeeklyExecutiveReport_ warn: ' + e.message);
   }
 }
