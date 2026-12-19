@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.5.0';
+const APP_VERSION = 'v3.5.1';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
 const PRESET_LOCATIONS = [
@@ -5438,8 +5438,8 @@ function buildMobileTaskViewerHtml_(data) {
         'else{pLabel="📷 อัปเดตงานนี้ (ถ่ายรูป)";pColor="#0284c7";pTag="";}' +
         'const pUrl=buildLiffUrl(t.task_id,pTag);' +
         'const otherUrl=buildLiffUrl(t.task_id,"");' +
-        'inner.innerHTML=\'<a class="act-btn act-primary" style="background:\'+pColor+\';" href="\'+esc(pUrl)+\'">\'+esc(pLabel)+\'</a>\'+' +
-          '(pTag?\'<a class="act-btn act-sec" href="\'+esc(otherUrl)+\'">📷 สถานะอื่น</a>\':"");' +
+        'inner.innerHTML=\'<a class="act-btn act-primary" target="_top" rel="noopener noreferrer" style="background:\'+pColor+\';" href="\'+esc(pUrl)+\'">\'+esc(pLabel)+\'</a>\'+' +
+          '(pTag?\'<a class="act-btn act-sec" target="_top" rel="noopener noreferrer" href="\'+esc(otherUrl)+\'">📷 สถานะอื่น</a>\':"");' +
         'bar.style.display="block";' +
       '}' +
       'render();' +
