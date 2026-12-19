@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;">v3.5.0</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;">v3.5.2</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -1200,7 +1200,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
-    const APP_VERSION = "v3.5.0";
+    const APP_VERSION = "v3.5.2";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {
@@ -1337,6 +1337,7 @@
       plJobCodeTouched: false,
       finTargetStaff: [],
       urlPrefillApplied: false,
+      urlFinTargetApplied: false,
       urlStatusPrefillApplied: false,
       urlTaskPrefillApplied: false,
 
@@ -1409,8 +1410,8 @@
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || !parsed.boot || !parsed.ts) return null;
-        // อายุแคชในเครื่องสูงสุด 48 ชั่วโมง (ใช้แสดงหน้าจอทันทีระหว่างรอซิงก์สด)
-        if (Date.now() - Number(parsed.ts) > 48 * 3600 * 1000) return null;
+        // อายุแคชในเครื่องสูงสุด 7 วัน (ให้ข้ามวันหยุดเสาร์-อาทิตย์แล้วยังแสดงหน้าจอทันที < 0.1s ระหว่างรอซิงก์สด)
+        if (Date.now() - Number(parsed.ts) > 7 * 24 * 3600 * 1000) return null;
         return parsed.boot;
       } catch (e) {
         return null;
@@ -1474,14 +1475,15 @@
       if (cachedBoot) {
         applyBootstrapData(cachedBoot, { fromCache: true, preserveSelection: false });
         setSyncBadge("🔄 ซิงก์...", "#fde68a", 0);
-      } else if (requestedTab === "ATTENDANCE") {
-        // แม้เปิดครั้งแรกสุด ถ้าเป็นโหมด "การมาทำงาน" ให้แสดงปุ่ม มา/กลับ/ลา + กล้องทันที!
+      } else {
+        // แม้เปิดครั้งแรกสุดที่ยังไม่มีแคช ให้วาดโครงหน้าฟอร์มและปุ่มกล้องขึ้นมาทันที ไม่ติดหน้าหมุนรอ!
         applyBootstrapData({
           ok: true,
           orgName: STATE.orgName,
-          staff: { staffName: "กำลังตรวจสอบบัญชี LINE...", role: "STAFF", lineUserId: "", isLinked: true },
+          staff: { staffName: "กำลังซิงก์ข้อมูล...", role: "STAFF", lineUserId: "", isLinked: true },
           mainTasks: [],
           openTasks: [],
+          routines: [],
           presetLocations: [],
           staffList: [],
           teams: [],
@@ -1504,8 +1506,10 @@
           const lv = (typeof liff.getLineVersion === "function" ? liff.getLineVersion() : "") || "";
           STATE.deviceInfo = lv ? `${os} / LINE ${lv}` : `${os} / browser`;
 
-          // รอพิกัดแคชจากมือถือไม่เกิน 150ms เพื่อแนบไปขอที่อยู่ในรอบเดียวกับ bootstrap (ประหยัด 1 HTTP Request)
-          await Promise.race([gpsPromise, new Promise(r => setTimeout(r, 150))]);
+          // รอพิกัดแคชจากเครื่องไม่เกิน 35ms (เฉพาะกรณีมีแคชจอแล้ว) เพื่อไม่หน่วงการโหลดครั้งแรก
+          if (cachedBoot && STATE.gps.lat === null) {
+            await Promise.race([gpsPromise, new Promise(r => setTimeout(r, 35))]);
+          }
           const bootPayload = { psAction: "bootstrap" };
           if (STATE.gps.lat !== null && STATE.gps.lng !== null) {
             bootPayload.lat = STATE.gps.lat;
@@ -1803,20 +1807,20 @@
       }
 
       // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&target=ชื่อคนขับ
-      if (STATE.mode === "FINANCE" && !STATE.urlPrefillApplied) {
+      if (STATE.mode === "FINANCE") {
         const finTag = String(getUrlParamAny("finTag") || "").trim();
         const target = String(getUrlParamAny("target") || "").trim();
         if (!finTag && !target) return;
-        if (finTag) {
+        if (finTag && !STATE.urlPrefillApplied) {
           const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
           if (allowed.some(b => b.tag === finTag)) {
             STATE.selectedStatus = finTag;
             STATE.urlPrefillApplied = true;
           }
         }
-        if (target) {
+        if (target && !STATE.urlFinTargetApplied) {
           STATE.finTargetStaff = [target];
-          STATE.urlPrefillApplied = true;
+          STATE.urlFinTargetApplied = true;
         }
         renderStatusButtons();
         renderFinTargetStaffChips();

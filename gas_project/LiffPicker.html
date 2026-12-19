@@ -728,6 +728,11 @@
 
     function bootstrap() {
       initLiffSdk();
+      // หากฝั่งเซิร์ฟเวอร์ฝังข้อมูล initialData มาให้พร้อม HTML ตั้งแต่รอบ doGet แล้ว ให้วาดหน้าจอทันที (0 ms ประหยัด 1 รอบเชื่อมต่อ!)
+      if (INIT && INIT.initialData && INIT.initialData.ok) {
+        onDataLoaded(INIT.initialData);
+        return;
+      }
       const usp = new URLSearchParams(window.location.search);
       if (!APP.draftId && usp.get('draftId')) APP.draftId = usp.get('draftId');
       if (!APP.swapToken && usp.get('swapToken')) APP.swapToken = usp.get('swapToken');

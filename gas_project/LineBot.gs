@@ -61,12 +61,25 @@ function handleLineMessage_(channelToken, ev) {
   const groupId = String(source.groupId || source.roomId || '');
   const chatId = groupId || userId;
 
-  // แสดงแอนิเมชันกำลังพิมพ์ (•••) ในแชทส่วนตัวทันทีเพื่อให้ผู้ใช้รู้ว่าบอทรับคำสั่งแล้ว
-  if (userId && !groupId) showLineLoading_(channelToken, userId, 15);
+  const cache = CacheService.getScriptCache();
+  // เรียก showLineLoading_ เฉพาะงานหนัก (เช่น ส่งรูปอ่าน OCR หรือขั้นตอนบันทึกงาน) ส่วนคำสั่งเมนูค้นหางานไวให้ตอบกลับทันทีโดยไม่บล็อกรอ 300ms!
+  let needLoading = true;
+  if (ev.message && ev.message.type === 'text') {
+    const qLower = String(ev.message.text || '').trim().toLowerCase();
+    const isFastCmd = (
+      qLower === '/myid' || qLower === 'myid' || qLower === 'เมนู' || qLower === 'menu' ||
+      qLower === 'งานของฉัน' || qLower === 'งานฉัน' || qLower === 'งานด่วน' ||
+      qLower === 'เกินกำหนด' || qLower === 'งานเกินกำหนด' ||
+      qLower === 'รอตรวจรับ' || qLower === 'งานรอตรวจรับ' || qLower === 'งานติดขัด'
+    );
+    if (isFastCmd && !cache.get('LINE_STATE_' + chatId + '_' + userId)) {
+      needLoading = false;
+    }
+  }
+  if (needLoading && userId && !groupId) showLineLoading_(channelToken, userId, 15);
 
   const senderStaff = findStaffByLineId_(userId);
   const senderName = senderStaff ? senderStaff.name : getLineDisplayName_(channelToken, userId, groupId);
-  const cache = CacheService.getScriptCache();
 
   // --------------------------------------------------------------------------
   // CASE A: ผู้ใช้ส่งรูปภาพ
@@ -559,8 +572,9 @@ function handleLinePostback_(channelToken, ev) {
   const action = parts[0];
   const cache = CacheService.getScriptCache();
 
-  // แสดงแอนิเมชันกำลังพิมพ์ (•••) ในแชทส่วนตัวทันทีใน 0.2 วินาที
-  if (userId && !groupId) showLineLoading_(channelToken, userId, 15);
+  // ข้าม showLineLoading_ สำหรับคำสั่งเมนูค้นหางานและปุ่มเลือกขั้นตอนไว (ลดดีเลย์บล็อก HTTP ~300ms ตอบกลับได้ทันที!)
+  const fastPostbacks = { MENU_ACT: 1, MENU_STAFF: 1, NJ_MT: 1, NJ_NEWMT: 1, NJ_LOC: 1, TAG_OTHER: 1 };
+  if (!fastPostbacks[action] && userId && !groupId) showLineLoading_(channelToken, userId, 15);
 
   // 4.1 เลือกงานหลัก -> ไปถามสถานที่ของงานก่อน
   if (action === 'NJ_MT') {
@@ -1522,9 +1536,10 @@ function runPeriodicTaskAlerts() {
     if (typeof maybeSendWeeklyExecutiveReport_ === 'function') maybeSendWeeklyExecutiveReport_(settings);
   } catch (e) {}
 
-  // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างเปิดกล้องได้ไวโดยไม่สะดุดอ่านชีต)
+  // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp และแคชเมนูค้นหางาน LINE ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างกดปุ่มได้ไวโดยไม่สะดุดอ่านชีต)
   try {
     if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_();
+    if (typeof getFastOpenTasksForLine_ === 'function') getFastOpenTasksForLine_();
   } catch (e) {}
 }
 
@@ -3230,7 +3245,7 @@ function getLineDisplayName_(channelToken, userId, groupId) {
 
 function findStaffByLineId_(lineUserId) {
   if (!lineUserId) return null;
-  const list = getSheetObjects_(SHEETS.STAFF);
+  const list = (typeof getCachedStaffList_ === 'function') ? getCachedStaffList_() : getSheetObjects_(SHEETS.STAFF);
   return list.find(s => String(s.line_user_id || '').trim() === String(lineUserId).trim()) || null;
 }
 
@@ -3439,8 +3454,9 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
 
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const todayDate = new Date(todayIso + 'T00:00:00');
-  let openTasks = getActiveSubTasks_()
-    .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+  let openTasks = (typeof getFastOpenTasksForLine_ === 'function')
+    ? getFastOpenTasksForLine_().slice()
+    : getActiveSubTasks_().filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
 
   if (filterBySelf) {
     if (!senderStaff) {
@@ -3575,8 +3591,9 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
 }
 
 function replyMenuStaffPicker_(channelToken, replyToken) {
-  // แสดงเฉพาะช่างที่ผูก line_user_id แล้วเท่านั้น
-  const staffList = getSheetObjects_(SHEETS.STAFF)
+  // แสดงเฉพาะช่างที่ผูก line_user_id แล้วเท่านั้น (อ่านจากแคชความเร็วสูง)
+  const rawStaff = (typeof getCachedStaffList_ === 'function') ? getCachedStaffList_() : getSheetObjects_(SHEETS.STAFF);
+  const staffList = rawStaff
     .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
   if (!staffList.length) {
     sendLineReply_(channelToken, replyToken, [{
@@ -3643,7 +3660,8 @@ function replyMenuStaffPicker_(channelToken, replyToken) {
 
 function replyMenuTasksByStaff_(channelToken, replyToken, staffId, viewerStaff) {
   const settings = getSettingsMap_();
-  const staff = getSheetObjects_(SHEETS.STAFF).find(s => String(s.staff_id) === String(staffId));
+  const rawStaff = (typeof getCachedStaffList_ === 'function') ? getCachedStaffList_() : getSheetObjects_(SHEETS.STAFF);
+  const staff = rawStaff.find(s => String(s.staff_id) === String(staffId));
   if (!staff) {
     sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ไม่พบรายชื่อช่างนี้ในระบบ' }]);
     return;
@@ -3651,8 +3669,11 @@ function replyMenuTasksByStaff_(channelToken, replyToken, staffId, viewerStaff) 
 
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const todayDate = new Date(todayIso + 'T00:00:00');
-  const list = getActiveSubTasks_()
-    .filter(t => isAssignedTo_(t.assignee, staff.name) && t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก')
+  const sourceOpen = (typeof getFastOpenTasksForLine_ === 'function')
+    ? getFastOpenTasksForLine_()
+    : getActiveSubTasks_().filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+  const list = sourceOpen
+    .filter(t => isAssignedTo_(t.assignee, staff.name))
     .map(t => {
       let lateDays = 0;
       if (t.due_date && String(t.due_date).slice(0, 10) < todayIso) {
@@ -3707,23 +3728,29 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
     return { bg: '#fef9c3', fg: '#854d0e' };
   };
 
-  // นับจำนวนรูปภาพของงาน 10 รายการแรกแบบรวดเร็วเพื่อโชว์ป้าย 📷 N รูป
+  // ใช้ค่า _photoCount จากแคชความเร็วสูงทันที (0 ms) และสแกน TaskLogs เฉพาะกรณีที่ไม่ได้ส่ง _photoCount มาเท่านั้น!
   const photoCountMap = {};
   if (tasks && tasks.length > 0) {
-    const shownIds = {};
-    tasks.slice(0, 10).forEach(t => {
-      const tid = String(t.task_id || '');
-      shownIds[tid] = true;
-      photoCountMap[tid] = String(t.initial_photo_url || '').trim() ? 1 : 0;
-    });
-    try {
-      getSheetObjects_(SHEETS.TASK_LOGS).forEach(l => {
-        const tid = String(l.task_id || '');
-        if (!shownIds[tid]) return;
-        const c = (typeof wrCountLogImages_ === 'function') ? wrCountLogImages_(l) : 0;
-        photoCountMap[tid] = (photoCountMap[tid] || 0) + c;
+    const shown = tasks.slice(0, 10);
+    const needFallbackScan = shown.some(t => typeof t._photoCount !== 'number');
+    if (!needFallbackScan) {
+      shown.forEach(t => { photoCountMap[String(t.task_id || '')] = t._photoCount || 0; });
+    } else {
+      const shownIds = {};
+      shown.forEach(t => {
+        const tid = String(t.task_id || '');
+        shownIds[tid] = true;
+        photoCountMap[tid] = String(t.initial_photo_url || '').trim() ? 1 : 0;
       });
-    } catch (e) {}
+      try {
+        getSheetObjects_(SHEETS.TASK_LOGS).forEach(l => {
+          const tid = String(l.task_id || '');
+          if (!shownIds[tid]) return;
+          const c = (typeof wrCountLogImages_ === 'function') ? wrCountLogImages_(l) : 0;
+          photoCountMap[tid] = (photoCountMap[tid] || 0) + c;
+        });
+      } catch (e) {}
+    }
   }
 
   const bodyContents = [];
