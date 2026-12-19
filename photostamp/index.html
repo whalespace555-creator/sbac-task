@@ -813,6 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;">v3.5.0</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -964,8 +965,10 @@
             </div>
           </div>
 
-          <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#ecfeff;border:1.5px solid #06b6d4;">
-            <div style="font-size:13px;font-weight:800;color:#155e75;margin-bottom:6px;">🗓️ นัดหมายเข้าหน้างานล่วงหน้า (เว้นว่าง = มอบหมายทำทันที)</div>
+          <div
+            style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#ecfeff;border:1.5px solid #06b6d4;">
+            <div style="font-size:13px;font-weight:800;color:#155e75;margin-bottom:6px;">🗓️ นัดหมายเข้าหน้างานล่วงหน้า
+              (เว้นว่าง = มอบหมายทำทันที)</div>
             <div class="grid-2">
               <div>
                 <label class="field-label" style="margin-top:0;color:#0e7490;">วัน-เวลานัดเข้าทำ</label>
@@ -1024,10 +1027,13 @@
           <div id="finTargetStaffChips" class="chips-wrap"></div>
         </div>
         <div id="finNoWatermarkCard" class="card" style="padding:10px 14px;background:#fefce8;border-color:#eab308;">
-          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;font-weight:700;color:#713f12;line-height:1.4;">
+          <label
+            style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;font-weight:700;color:#713f12;line-height:1.4;">
             <input id="finSkipGalleryWatermark" type="checkbox" checked onchange="schedulePreviewRefresh()"
               style="width:20px;height:20px;margin-top:2px;accent-color:#b45309;flex-shrink:0;">
-            <span>🛡️ ไม่ประทับลายน้ำบนภาพที่เลือกจากแกลเลอรี <span style="font-weight:500;color:#854d0e;">(กันแถบข้อความบัง QR Code / สลิปโอนเงิน — ส่วนรูปถ่ายสดมิเตอร์/ใบเสร็จยังคงประทับเวลา พ.ศ. ตามปกติ)</span></span>
+            <span>🛡️ ไม่ประทับลายน้ำบนภาพที่เลือกจากแกลเลอรี <span
+                style="font-weight:500;color:#854d0e;">(กันแถบข้อความบัง QR Code / สลิปโอนเงิน —
+                ส่วนรูปถ่ายสดมิเตอร์/ใบเสร็จยังคงประทับเวลา พ.ศ. ตามปกติ)</span></span>
           </label>
         </div>
         <div class="card">
@@ -1068,8 +1074,7 @@
               oninput="updateSendButtonState()">
 
             <label class="field-label">📝 รายละเอียดงานที่จะมอบหมาย *</label>
-            <textarea id="plDescription" class="textarea"
-              placeholder="ระบุอาการ / รายละเอียดงานที่ต้องทำ..."
+            <textarea id="plDescription" class="textarea" placeholder="ระบุอาการ / รายละเอียดงานที่ต้องทำ..."
               oninput="updateSendButtonState()"></textarea>
 
             <div class="grid-2">
@@ -1112,7 +1117,8 @@
       <!-- PHOTOS + LIVE STAMPED PREVIEW -->
       <div id="photoCardWrap" class="card">
         <h2 class="card-title">
-          <span id="photoSectionTitle">📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span style="color:#dc2626;">*</span></span>
+          <span id="photoSectionTitle">📷 รูปถ่ายหน้างาน (แสดงตัวอย่างลายน้ำทันที) <span
+              style="color:#dc2626;">*</span></span>
           <span id="photoCounter" class="badge-count">0/10</span>
         </h2>
         <div class="photo-actions">
@@ -1194,6 +1200,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
+    const APP_VERSION = "v3.5.0";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {

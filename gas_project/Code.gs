@@ -17,6 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
+const APP_VERSION = 'v3.5.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
 const PRESET_LOCATIONS = [
@@ -40,6 +41,7 @@ function doGet(e) {
   if (String(params.health || '') === '1') {
     return ContentService.createTextOutput(JSON.stringify({
       ok: true,
+      version: APP_VERSION,
       service: 'sbac-photo-stamp',
       serverTime: psFormatIso_(new Date())
     })).setMimeType(ContentService.MimeType.JSON);
@@ -50,9 +52,14 @@ function doGet(e) {
   let planEditToken = String(params.planEditToken || '').trim();
   let mode = String(params.mode || '').trim().toLowerCase();
   const weeklyToken = String(params.wt || '').trim();
+  const mobileTaskToken = String(params.mt || '').trim();
+  const mobileTaskId = String(params.tid || '').trim();
 
   if (mode === 'weekly') {
     return renderWeeklyInfographicPage_(weeklyToken);
+  }
+  if (mode === 'taskview') {
+    return renderMobileTaskViewPage_(mobileTaskToken, mobileTaskId);
   }
 
   // กรณีเปิดผ่าน https://liff.line.me/<LIFF_ID>?draftId=... LINE อาจส่งพารามิเตอร์มาใน liff.state
@@ -4804,7 +4811,7 @@ function buildWeeklyInfographicHtml_(r) {
           prioritiesHtml +
         '</div>' +
       '</div>' +
-      '<div class="footer">ข้อมูลจากศูนย์รายงาน ' + esc(r.orgName) + ' · เปรียบเทียบกับสัปดาห์ก่อน (' + esc(r.prevWeekLabelTh) + ') · อัปเดต ' + esc(r.generatedAt) + ' (Bangkok)</div>' +
+      '<div class="footer">ข้อมูลจากศูนย์รายงาน ' + esc(r.orgName) + ' · เปรียบเทียบกับสัปดาห์ก่อน (' + esc(r.prevWeekLabelTh) + ') · อัปเดต ' + esc(r.generatedAt) + ' (Bangkok) · ' + APP_VERSION + '</div>' +
     '</div>' +
     '<script>' +
       'async function downloadPng(){' +
@@ -4952,4 +4959,489 @@ function maybeSendWeeklyExecutiveReport_(settings) {
   } catch (e) {
     Logger.log('maybeSendWeeklyExecutiveReport_ warn: ' + e.message);
   }
+}
+
+
+// ============================================================================
+// 17. MOBILE TASK VIEWER ENGINE (LINE READ-ONLY TOKEN + FULL PHOTO GALLERY + 1-CLICK LIFF)
+// ============================================================================
+
+function mtvExtractDriveId_(urlOrId) {
+  const s = String(urlOrId || '').trim();
+  if (!s) return '';
+  const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]{15,})/);
+  if (m1) return m1[1];
+  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+  if (m2) return m2[1];
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(s)) return s;
+  return '';
+}
+
+function mtvBuildTaskPhotos_(task, taskLogs) {
+  const photos = [];
+  const seen = {};
+  const addPhoto = (rawUrlOrId, meta) => {
+    const raw = String(rawUrlOrId || '').trim();
+    if (!raw) return;
+    const fid = mtvExtractDriveId_(raw);
+    const key = fid || raw;
+    if (seen[key]) return;
+    seen[key] = true;
+    photos.push({
+      fileId: fid,
+      thumbUrl: fid ? ('https://drive.google.com/thumbnail?id=' + fid + '&sz=w1000') : raw,
+      viewUrl: fid ? ('https://drive.google.com/file/d/' + fid + '/view') : raw,
+      stepLabel: meta.stepLabel || 'ภาพประกอบ',
+      updatedBy: meta.updatedBy || '',
+      timestamp: meta.timestamp || '',
+      note: meta.note || ''
+    });
+  };
+
+  // 1) รูปภาพตอนเปิดงาน (initial_photo_url)
+  const initRaw = String((task && task.initial_photo_url) || '').trim();
+  if (initRaw) {
+    let initList = [];
+    if (initRaw.charAt(0) === '[') {
+      try { initList = JSON.parse(initRaw); } catch (e) { initList = [initRaw]; }
+    } else {
+      initList = initRaw.split(/[\n,]+/).map(x => x.trim()).filter(Boolean);
+    }
+    initList.forEach(u => addPhoto(u, {
+      stepLabel: '📷 รูปตอนเปิดงาน',
+      updatedBy: String(task.assigned_by || '').trim(),
+      timestamp: String(task.created_at || '').slice(0, 16),
+      note: ''
+    }));
+  }
+
+  // 2) รูปภาพจากทุกขั้นตอนใน TaskLogs
+  (taskLogs || []).forEach(l => {
+    let fids = [];
+    let urls = [];
+    try { fids = l.image_file_ids ? JSON.parse(l.image_file_ids) : []; } catch (e) { fids = []; }
+    try { urls = l.image_urls ? JSON.parse(l.image_urls) : []; } catch (e) { urls = []; }
+    const count = Math.max(Array.isArray(fids) ? fids.length : 0, Array.isArray(urls) ? urls.length : 0);
+    for (let i = 0; i < count; i++) {
+      const target = (Array.isArray(fids) && fids[i]) || (Array.isArray(urls) && urls[i]) || '';
+      if (!target) continue;
+      addPhoto(target, {
+        stepLabel: String(l.step_type || l.status_after || 'อัปเดตงาน').trim(),
+        updatedBy: String(l.updated_by || '').trim(),
+        timestamp: String(l.timestamp || '').slice(0, 16),
+        note: String(l.note || '').trim()
+      });
+    }
+  });
+
+  return photos;
+}
+
+/**
+ * ออก Read-only Token อายุ 7 วัน สำหรับเปิดดูรายการ/รายละเอียดงานบนมือถือจาก LINE โดยไม่ต้องกรอก PIN
+ */
+function issueMobileTaskViewToken_(meta) {
+  const m = meta || {};
+  const props = PropertiesService.getScriptProperties();
+  let list = [];
+  try { list = JSON.parse(props.getProperty('MOBILE_TASK_TOKENS_JSON') || '[]'); } catch (e) { list = []; }
+  if (!Array.isArray(list)) list = [];
+
+  const nowMs = Date.now();
+  const ttlMs = 7 * 24 * 3600 * 1000; // 7 วัน
+  list = list.filter(x => x && x.token && (nowMs - Number(x.createdAt || 0)) < ttlMs);
+
+  const token = Utilities.getUuid().replace(/-/g, '').slice(0, 24);
+  list.unshift({
+    token: token,
+    viewerName: String(m.viewerName || '').trim(),
+    viewerRole: String(m.viewerRole || 'STAFF').trim().toUpperCase(),
+    scope: String(m.scope || 'MY_TASKS').trim().toUpperCase(),
+    targetStaffName: String(m.targetStaffName || '').trim(),
+    title: String(m.title || 'รายการงาน').trim(),
+    createdAt: nowMs
+  });
+  if (list.length > 30) list = list.slice(0, 30);
+  props.setProperty('MOBILE_TASK_TOKENS_JSON', JSON.stringify(list));
+  return token;
+}
+
+function resolveMobileTaskViewToken_(token) {
+  const clean = String(token || '').trim();
+  if (!clean) return null;
+  const props = PropertiesService.getScriptProperties();
+  let list = [];
+  try { list = JSON.parse(props.getProperty('MOBILE_TASK_TOKENS_JSON') || '[]'); } catch (e) { return null; }
+  const hit = list.find(x => x && x.token === clean);
+  if (!hit) return null;
+  if (Date.now() - Number(hit.createdAt || 0) > 7 * 24 * 3600 * 1000) return null;
+  return hit;
+}
+
+function mtvCanViewerSeeTask_(session, task) {
+  if (!session || !task) return false;
+  const role = String(session.viewerRole || 'STAFF').toUpperCase();
+  if (role === 'ADMIN' || role === 'SUPERVISOR') return true;
+  return Boolean(session.viewerName && isAssignedTo_(task.assignee, session.viewerName));
+}
+
+/**
+ * สร้างชุดข้อมูลงานที่ได้รับอนุญาตสำหรับ Mobile Task Viewer
+ */
+function buildMobileTaskViewerData_(session, initialTaskId) {
+  const settings = getSettingsMap_();
+  const orgName = String(settings['ORG_NAME'] || 'งานอาคารสถานที่').trim();
+  const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const todayDate = new Date(todayIso + 'T00:00:00');
+
+  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS).filter(m => isTrue_(m.is_active));
+  const mainMap = {};
+  mainTasks.forEach(m => { mainMap[String(m.main_task_id)] = m; });
+
+  const allSubTasks = getSheetObjects_(SHEETS.SUB_TASKS)
+    .filter(t => Boolean(mainMap[String(t.main_task_id)]))
+    .filter(t => String(t.status || '').trim() !== 'ยกเลิก');
+
+  const allLogs = getSheetObjects_(SHEETS.TASK_LOGS);
+  const logsByTask = {};
+  allLogs.forEach(l => {
+    const tid = String(l.task_id || '').trim();
+    if (!tid) return;
+    if (!logsByTask[tid]) logsByTask[tid] = [];
+    logsByTask[tid].push(l);
+  });
+
+  const role = String(session.viewerRole || 'STAFF').toUpperCase();
+  const isSup = (role === 'ADMIN' || role === 'SUPERVISOR');
+  const scope = String(session.scope || 'MY_TASKS').toUpperCase();
+
+  let filtered = allSubTasks.filter(t => String(t.status || '').trim() !== 'เสร็จสิ้น');
+  if (!isSup || scope === 'MY_TASKS') {
+    filtered = filtered.filter(t => session.viewerName && isAssignedTo_(t.assignee, session.viewerName));
+  } else if (scope === 'STAFF_TASKS' && session.targetStaffName) {
+    filtered = filtered.filter(t => isAssignedTo_(t.assignee, session.targetStaffName));
+  }
+
+  if (scope === 'URGENT') {
+    filtered = filtered.filter(t => t.priority === 'ด่วนมาก' || t.priority === 'ด่วน');
+  } else if (scope === 'OVERDUE') {
+    filtered = filtered.filter(t => t.due_date && String(t.due_date).slice(0, 10) < todayIso);
+  } else if (scope === 'REVIEW') {
+    filtered = filtered.filter(t => String(t.status || '').trim() === 'รอตรวจรับ');
+  } else if (scope === 'BLOCKED') {
+    filtered = filtered.filter(t => {
+      const s = String(t.status || '').trim();
+      return s === 'รออะไหล่' || s === 'ติดปัญหา' || s === 'รอตัดสินใจ';
+    });
+  }
+
+  // หากเปิดลิงก์เจาะจง tid ที่เพิ่งปิดงานไปแล้ว (และมีสิทธิ์ดู) ให้รวมเข้ามาแสดงด้วยเพื่อไม่ให้ขึ้นไม่พบงาน
+  const reqTid = String(initialTaskId || '').trim();
+  if (reqTid && !filtered.some(t => String(t.task_id) === reqTid)) {
+    const exactTask = allSubTasks.find(t => String(t.task_id) === reqTid);
+    if (exactTask && mtvCanViewerSeeTask_(session, exactTask)) {
+      filtered.unshift(exactTask);
+    }
+  }
+
+  const enriched = filtered.map(t => {
+    const tid = String(t.task_id || '');
+    const mt = mainMap[String(t.main_task_id)] || {};
+    const dueIso = wrExtractDateIso_(t.due_date);
+    let lateDays = 0;
+    const isClosed = (String(t.status || '').trim() === 'เสร็จสิ้น');
+    if (!isClosed && dueIso && dueIso < todayIso) {
+      const dd = new Date(dueIso + 'T00:00:00');
+      lateDays = Math.max(1, Math.floor((todayDate.getTime() - dd.getTime()) / 86400000));
+    }
+    const tLogs = (logsByTask[tid] || []).slice().sort((a, b) => wrParseTsMs_(b.timestamp) - wrParseTsMs_(a.timestamp));
+    const photos = mtvBuildTaskPhotos_(t, tLogs);
+
+    return {
+      task_id: tid,
+      job_code: String(t.job_code || '').trim(),
+      main_task_title: mt.title ? ((mt.seq_no ? mt.seq_no + '. ' : '') + mt.title) : String(t.main_task_id || ''),
+      description: String(t.description || '').trim(),
+      assignee: formatAssigneesDisplay_(t.assignee) || 'ยังไม่มอบหมาย',
+      assigned_by: String(t.assigned_by || '').trim(),
+      priority: String(t.priority || 'ปกติ').trim(),
+      status: String(t.status || '').trim(),
+      status_label: (typeof formatLineStatus_ === 'function') ? formatLineStatus_(t.status) : String(t.status || ''),
+      progress: Number(t.progress) || 0,
+      due_date: dueIso,
+      due_label: dueIso ? wrFmtShortTh_(dueIso) : '',
+      late_days: lateDays,
+      scheduled_at: String(t.scheduled_at || '').trim().slice(0, 16),
+      location: String(t.location || '').trim(),
+      remarks: String(t.remarks || '').trim(),
+      created_at: String(t.created_at || '').trim().slice(0, 16),
+      updated_at: String(t.updated_at || '').trim().slice(0, 16),
+      photos: photos,
+      logs: tLogs.slice(0, 20).map(l => ({
+        step_type: String(l.step_type || '').trim(),
+        status_after: String(l.status_after || '').trim(),
+        note: String(l.note || '').trim(),
+        updated_by: String(l.updated_by || '').trim(),
+        timestamp: String(l.timestamp || '').trim().slice(0, 16),
+        photo_count: wrCountLogImages_(l)
+      }))
+    };
+  });
+
+  // เรียงลำดับ: งานเลยกำหนดขึ้นก่อน → ด่วนมาก → ด่วน → อัปเดตล่าสุด
+  const prioRank = p => (p === 'ด่วนมาก' ? 0 : (p === 'ด่วน' ? 1 : 2));
+  enriched.sort((a, b) => (b.late_days - a.late_days) || (prioRank(a.priority) - prioRank(b.priority)));
+
+  return {
+    orgName: orgName,
+    appVersion: APP_VERSION,
+    viewerName: session.viewerName || '',
+    viewerRole: role,
+    isSup: isSup,
+    title: session.title || 'รายการงาน',
+    psLiffId: psLiffId,
+    initialTaskId: reqTid && enriched.some(x => x.task_id === reqTid) ? reqTid : '',
+    tasks: enriched
+  };
+}
+
+/**
+ * Render หน้า Mobile Task Viewer (เปิดจากลิงก์ใน LINE: ?mode=taskview&mt=...&tid=...)
+ */
+function renderMobileTaskViewPage_(mtToken, taskId) {
+  const session = resolveMobileTaskViewToken_(mtToken);
+  if (!session) {
+    return HtmlService.createHtmlOutput(
+      '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>ลิงก์หมดอายุ</title><style>body{font-family:"Sarabun","Prompt",sans-serif;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;}' +
+      '.box{background:#fff;border-radius:18px;padding:28px;max-width:400px;text-align:center;box-shadow:0 10px 25px rgba(15,23,42,.08);}</style></head>' +
+      '<body><div class="box"><div style="font-size:46px;">🔒</div><h2 style="margin:10px 0 6px;color:#0f172a;font-size:20px;">ลิงก์ดูงานหมดอายุหรือไม่ถูกต้อง</h2>' +
+      '<p style="color:#64748b;font-size:15px;line-height:1.6;">กรุณากลับไปที่แชท LINE แล้วกดปุ่ม <b>"งานของฉัน"</b> หรือพิมพ์คำว่า <b>"เมนู"</b> เพื่อรับลิงก์ใหม่ครับ</p>' +
+      '<div style="margin-top:16px;font-size:12px;color:#94a3b8;">' + APP_VERSION + '</div></div></body></html>'
+    ).setTitle('ลิงก์หมดอายุ').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+
+  const data = buildMobileTaskViewerData_(session, taskId);
+  return HtmlService.createHtmlOutput(buildMobileTaskViewerHtml_(data))
+    .setTitle((data.title || 'รายละเอียดงาน') + ' — ' + data.orgName)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function buildMobileTaskViewerHtml_(data) {
+  const safeJson = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+  return '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8">' +
+    '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
+    '<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">' +
+    '<style>' +
+      '*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}' +
+      'body{margin:0;background:#f1f5f9;font-family:"Sarabun",sans-serif;color:#0f172a;padding-bottom:92px;}' +
+      '.topbar{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 10px rgba(15,23,42,.2);}' +
+      '.back-btn{border:none;background:rgba(255,255,255,.16);color:#fff;border-radius:10px;padding:7px 12px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap;}' +
+      '.tb-info{flex:1;min-width:0;}' +
+      '.tb-title{font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '.tb-sub{font-size:12px;color:#bfdbfe;display:flex;align-items:center;gap:6px;}' +
+      '.ver-pill{background:rgba(255,255,255,.16);padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;}' +
+      '.wrap{max-width:680px;margin:0 auto;padding:12px;}' +
+      '.search-inp{width:100%;padding:10px 14px;border-radius:12px;border:1.5px solid #cbd5e1;font-family:inherit;font-size:15px;background:#fff;outline:none;}' +
+      '.search-inp:focus{border-color:#2563eb;}' +
+      '.chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 6px;scrollbar-width:none;}' +
+      '.chips::-webkit-scrollbar{display:none;}' +
+      '.chip{flex:0 0 auto;border:1.5px solid #cbd5e1;background:#fff;color:#334155;border-radius:999px;padding:5px 12px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;}' +
+      '.chip.active{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}' +
+      '.tcard{background:#fff;border-radius:16px;padding:13px;margin-bottom:10px;border:1px solid #e2e8f0;box-shadow:0 2px 6px rgba(15,23,42,.05);display:flex;gap:12px;cursor:pointer;transition:transform .1s;}' +
+      '.tcard:active{transform:scale(.99);}' +
+      '.tcard.overdue{border-left:5px solid #dc2626;}' +
+      '.thumb{flex:0 0 74px;height:74px;border-radius:12px;overflow:hidden;background:#e2e8f0;position:relative;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:24px;}' +
+      '.thumb img{width:100%;height:100%;object-fit:cover;}' +
+      '.thumb-cnt{position:absolute;bottom:3px;right:3px;background:rgba(15,23,42,.78);color:#fff;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;}' +
+      '.tc-body{flex:1;min-width:0;}' +
+      '.badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:5px;align-items:center;}' +
+      '.bdg{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:800;}' +
+      '.bdg-code{background:#e0e7ff;color:#3730a3;} .bdg-urgent{background:#fee2e2;color:#b91c1c;} .bdg-high{background:#ffedd5;color:#c2410c;}' +
+      '.bdg-late{background:#dc2626;color:#fff;} .bdg-st-prog{background:#dbeafe;color:#1d4ed8;} .bdg-st-wait{background:#ffedd5;color:#c2410c;}' +
+      '.bdg-st-rev{background:#fce7f3;color:#be185d;} .bdg-st-done{background:#dcfce7;color:#15803d;} .bdg-st-new{background:#fef9c3;color:#854d0e;} .bdg-st-iss{background:#fee2e2;color:#b91c1c;}' +
+      '.tc-desc{font-size:15.5px;font-weight:800;color:#0f172a;line-height:1.35;margin-bottom:4px;}' +
+      '.tc-meta{font-size:12.5px;color:#475569;line-height:1.45;}' +
+      '.tc-rem{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '.card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;border:1px solid #e2e8f0;box-shadow:0 2px 6px rgba(15,23,42,.04);}' +
+      '.sec-ttl{font-size:15px;font-weight:800;color:#0f172a;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;}' +
+      '.dt-title{font-size:19px;font-weight:800;color:#0f172a;line-height:1.35;margin:6px 0 10px;}' +
+      '.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}' +
+      '.info-item{background:#f8fafc;border-radius:10px;padding:8px 10px;border:1px solid #f1f5f9;}' +
+      '.info-lbl{font-size:11.5px;color:#64748b;font-weight:700;}' +
+      '.info-val{font-size:14px;font-weight:700;color:#0f172a;margin-top:2px;word-break:break-word;}' +
+      '.remark-box{margin-top:10px;background:#fffbeb;border:1.5px solid #fde68a;border-left:4px solid #f59e0b;border-radius:10px;padding:10px 12px;font-size:14px;color:#78350f;line-height:1.5;white-space:pre-wrap;}' +
+      '.gal{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}' +
+      '.gal-item{border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;background:#0f172a;cursor:pointer;}' +
+      '.gal-img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#1e293b;}' +
+      '.gal-cap{background:#fff;padding:6px 8px;font-size:11.5px;color:#334155;line-height:1.35;}' +
+      '.tl-row{position:relative;padding-left:16px;padding-bottom:12px;border-left:2px solid #cbd5e1;margin-left:6px;}' +
+      '.tl-row:last-child{padding-bottom:0;border-left-color:transparent;}' +
+      '.tl-dot{position:absolute;left:-7px;top:3px;width:12px;height:12px;border-radius:50%;background:#2563eb;border:2px solid #fff;box-shadow:0 0 0 1px #93c5fd;}' +
+      '.tl-head{font-size:13.5px;font-weight:800;color:#0f172a;}' +
+      '.tl-sub{font-size:12px;color:#64748b;margin-top:2px;}' +
+      '.tl-note{font-size:13px;color:#334155;background:#f8fafc;border-radius:8px;padding:6px 8px;margin-top:4px;}' +
+      '.sticky-bar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);border-top:1px solid #cbd5e1;padding:10px 12px;box-shadow:0 -4px 16px rgba(15,23,42,.08);}' +
+      '.sticky-inner{max-width:680px;margin:0 auto;display:flex;gap:8px;}' +
+      '.act-btn{display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border-radius:12px;padding:12px 14px;font-size:15px;font-weight:800;color:#fff;text-align:center;box-shadow:0 3px 10px rgba(15,23,42,.15);}' +
+      '.act-primary{flex:1;} .act-sec{background:#475569;flex:0 0 auto;font-size:13.5px;padding:12px 12px;}' +
+      '.lb{position:fixed;inset:0;z-index:50;background:rgba(2,6,23,.94);display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px;}' +
+      '.lb.show{display:flex;}' +
+      '.lb img{max-width:100%;max-height:74vh;border-radius:12px;object-fit:contain;}' +
+      '.lb-meta{color:#e2e8f0;font-size:13px;margin-top:10px;text-align:center;line-height:1.5;}' +
+      '.lb-btns{display:flex;gap:10px;margin-top:12px;}' +
+      '.lb-btn{border:none;border-radius:10px;padding:9px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none;}' +
+      '.empty{text-align:center;padding:36px 16px;color:#64748b;font-size:15px;}' +
+      '.foot-ver{text-align:center;font-size:11.5px;color:#94a3b8;padding:10px 0 4px;}' +
+    '</style></head><body>' +
+    '<div class="topbar">' +
+      '<button id="btnBack" class="back-btn" style="display:none;" onclick="goList()">‹ รายการ</button>' +
+      '<div class="tb-info">' +
+        '<div id="tbTitle" class="tb-title"></div>' +
+        '<div id="tbSub" class="tb-sub"></div>' +
+      '</div>' +
+    '</div>' +
+    '<div id="appRoot" class="wrap"></div>' +
+    '<div id="stickyBar" class="sticky-bar" style="display:none;"><div id="stickyInner" class="sticky-inner"></div></div>' +
+    '<div id="lightbox" class="lb" onclick="closeLb()">' +
+      '<img id="lbImg" src="" onclick="event.stopPropagation()">' +
+      '<div id="lbMeta" class="lb-meta" onclick="event.stopPropagation()"></div>' +
+      '<div class="lb-btns" onclick="event.stopPropagation()">' +
+        '<a id="lbDrive" href="#" target="_blank" class="lb-btn" style="background:#0284c7;color:#fff;">🔗 เปิดต้นฉบับ Drive</a>' +
+        '<button class="lb-btn" style="background:#334155;color:#fff;" onclick="closeLb()">✕ ปิดภาพ</button>' +
+      '</div>' +
+    '</div>' +
+    '<script>' +
+      'const DATA=' + safeJson + ';' +
+      'let curTaskId=DATA.initialTaskId||"";' +
+      'let filterKey="ALL";' +
+      'let searchQ="";' +
+      'function esc(s){return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}' +
+      'function stCls(st){if(st==="กำลังดำเนินการ")return "bdg-st-prog";if(st==="รออะไหล่")return "bdg-st-wait";if(st==="รอตรวจรับ")return "bdg-st-rev";if(st==="เสร็จสิ้น")return "bdg-st-done";if(st==="ติดปัญหา"||st==="รอตัดสินใจ")return "bdg-st-iss";return "bdg-st-new";}' +
+      'function buildLiffUrl(taskId,statusTag){if(!DATA.psLiffId)return "";let u="https://liff.line.me/"+encodeURIComponent(DATA.psLiffId)+"?tab=PROGRESS&taskId="+encodeURIComponent(taskId);if(statusTag)u+="&status="+encodeURIComponent(statusTag);return u;}' +
+      'function openTask(tid){curTaskId=tid;window.scrollTo(0,0);render();}' +
+      'function goList(){curTaskId="";window.scrollTo(0,0);render();}' +
+      'function setFilter(k){filterKey=k;render();}' +
+      'function onSearch(v){searchQ=v||"";renderListOnly();}' +
+      'function openLb(idx){const t=DATA.tasks.find(x=>x.task_id===curTaskId);if(!t||!t.photos[idx])return;const p=t.photos[idx];document.getElementById("lbImg").src=p.thumbUrl;document.getElementById("lbMeta").innerHTML="<b>"+esc(p.stepLabel)+"</b>"+(p.updatedBy?" · "+esc(p.updatedBy):"")+(p.timestamp?" · "+esc(p.timestamp):"")+(p.note?"<br>"+esc(p.note):"");document.getElementById("lbDrive").href=p.viewUrl;document.getElementById("lightbox").classList.add("show");}' +
+      'function closeLb(){document.getElementById("lightbox").classList.remove("show");}' +
+      'function render(){' +
+        'const t=curTaskId?DATA.tasks.find(x=>x.task_id===curTaskId):null;' +
+        'const backBtn=document.getElementById("btnBack");' +
+        'const sticky=document.getElementById("stickyBar");' +
+        'if(t){' +
+          'backBtn.style.display=DATA.tasks.length>1?"inline-block":"none";' +
+          'backBtn.textContent="‹ ทั้งหมด ("+DATA.tasks.length+")";' +
+          'document.getElementById("tbTitle").textContent=(t.job_code?"["+t.job_code+"] ":"")+t.description;' +
+          'document.getElementById("tbSub").innerHTML="<span>"+esc(DATA.orgName)+"</span><span class=\\"ver-pill\\">"+esc(DATA.appVersion)+"</span>";' +
+          'renderDetail(t);' +
+          'renderStickyAction(t);' +
+        '}else{' +
+          'backBtn.style.display="none";' +
+          'sticky.style.display="none";' +
+          'document.getElementById("tbTitle").textContent=DATA.title+" ("+DATA.tasks.length+")";' +
+          'document.getElementById("tbSub").innerHTML="<span>"+esc(DATA.orgName)+(DATA.viewerName?" · "+esc(DATA.viewerName):"")+"</span><span class=\\"ver-pill\\">"+esc(DATA.appVersion)+"</span>";' +
+          'renderListShell();' +
+        '}' +
+      '}' +
+      'function renderListShell(){' +
+        'const cAll=DATA.tasks.length;' +
+        'const cLate=DATA.tasks.filter(x=>x.late_days>0).length;' +
+        'const cNew=DATA.tasks.filter(x=>x.status==="รอดำเนินการ"||x.status==="รอเริ่มงาน"||x.status==="นัดหมายล่วงหน้า").length;' +
+        'const cProg=DATA.tasks.filter(x=>x.status==="กำลังดำเนินการ").length;' +
+        'const cWait=DATA.tasks.filter(x=>x.status==="รออะไหล่"||x.status==="ติดปัญหา"||x.status==="รอตัดสินใจ").length;' +
+        'const cRev=DATA.tasks.filter(x=>x.status==="รอตรวจรับ").length;' +
+        'const pills=[["ALL","ทั้งหมด ("+cAll+")"]];' +
+        'if(cLate>0)pills.push(["LATE","⚠️ เลยกำหนด ("+cLate+")"]);' +
+        'if(cNew>0)pills.push(["NEW","รอเริ่มงาน ("+cNew+")"]);' +
+        'if(cProg>0)pills.push(["PROG","กำลังทำ ("+cProg+")"]);' +
+        'if(cWait>0)pills.push(["WAIT","รออะไหล่/ปัญหา ("+cWait+")"]);' +
+        'if(cRev>0)pills.push(["REV","รอตรวจรับ ("+cRev+")"]);' +
+        'document.getElementById("appRoot").innerHTML=' +
+          '\'<input class="search-inp" type="search" placeholder="🔍 ค้นหาชื่องาน, รหัสงาน, สถานที่, ชื่อช่าง..." value="\'+esc(searchQ)+\'" oninput="onSearch(this.value)">\'+' +
+          '\'<div class="chips">\'+pills.map(p=>\'<button class="chip \'+(filterKey===p[0]?"active":"")+\'" onclick="setFilter(\\\'\'+p[0]+\'\\\')">\'+esc(p[1])+\'</button>\').join("")+\'</div>\'+' +
+          '\'<div id="listRows"></div>\'+' +
+          '\'<div class="foot-ver">\'+esc(DATA.orgName)+\' · Mobile Task Viewer · \'+esc(DATA.appVersion)+\'</div>\';' +
+        'renderListOnly();' +
+      '}' +
+      'function renderListOnly(){' +
+        'const q=searchQ.trim().toLowerCase();' +
+        'const rows=DATA.tasks.filter(t=>{' +
+          'if(filterKey==="LATE"&&!(t.late_days>0))return false;' +
+          'if(filterKey==="NEW"&&!(t.status==="รอดำเนินการ"||t.status==="รอเริ่มงาน"||t.status==="นัดหมายล่วงหน้า"))return false;' +
+          'if(filterKey==="PROG"&&t.status!=="กำลังดำเนินการ")return false;' +
+          'if(filterKey==="WAIT"&&!(t.status==="รออะไหล่"||t.status==="ติดปัญหา"||t.status==="รอตัดสินใจ"))return false;' +
+          'if(filterKey==="REV"&&t.status!=="รอตรวจรับ")return false;' +
+          'if(q){const hay=(t.job_code+" "+t.main_task_title+" "+t.description+" "+t.location+" "+t.assignee+" "+t.remarks).toLowerCase();if(hay.indexOf(q)===-1)return false;}' +
+          'return true;' +
+        '});' +
+        'const el=document.getElementById("listRows");if(!el)return;' +
+        'if(!rows.length){el.innerHTML=\'<div class="empty">🎉 ไม่พบรายการงานตามเงื่อนไข</div>\';return;}' +
+        'el.innerHTML=rows.map(t=>{' +
+          'const p0=t.photos&&t.photos[0];' +
+          'const thumbHtml=p0?(\'<img src="\'+esc(p0.thumbUrl)+\'" loading="lazy"><span class="thumb-cnt">📷 \'+t.photos.length+\'</span>\'):"📋";' +
+          'let bdgs=\'<span class="bdg \'+stCls(t.status)+\'">\'+esc(t.status_label)+\'</span>\';' +
+          'if(t.job_code)bdgs=\'<span class="bdg bdg-code">\'+esc(t.job_code)+\'</span>\'+bdgs;' +
+          'if(t.priority==="ด่วนมาก")bdgs+=\'<span class="bdg bdg-urgent">🔥 ด่วนมาก</span>\';' +
+          'else if(t.priority==="ด่วน")bdgs+=\'<span class="bdg bdg-high">⚡ ด่วน</span>\';' +
+          'if(t.late_days>0)bdgs+=\'<span class="bdg bdg-late">เลย \'+t.late_days+\' วัน</span>\';' +
+          'return \'<div class="tcard \'+(t.late_days>0?"overdue":"")+\'" onclick="openTask(\\\'\'+esc(t.task_id)+\'\\\')">\'+' +
+            '\'<div class="thumb">\'+thumbHtml+\'</div>\'+' +
+            '\'<div class="tc-body">\'+' +
+              '\'<div class="badges">\'+bdgs+\'</div>\'+' +
+              '\'<div class="tc-desc">\'+esc(t.description)+\'</div>\'+' +
+              '\'<div class="tc-meta">\'+(t.location?"📍 "+esc(t.location)+" · ":"")+\'👷 \'+esc(t.assignee)+(t.due_label?" · 📅 "+esc(t.due_label):"")+\'</div>\'+' +
+              '(t.remarks?\'<div class="tc-rem">📝 \'+esc(t.remarks)+\'</div>\':"")+' +
+            '\'</div></div>\';' +
+        '}).join("");' +
+      '}' +
+      'function renderDetail(t){' +
+        'let bdgs=\'<span class="bdg \'+stCls(t.status)+\'">\'+esc(t.status_label)+\'</span>\';' +
+        'if(t.job_code)bdgs=\'<span class="bdg bdg-code">🏷️ \'+esc(t.job_code)+\'</span>\'+bdgs;' +
+        'if(t.priority==="ด่วนมาก")bdgs+=\'<span class="bdg bdg-urgent">🔥 ด่วนมาก</span>\';' +
+        'else if(t.priority==="ด่วน")bdgs+=\'<span class="bdg bdg-high">⚡ ด่วน</span>\';' +
+        'if(t.late_days>0)bdgs+=\'<span class="bdg bdg-late">⚠️ เลยกำหนด \'+t.late_days+\' วัน</span>\';' +
+        'const galHtml=(t.photos&&t.photos.length)?(\'<div class="gal">\'+t.photos.map((p,i)=>' +
+          '\'<div class="gal-item" onclick="openLb(\'+i+\')"><img class="gal-img" src="\'+esc(p.thumbUrl)+\'" loading="lazy"><div class="gal-cap"><b>\'+esc(p.stepLabel)+\'</b>\'+(p.timestamp?"<br>"+esc(p.timestamp):"")+(p.updatedBy?" · "+esc(p.updatedBy):"")+\'</div></div>\'' +
+        ').join("")+\'</div>\'):\'<div style="color:#64748b;font-size:14px;padding:6px 0;">ยังไม่มีรูปภาพแนบในใบงานนี้</div>\';' +
+        'const tlHtml=(t.logs&&t.logs.length)?t.logs.map(l=>' +
+          '\'<div class="tl-row"><div class="tl-dot"></div><div class="tl-head">\'+esc(l.step_type||l.status_after)+(l.photo_count>0?" · 📷 "+l.photo_count+" รูป":"")+\'</div>\'+' +
+          '\'<div class="tl-sub">\'+esc(l.timestamp)+(l.updated_by?" · โดย "+esc(l.updated_by):"")+\'</div>\'+' +
+          '(l.note?\'<div class="tl-note">\'+esc(l.note)+\'</div>\':"")+\'</div>\'' +
+        ').join(""):\'<div style="color:#64748b;font-size:14px;">ยังไม่มีประวัติการอัปเดต</div>\';' +
+        'document.getElementById("appRoot").innerHTML=' +
+          '\'<div class="card">\'+' +
+            '\'<div class="badges">\'+bdgs+\'</div>\'+' +
+            '\'<div style="font-size:12.5px;color:#64748b;font-weight:700;">📂 \'+esc(t.main_task_title)+\'</div>\'+' +
+            '\'<div class="dt-title">\'+esc(t.description)+\'</div>\'+' +
+            '\'<div class="info-grid">\'+' +
+              '\'<div class="info-item"><div class="info-lbl">📍 สถานที่</div><div class="info-val">\'+esc(t.location||"-")+\'</div></div>\'+' +
+              '\'<div class="info-item"><div class="info-lbl">👷 ผู้รับผิดชอบ</div><div class="info-val">\'+esc(t.assignee)+\'</div></div>\'+' +
+              '\'<div class="info-item"><div class="info-lbl">📅 กำหนดเสร็จ</div><div class="info-val" style="\'+(t.late_days>0?"color:#dc2626;":"")+\'">\'+esc(t.due_label||"ไม่ระบุ")+(t.late_days>0?" (เลย "+t.late_days+" วัน)":"")+\'</div></div>\'+' +
+              '\'<div class="info-item"><div class="info-lbl">🗓️ วันนัดหมาย / เปิดงาน</div><div class="info-val">\'+esc(t.scheduled_at||t.created_at||"-")+\'</div></div>\'+' +
+            '\'</div>\'+' +
+            '(t.remarks?\'<div class="remark-box"><b>📝 หมายเหตุ / คำสั่งหัวหน้า:</b><br>\'+esc(t.remarks)+\'</div>\':"")+' +
+          '\'</div>\'+' +
+          '\'<div class="card"><div class="sec-ttl"><span>📷 รูปภาพทั้งหมด (\'+(t.photos?t.photos.length:0)+\' รูป)</span><span style="font-size:11.5px;color:#64748b;font-weight:600;">แตะรูปเพื่อขยาย</span></div>\'+galHtml+\'</div>\'+' +
+          '\'<div class="card"><div class="sec-ttl"><span>🕒 ประวัติการอัปเดตงาน</span></div>\'+tlHtml+\'</div>\'+' +
+          '\'<div class="foot-ver">\'+esc(DATA.orgName)+\' · Mobile Task Viewer · \'+esc(DATA.appVersion)+\'</div>\';' +
+      '}' +
+      'function renderStickyAction(t){' +
+        'const bar=document.getElementById("stickyBar");const inner=document.getElementById("stickyInner");' +
+        'if(!DATA.psLiffId||t.status==="เสร็จสิ้น"||t.status==="ยกเลิก"){bar.style.display="none";return;}' +
+        'let pLabel="",pColor="#0284c7",pTag="";' +
+        'if(DATA.isSup&&t.status==="รอตรวจรับ"){pLabel="✅ ตรวจรับงาน / ปิดงาน (100%)";pColor="#15803d";pTag="ปิดงาน";}' +
+        'else if(t.status==="รอดำเนินการ"||t.status==="รอเริ่มงาน"||t.status==="นัดหมายล่วงหน้า"){pLabel="🔧 กดเริ่มงาน (ถ่ายรูป)";pColor="#0284c7";pTag="กำลังทำงาน";}' +
+        'else if(t.status==="กำลังดำเนินการ"||t.status==="รออะไหล่"||t.status==="ติดปัญหา"){pLabel="☑️ ทำเสร็จแล้วคับ (ถ่ายรูป)";pColor="#10b981";pTag="เสร็จแล้วคับ";}' +
+        'else{pLabel="📷 อัปเดตงานนี้ (ถ่ายรูป)";pColor="#0284c7";pTag="";}' +
+        'const pUrl=buildLiffUrl(t.task_id,pTag);' +
+        'const otherUrl=buildLiffUrl(t.task_id,"");' +
+        'inner.innerHTML=\'<a class="act-btn act-primary" style="background:\'+pColor+\';" href="\'+esc(pUrl)+\'">\'+esc(pLabel)+\'</a>\'+' +
+          '(pTag?\'<a class="act-btn act-sec" href="\'+esc(otherUrl)+\'">📷 สถานะอื่น</a>\':"");' +
+        'bar.style.display="block";' +
+      '}' +
+      'render();' +
+    '</script></body></html>';
 }

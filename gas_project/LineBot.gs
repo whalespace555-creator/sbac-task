@@ -1181,7 +1181,7 @@ function handleLinePostback_(channelToken, ev) {
 
   // 4.7 เลือกชื่อช่างจากเมนู "ดูงานตามชื่อช่าง"
   if (action === 'MENU_STAFF') {
-    replyMenuTasksByStaff_(channelToken, replyToken, parts[1]);
+    replyMenuTasksByStaff_(channelToken, replyToken, parts[1], senderStaff);
     return;
   }
 }
@@ -3539,14 +3539,38 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
     subtitle = scopeLabel + ' • พบ ' + list.length + ' รายการ';
     headerBg = '#b45309'; bodyBg = '#fef3c7';
   } else {
-    // MY_TASKS
-    list = openTasks;
+    // MY_TASKS — คำนวณวันเลยกำหนดและเรียงงานเลยกำหนด/ด่วนมากขึ้นบน
+    const prioRank = p => (p === 'ด่วนมาก' ? 0 : (p === 'ด่วน' ? 1 : 2));
+    list = openTasks.map(t => {
+      let lateDays = 0;
+      if (t.due_date && String(t.due_date).slice(0, 10) < todayIso) {
+        const d = new Date(String(t.due_date).slice(0, 10) + 'T00:00:00');
+        lateDays = Math.max(1, Math.floor((todayDate.getTime() - d.getTime()) / 86400000));
+      }
+      return { ...t, _lateDays: lateDays };
+    }).sort((a, b) => (b._lateDays - a._lateDays) || (prioRank(a.priority) - prioRank(b.priority)));
     title = '📋 งานค้างของ ' + (senderStaff ? senderStaff.name : 'ฉัน');
-    subtitle = 'งานที่ยังไม่ปิดทั้งหมด ' + list.length + ' รายการ';
-    headerBg = '#0284c7'; bodyBg = '#e0f2fe';
+    subtitle = 'งานที่ยังไม่ปิดทั้งหมด ' + list.length + ' รายการ • แตะงานเพื่อดูรูปและรายละเอียดเต็ม';
+    headerBg = '#0284c7'; bodyBg = '#f1f5f9';
   }
 
-  const flex = buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, list, webAppUrl);
+  let viewToken = '';
+  if (list.length > 0 && webAppUrl && String(webAppUrl).indexOf('https://') === 0) {
+    try {
+      viewToken = issueMobileTaskViewToken_({
+        viewerName: senderStaff ? senderStaff.name : '',
+        viewerRole: role || (isGroup ? 'SUPERVISOR' : 'STAFF'),
+        scope: queryType || 'MY_TASKS',
+        targetStaffName: filterBySelf && senderStaff ? senderStaff.name : '',
+        title: title
+      });
+    } catch (e) {}
+  }
+
+  const flex = buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, list, webAppUrl, {
+    viewToken: viewToken,
+    hideAssignee: filterBySelf
+  });
   sendLineReply_(channelToken, replyToken, [flex]);
 }
 
@@ -3617,7 +3641,7 @@ function replyMenuStaffPicker_(channelToken, replyToken) {
   }]);
 }
 
-function replyMenuTasksByStaff_(channelToken, replyToken, staffId) {
+function replyMenuTasksByStaff_(channelToken, replyToken, staffId, viewerStaff) {
   const settings = getSettingsMap_();
   const staff = getSheetObjects_(SHEETS.STAFF).find(s => String(s.staff_id) === String(staffId));
   if (!staff) {
@@ -3639,18 +3663,69 @@ function replyMenuTasksByStaff_(channelToken, replyToken, staffId) {
     })
     .sort((a, b) => b._lateDays - a._lateDays);
 
+  const webAppUrl = String(settings['WEB_APP_URL'] || '').trim();
+  const cardTitle = '👷 งานค้างของ ' + staff.name;
+  let viewToken = '';
+  if (list.length > 0 && webAppUrl.indexOf('https://') === 0) {
+    try {
+      viewToken = issueMobileTaskViewToken_({
+        viewerName: viewerStaff ? viewerStaff.name : staff.name,
+        viewerRole: viewerStaff ? String(viewerStaff.role || 'SUPERVISOR').toUpperCase() : 'SUPERVISOR',
+        scope: 'STAFF_TASKS',
+        targetStaffName: staff.name,
+        title: cardTitle
+      });
+    } catch (e) {}
+  }
+
   const flex = buildMenuTaskListFlex_(
-    '👷 งานค้างของ ' + staff.name,
-    'ทั้งหมด ' + list.length + ' รายการที่ยังไม่ปิด',
+    cardTitle,
+    'ทั้งหมด ' + list.length + ' รายการ • แตะงานเพื่อดูรูปและรายละเอียดเต็ม',
     list.some(t => t._lateDays > 0) ? '#dc2626' : '#0f766e',
-    list.some(t => t._lateDays > 0) ? '#fee2e2' : '#f0fdfa',
+    '#f1f5f9',
     list,
-    settings['WEB_APP_URL'] || ''
+    webAppUrl,
+    { viewToken: viewToken, hideAssignee: true }
   );
   sendLineReply_(channelToken, replyToken, [flex]);
 }
 
-function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webAppUrl) {
+function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webAppUrl, opts) {
+  const options = opts || {};
+  const viewToken = String(options.viewToken || '').trim();
+  const cleanWebUrl = String(webAppUrl || '').trim();
+  const baseViewUrl = (viewToken && cleanWebUrl.indexOf('https://') === 0)
+    ? (cleanWebUrl + (cleanWebUrl.indexOf('?') === -1 ? '?' : '&') + 'mode=taskview&mt=' + encodeURIComponent(viewToken))
+    : '';
+  const verStr = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : 'v3.5.0';
+
+  const statusColorOf = st => {
+    if (st === 'กำลังดำเนินการ') return { bg: '#dbeafe', fg: '#1d4ed8' };
+    if (st === 'รออะไหล่') return { bg: '#ffedd5', fg: '#c2410c' };
+    if (st === 'รอตรวจรับ') return { bg: '#fce7f3', fg: '#be185d' };
+    if (st === 'ติดปัญหา' || st === 'รอตัดสินใจ') return { bg: '#fee2e2', fg: '#b91c1c' };
+    return { bg: '#fef9c3', fg: '#854d0e' };
+  };
+
+  // นับจำนวนรูปภาพของงาน 10 รายการแรกแบบรวดเร็วเพื่อโชว์ป้าย 📷 N รูป
+  const photoCountMap = {};
+  if (tasks && tasks.length > 0) {
+    const shownIds = {};
+    tasks.slice(0, 10).forEach(t => {
+      const tid = String(t.task_id || '');
+      shownIds[tid] = true;
+      photoCountMap[tid] = String(t.initial_photo_url || '').trim() ? 1 : 0;
+    });
+    try {
+      getSheetObjects_(SHEETS.TASK_LOGS).forEach(l => {
+        const tid = String(l.task_id || '');
+        if (!shownIds[tid]) return;
+        const c = (typeof wrCountLogImages_ === 'function') ? wrCountLogImages_(l) : 0;
+        photoCountMap[tid] = (photoCountMap[tid] || 0) + c;
+      });
+    } catch (e) {}
+  }
+
   const bodyContents = [];
   if (!tasks || tasks.length === 0) {
     bodyContents.push({
@@ -3664,26 +3739,134 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
     });
   } else {
     tasks.slice(0, 10).forEach((t, idx) => {
-      if (idx > 0) bodyContents.push({ type: 'separator', margin: 'sm', color: '#cbd5e1' });
       const stLabel = formatLineStatus_(t.status);
-      const lateBadge = t._lateDays > 0 ? (' • ⚠️ เลย ' + t._lateDays + ' วัน') : (t.due_date ? (' • 📅 ' + String(t.due_date).slice(0, 10)) : '');
-      const locBadge = t.location ? ('📍 ' + t.location + ' • ') : '';
-      bodyContents.push({
+      const stCol = statusColorOf(String(t.status || '').trim());
+      const isLate = Number(t._lateDays || 0) > 0;
+      const codePfx = t.job_code ? ('[' + String(t.job_code).trim() + '] ') : '';
+      const prioIcon = t.priority === 'ด่วนมาก' ? '🔥 ' : (t.priority === 'ด่วน' ? '⚡ ' : '');
+      const locBit = t.location ? ('📍 ' + truncateStr_(t.location, 22)) : '';
+      const dueBit = isLate
+        ? ('⚠️ เลย ' + t._lateDays + ' วัน')
+        : (t.due_date ? ('📅 ' + String(t.due_date).slice(0, 10)) : '');
+      const photoCnt = photoCountMap[String(t.task_id || '')] || 0;
+      const photoBit = photoCnt > 0 ? ('📷 ' + photoCnt) : '';
+      const metaBits = [locBit, dueBit, photoBit].filter(Boolean);
+      if (!options.hideAssignee) metaBits.unshift('👷 ' + (t.assignee || 'ยังไม่มอบหมาย'));
+
+      const cardRows = [
+        {
+          type: 'box',
+          layout: 'horizontal',
+          alignItems: 'center',
+          spacing: 'xs',
+          contents: [
+            {
+              type: 'text',
+              text: (idx + 1) + '. ' + prioIcon + codePfx + truncateStr_(t.description, 72),
+              size: 'sm',
+              weight: 'bold',
+              color: '#0f172a',
+              wrap: true,
+              flex: 1
+            }
+          ]
+        },
+        {
+          type: 'box',
+          layout: 'horizontal',
+          alignItems: 'center',
+          spacing: 'xs',
+          margin: 'xs',
+          contents: [
+            {
+              type: 'box',
+              layout: 'vertical',
+              backgroundColor: isLate ? '#fee2e2' : stCol.bg,
+              cornerRadius: '99px',
+              paddingTop: '2px',
+              paddingBottom: '2px',
+              paddingStart: '7px',
+              paddingEnd: '7px',
+              flex: 0,
+              contents: [
+                { type: 'text', text: stLabel || '-', size: 'xxs', weight: 'bold', color: isLate ? '#b91c1c' : stCol.fg }
+              ]
+            },
+            {
+              type: 'text',
+              text: metaBits.length ? metaBits.join(' • ') : 'แตะเพื่อดูรายละเอียด',
+              size: 'xxs',
+              color: isLate ? '#b91c1c' : '#475569',
+              wrap: true,
+              flex: 1
+            }
+          ].concat(baseViewUrl ? [{
+            type: 'text',
+            text: 'ดูเต็ม ›',
+            size: 'xxs',
+            weight: 'bold',
+            color: '#1d4ed8',
+            align: 'end',
+            flex: 0
+          }] : [])
+        }
+      ];
+
+      if (t.remarks && String(t.remarks).trim()) {
+        cardRows.push({
+          type: 'text',
+          text: '📝 ' + truncateStr_(String(t.remarks).trim(), 60),
+          size: 'xxs',
+          color: '#92400e',
+          wrap: true,
+          margin: 'xs'
+        });
+      }
+
+      const itemBox = {
         type: 'box',
-        layout: 'vertical',
+        layout: 'horizontal',
+        backgroundColor: '#ffffff',
+        cornerRadius: '10px',
+        borderWidth: '1px',
+        borderColor: isLate ? '#fca5a5' : '#e2e8f0',
         margin: idx === 0 ? 'none' : 'sm',
         contents: [
-          { type: 'text', text: (idx + 1) + '. ' + truncateStr_(t.description, 85), size: 'xs', weight: 'bold', wrap: true, color: '#0f172a' },
-          { type: 'text', text: locBadge + '👷 ' + (t.assignee || 'ยังไม่มอบหมาย') + ' • [' + stLabel + ']' + lateBadge, size: 'xxs', wrap: true, color: t._lateDays > 0 ? '#b91c1c' : '#475569', margin: 'xs' }
+          {
+            type: 'box',
+            layout: 'vertical',
+            width: '4px',
+            backgroundColor: isLate ? '#dc2626' : stCol.fg,
+            contents: []
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            flex: 1,
+            paddingAll: '9px',
+            contents: cardRows
+          }
         ]
-      });
+      };
+
+      if (baseViewUrl) {
+        itemBox.action = {
+          type: 'uri',
+          label: 'ดูรายละเอียดงาน',
+          uri: baseViewUrl + '&tid=' + encodeURIComponent(String(t.task_id || ''))
+        };
+      }
+
+      bodyContents.push(itemBox);
     });
+
     if (tasks.length > 10) {
       bodyContents.push({
         type: 'text',
-        text: '...และอีก ' + (tasks.length - 10) + ' รายการ',
+        text: '...และอีก ' + (tasks.length - 10) + ' รายการ (กดปุ่มด้านล่างเพื่อดูทั้งหมด)',
         size: 'xxs',
-        color: '#64748b',
+        color: '#475569',
+        weight: 'bold',
         margin: 'md',
         align: 'center'
       });
@@ -3692,22 +3875,56 @@ function buildMenuTaskListFlex_(title, subtitle, headerBg, bodyBg, tasks, webApp
 
   const bubble = {
     type: 'bubble',
+    size: 'mega',
     header: {
       type: 'box',
       layout: 'vertical',
       backgroundColor: headerBg,
+      paddingAll: '14px',
       contents: [
         { type: 'text', text: truncateStr_(title, 38), color: '#ffffff', weight: 'bold', size: 'md', wrap: true },
-        { type: 'text', text: truncateStr_(subtitle, 45), color: '#f8fafc', size: 'xs', margin: 'xs' }
+        { type: 'text', text: truncateStr_(subtitle, 60), color: '#f8fafc', size: 'xs', margin: 'xs', wrap: true }
       ]
     },
     body: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: bodyBg,
+      backgroundColor: bodyBg || '#f1f5f9',
+      paddingAll: '10px',
       contents: bodyContents
     }
   };
+
+  if (baseViewUrl && tasks && tasks.length > 0) {
+    bubble.footer = {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#ffffff',
+      paddingAll: '10px',
+      spacing: 'xs',
+      contents: [
+        {
+          type: 'button',
+          style: 'primary',
+          color: headerBg || '#0284c7',
+          height: 'sm',
+          action: {
+            type: 'uri',
+            label: '📋 ดูทั้งหมดพร้อมรูป (' + tasks.length + ' งาน)',
+            uri: baseViewUrl
+          }
+        },
+        {
+          type: 'text',
+          text: 'แตะที่แต่ละงานเพื่อดูรูปเต็มและกดเริ่ม/จบงานได้เลย · ' + verStr,
+          size: 'xxs',
+          color: '#64748b',
+          align: 'center',
+          wrap: true
+        }
+      ]
+    };
+  }
 
   return {
     type: 'flex',
