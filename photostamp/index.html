@@ -810,10 +810,10 @@
       <span>📷 ถ่ายภาพประทับตรา & ส่งงาน</span>
       <span style="display:inline-flex;align-items:center;gap:6px;">
         <span id="syncBadge" class="hidden"
-          style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;">🔄
+          style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;">v3.5.2</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v3.5.3</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -1350,6 +1350,8 @@
       refreshTimer: null,
       authPromise: null,
       uiHydrated: false,
+      hasRealData: false,
+      isSkeleton: false,
       njJobCodeTouched: false
     };
 
@@ -1473,7 +1475,7 @@
       const cachedBoot = readCachedBootstrap();
       const requestedTab = resolveRequestedTab();
       if (cachedBoot) {
-        applyBootstrapData(cachedBoot, { fromCache: true, preserveSelection: false });
+        applyBootstrapData(cachedBoot, { fromCache: true, isSkeleton: false, preserveSelection: false });
         setSyncBadge("🔄 ซิงก์...", "#fde68a", 0);
       } else {
         // แม้เปิดครั้งแรกสุดที่ยังไม่มีแคช ให้วาดโครงหน้าฟอร์มและปุ่มกล้องขึ้นมาทันที ไม่ติดหน้าหมุนรอ!
@@ -1488,7 +1490,7 @@
           staffList: [],
           teams: [],
           suggestedJobCode: "J01"
-        }, { fromCache: true, preserveSelection: false });
+        }, { fromCache: true, isSkeleton: true, preserveSelection: false });
         setSyncBadge("🔄 เชื่อมต่อ...", "#fde68a", 0);
       }
 
@@ -1518,8 +1520,12 @@
 
           const boot = await callApi(bootPayload);
           if (!boot || !boot.ok) {
-            if (!STATE.uiHydrated) {
-              showFatalError("โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ", (boot && (boot.message || boot.error)) || "กรุณาลองใหม่");
+            if (!STATE.hasRealData) {
+              const errDetail = (boot && (boot.message || boot.error)) || "กรุณาลองใหม่";
+              const hint = (boot && boot.error === "AUTH_FAILED")
+                ? `\n\n💡 ตรวจสอบในหน้าเว็บ "ตั้งค่า & ทีมงาน":\nช่อง LINE Login Channel ID ต้องตรงกับเลขหน้าขีดของ LIFF ID (${String(CONFIG.LIFF_ID || "").split("-")[0]})`
+                : "";
+              showFatalError("โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ", errDetail + hint);
               return false;
             }
             setSyncBadge("⚠️ ออฟไลน์", "#fca5a5", 4000);
@@ -1541,12 +1547,17 @@
           }
 
           saveCachedBootstrap(boot);
-          applyBootstrapData(boot, { fromCache: false, preserveSelection: STATE.uiHydrated });
+          applyBootstrapData(boot, {
+            fromCache: false,
+            isSkeleton: false,
+            preserveSelection: STATE.hasRealData,
+            keepActiveTab: STATE.uiHydrated
+          });
           setSyncBadge("✅ ล่าสุด", "#86efac", 2200);
           return true;
         } catch (err) {
           console.error("initApp error:", err);
-          if (!STATE.uiHydrated) {
+          if (!STATE.hasRealData) {
             showFatalError("เชื่อมต่อระบบไม่สำเร็จ", err && err.message ? err.message : "กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
             return false;
           }
@@ -1587,13 +1598,19 @@
 
     function applyBootstrapData(boot, opts) {
       const options = opts || {};
-      const preserve = Boolean(options.preserveSelection && STATE.uiHydrated);
+      const isSkeleton = Boolean(options.isSkeleton);
+      const wasSkeleton = Boolean(STATE.isSkeleton);
+      const preserve = Boolean(options.preserveSelection && STATE.hasRealData && !isSkeleton);
+      const keepActiveTab = Boolean(options.keepActiveTab && STATE.uiHydrated && !isSkeleton);
       const prevMode = STATE.mode;
       const prevStatus = STATE.selectedStatus;
       const prevTaskId = STATE.selectedTask ? STATE.selectedTask.task_id : "";
       const prevScope = STATE.taskScope;
       const mtSel = document.getElementById("njMainTask");
       const prevMtVal = mtSel ? mtSel.value : "";
+
+      STATE.isSkeleton = isSkeleton;
+      if (!isSkeleton) STATE.hasRealData = true;
 
       STATE.orgName = boot.orgName || "ระบบติดตามงาน";
       const nextPfx = String(boot.codePrefix || "SB").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "SB";
@@ -1647,13 +1664,16 @@
       syncTaskScopeButtons();
 
       // เติม dropdown งานหลัก (MainTasks) จากฐานข้อมูลจริง + ตัวเลือกเพิ่มงานหลักใหม่
-      const mtOptionsHtml =
-        STATE.mainTasks.map(m => `<option value="${escapeHtml(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join("") +
-        `<option value="__NEW__">➕ ไม่มีในรายการ (พิมพ์ชื่องานหลักใหม่...)</option>`;
+      const mtOptionsHtml = isSkeleton
+        ? `<option value="">⏳ กำลังโหลดรายการงานหลัก...</option>`
+        : (STATE.mainTasks.map(m => `<option value="${escapeHtml(m.main_task_id)}">${m.seq_no}. ${escapeHtml(m.title)}</option>`).join("") +
+           `<option value="__NEW__">➕ ไม่มีในรายการ (พิมพ์ชื่องานหลักใหม่...)</option>`);
       mtSel.innerHTML = mtOptionsHtml;
-      if (preserve && prevMtVal && (prevMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevMtVal))) {
+      if (preserve && !wasSkeleton && prevMtVal && (prevMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevMtVal))) {
         mtSel.value = prevMtVal;
       }
+      const njNewTitleEl = document.getElementById("njNewMainTitle");
+      if (njNewTitleEl) njNewTitleEl.classList.toggle("hidden", mtSel.value !== "__NEW__");
       if (!preserve || !STATE.njJobCodeTouched) {
         document.getElementById("njJobCode").value = boot.suggestedJobCode || "J01";
       }
@@ -1662,9 +1682,11 @@
       if (plMtSel) {
         const prevPlMtVal = plMtSel.value;
         plMtSel.innerHTML = mtOptionsHtml;
-        if (preserve && prevPlMtVal && (prevPlMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevPlMtVal))) {
+        if (preserve && !wasSkeleton && prevPlMtVal && (prevPlMtVal === "__NEW__" || STATE.mainTasks.some(m => m.main_task_id === prevPlMtVal))) {
           plMtSel.value = prevPlMtVal;
         }
+        const plNewTitleEl = document.getElementById("plNewMainTitle");
+        if (plNewTitleEl) plNewTitleEl.classList.toggle("hidden", plMtSel.value !== "__NEW__");
       }
       const plJcEl = document.getElementById("plJobCode");
       if (plJcEl && (!preserve || !STATE.plJobCodeTouched)) {
@@ -1710,8 +1732,9 @@
         renderStatusButtons();
       } else {
         const requestedTab = resolveRequestedTab();
-        if (requestedTab && !(isHk && (requestedTab === "PROGRESS" || requestedTab === "FINANCE" || requestedTab === "PLAN"))) {
-          switchMode(requestedTab);
+        const targetTab = (keepActiveTab && prevMode) ? prevMode : requestedTab;
+        if (targetTab && !(isHk && (targetTab === "PROGRESS" || targetTab === "FINANCE" || targetTab === "PLAN"))) {
+          switchMode(targetTab);
         } else if (isHk) {
           switchMode("ROUTINE");
         } else {
@@ -2546,7 +2569,7 @@
         const mtVal = document.getElementById("plMainTask") ? document.getElementById("plMainTask").value : "";
         const newMt = document.getElementById("plNewMainTitle") ? (document.getElementById("plNewMainTitle").value || "").trim() : "";
         const desc = document.getElementById("plDescription") ? (document.getElementById("plDescription").value || "").trim() : "";
-        valid = isSupOrAdmin() && !STATE.uploading && Boolean(desc) && (mtVal !== "__NEW__" || Boolean(newMt));
+        valid = isSupOrAdmin() && !STATE.uploading && Boolean(desc) && Boolean(mtVal) && (mtVal !== "__NEW__" || Boolean(newMt));
       } else if (STATE.mode === "PROGRESS") {
         valid = valid && Boolean(STATE.selectedStatus) && Boolean(STATE.selectedTask);
       } else if (STATE.mode === "ROUTINE") {
@@ -2555,7 +2578,7 @@
         const mtVal = document.getElementById("njMainTask").value;
         const newMt = (document.getElementById("njNewMainTitle").value || "").trim();
         const desc = (document.getElementById("njDescription").value || "").trim();
-        valid = valid && Boolean(desc) && (mtVal !== "__NEW__" || Boolean(newMt));
+        valid = valid && Boolean(desc) && Boolean(mtVal) && (mtVal !== "__NEW__" || Boolean(newMt));
       } else if (STATE.mode === "ATTENDANCE" || STATE.mode === "FINANCE") {
         valid = valid && Boolean(STATE.selectedStatus);
       }
@@ -2866,11 +2889,26 @@
     // 8. SEQUENTIAL UPLOAD + RETRY + COMPLETE
     // ========================================================================
     async function callApi(payloadObj, allowRefresh) {
-      const res = await fetch(CONFIG.API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(Object.assign({}, payloadObj, { idToken: STATE.idToken }))
-      });
+      const action = payloadObj && payloadObj.psAction ? String(payloadObj.psAction) : "";
+      const timeoutMs = (action === "bootstrap" || action === "address") ? 25000 : 60000;
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) { } }, timeoutMs) : null;
+      let res;
+      try {
+        res = await fetch(CONFIG.API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(Object.assign({}, payloadObj, { idToken: STATE.idToken })),
+          signal: ctrl ? ctrl.signal : undefined
+        });
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        if (e && e.name === "AbortError") {
+          throw new Error("เซิร์ฟเวอร์ตอบกลับช้าเกินกำหนด (หมดเวลาเชื่อมต่อ) กรุณากดโหลดหน้านี้ใหม่");
+        }
+        throw e;
+      }
+      if (timer) clearTimeout(timer);
       const text = await res.text();
       let json;
       try { json = JSON.parse(text); } catch (e) { throw new Error("เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (HTTP " + res.status + ")"); }
