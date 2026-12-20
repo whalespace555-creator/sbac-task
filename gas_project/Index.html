@@ -140,7 +140,7 @@
           เข้าสู่ระบบ
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
-          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v3.6.1</span>
+          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v3.6.2</span>
         </p>
       </form>
     </div>
@@ -162,7 +162,7 @@
               <span id="navUserName">-</span>
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v3.6.1</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v3.6.2</span>
             </div>
           </div>
         </div>
@@ -1206,67 +1206,32 @@
         </form>
 
         <!-- TAB 2: STAFF & PIN -->
-        <div id="staffTabPanel" class="hidden space-y-4">
-          <form id="staffForm"
-            class="p-4 rounded-xl border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-6 gap-2.5 items-end">
-            <input type="hidden" id="sfStaffId">
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-สกุล / ชื่อช่าง</label>
-              <input id="sfName" type="text" required placeholder="เช่น ช่างคนที่ 1"
-                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
+        <div id="staffTabPanel" class="hidden space-y-3">
+          <div class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+              <input id="staffSearchInput" type="search" oninput="renderAdminStaffTable(STATE.adminStaffList)"
+                placeholder="🔍 ค้นหาชื่อช่าง, สิทธิ์, PIN หรือประเภทจ้าง..."
+                class="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+              <span id="staffCountBadge"
+                class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold whitespace-nowrap">0 คน</span>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
-              <select id="sfRole" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white">
-                <option value="STAFF">👷 ผู้ปฏิบัติงาน / ช่าง</option>
-                <option value="HOUSEKEEPER">🧹 แม่บ้าน (งานประจำ)</option>
-                <option value="SUPERVISOR">👑 หัวหน้างาน</option>
-                <option value="ADMIN">🛡️ Admin (ผู้ดูแลระบบ)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">รหัส PIN</label>
-              <input id="sfPin" type="text" required minlength="4" maxlength="10" placeholder="4+ หลัก"
-                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
-            </div>
-            <div class="sm:col-span-2">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">LINE User ID (พิมพ์ /myid ใน LINE
-                OA)</label>
-              <input id="sfLineUserId" type="text" placeholder="เช่น U1234abcd..."
-                class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
-            </div>
-            <div class="sm:col-span-3">
-              <label class="block text-xs font-semibold text-slate-600 mb-1">💼 ประเภทการจ้างงาน / สิทธิ์ OT (สำหรับรายงาน HR)</label>
-              <select id="sfPayType" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-medium">
-                <option value="MONTHLY_OT">💼 ประจำรายเดือน (มี OT)</option>
-                <option value="MONTHLY_NO_OT">📋 ประจำรายเดือน (ไม่มี OT)</option>
-                <option value="DAILY_OT">🛠️ รายวัน (มี OT)</option>
-                <option value="HOURLY_NO_OT">⏱️ รายชั่วโมง (ไม่มี OT)</option>
-              </select>
-            </div>
-            <div class="sm:col-span-3 flex items-center gap-2">
-              <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap cursor-pointer">
-                <input id="sfActive" type="checkbox" checked class="w-4 h-4 accent-emerald-600"> ใช้งาน
-              </label>
-              <button type="submit"
-                class="px-5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold py-1.5 rounded-lg">+
-                บันทึกทีมงาน</button>
-              <button type="button" onclick="resetStaffForm()"
-                class="px-3 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm py-1.5 rounded-lg">ล้าง</button>
-            </div>
-          </form>
+            <button type="button" onclick="openStaffEditorModal('')"
+              class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition whitespace-nowrap">
+              ➕ เพิ่มพนักงานใหม่
+            </button>
+          </div>
 
           <div class="overflow-x-auto border border-slate-200 rounded-xl">
             <table class="w-full text-sm text-left">
               <thead class="bg-slate-100 text-slate-600 text-xs">
                 <tr>
-                  <th class="px-3 py-2">ชื่อผู้ใช้งาน</th>
-                  <th class="px-3 py-2">สิทธิ์</th>
-                  <th class="px-3 py-2">ประเภทจ้าง / OT</th>
-                  <th class="px-3 py-2">PIN</th>
-                  <th class="px-3 py-2">LINE User ID</th>
-                  <th class="px-3 py-2">สถานะ</th>
-                  <th class="px-3 py-2 text-right">จัดการ</th>
+                  <th class="px-3 py-2 whitespace-nowrap">ชื่อผู้ใช้งาน</th>
+                  <th class="px-3 py-2 whitespace-nowrap">สิทธิ์</th>
+                  <th class="px-3 py-2 whitespace-nowrap">ประเภทจ้าง / OT</th>
+                  <th class="px-3 py-2 whitespace-nowrap">PIN</th>
+                  <th class="px-3 py-2 whitespace-nowrap">LINE User ID</th>
+                  <th class="px-3 py-2 whitespace-nowrap">สถานะ</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap">จัดการ</th>
                 </tr>
               </thead>
               <tbody id="staffTableBody" class="divide-y divide-slate-100"></tbody>
@@ -3579,28 +3544,60 @@
 
     function renderPayTypeBadge(payType) {
       const meta = PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT;
-      return `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.cls}">${escapeHtml(meta.label)}</span>`;
+      return `<span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap ${meta.cls}">${escapeHtml(meta.label)}</span>`;
     }
 
     function renderAdminStaffTable(list) {
-      STATE.adminStaffList = list || [];
+      if (Array.isArray(list)) STATE.adminStaffList = list;
+      const all = STATE.adminStaffList || [];
+      const searchEl = document.getElementById('staffSearchInput');
+      const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+      const filtered = !q ? all : all.filter(s => {
+        const ptMeta = PAY_TYPE_META[normalizeStaffPayType(s.pay_type)] || PAY_TYPE_META.MONTHLY_OT;
+        const roleText = s.role === 'ADMIN' ? 'admin แอดมิน ผู้ดูแล'
+          : (s.role === 'SUPERVISOR' ? 'supervisor หัวหน้างาน'
+            : (s.role === 'HOUSEKEEPER' ? 'housekeeper แม่บ้าน' : 'staff ช่าง ผู้ปฏิบัติงาน'));
+        const hay = [s.name, s.pin, s.line_user_id, roleText, ptMeta.label, ptMeta.full].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      const badge = document.getElementById('staffCountBadge');
+      if (badge) {
+        badge.textContent = q ? `แสดง ${filtered.length} / ${all.length} คน` : `ทั้งหมด ${all.length} คน`;
+      }
+
       const tbody = document.getElementById('staffTableBody');
-      tbody.innerHTML = STATE.adminStaffList.map(s => `
-        <tr>
-          <td class="px-3 py-2 font-medium">${escapeHtml(s.name)}</td>
-          <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">🛡️ Admin</span>' : (s.role === 'SUPERVISOR' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">👑 หัวหน้างาน</span>' : (s.role === 'HOUSEKEEPER' ? '<span class="text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold">🧹 แม่บ้าน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">👷 ผู้ปฏิบัติงาน</span>'))}</td>
-          <td class="px-3 py-2">${renderPayTypeBadge(s.pay_type)}</td>
-          <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
-          <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
-          <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
-          <td class="px-3 py-2 text-right whitespace-nowrap space-x-2">
-            <button onclick="editStaffRow('${escapeAttr(s.staff_id)}')" class="text-xs text-blue-700 hover:underline font-semibold">แก้ไข</button>
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-8 text-center text-sm text-slate-400">${q ? 'ไม่พบรายชื่อที่ตรงกับคำค้นหา' : 'ยังไม่มีรายชื่อทีมงาน'}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(s => {
+        const isActive = (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE');
+        const roleBadge = s.role === 'ADMIN'
+          ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold whitespace-nowrap">🛡️ Admin</span>'
+          : (s.role === 'SUPERVISOR'
+            ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold whitespace-nowrap">👑 หัวหน้างาน</span>'
+            : (s.role === 'HOUSEKEEPER'
+              ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold whitespace-nowrap">🧹 แม่บ้าน</span>'
+              : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>'));
+        return `
+        <tr class="hover:bg-slate-50/80 transition-colors">
+          <td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">${escapeHtml(s.name)}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap">${roleBadge}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap">${renderPayTypeBadge(s.pay_type)}</td>
+          <td class="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">${escapeHtml(s.pin)}</td>
+          <td class="px-3 py-2.5 font-mono text-xs text-emerald-700 whitespace-nowrap" title="${escapeAttr(s.line_user_id || '')}">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap text-xs font-medium ${isActive ? 'text-emerald-700' : 'text-slate-400'}">${isActive ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
+          <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1.5">
+            <button type="button" onclick="openStaffEditorModal('${escapeAttr(s.staff_id)}')"
+              class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">✏️ แก้ไข</button>
             ${STATE.user && String(STATE.user.staff_id) !== String(s.staff_id)
-          ? `<button onclick="confirmDeleteStaff('${escapeAttr(s.staff_id)}')" class="text-xs text-rose-600 hover:underline font-semibold">ลบ</button>`
-          : '<span class="text-[11px] text-slate-400">(คุณ)</span>'}
+          ? `<button type="button" onclick="confirmDeleteStaff('${escapeAttr(s.staff_id)}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">ลบ</button>`
+          : '<span class="text-[11px] text-slate-400 px-1">(คุณ)</span>'}
           </td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
     }
 
     async function confirmDeleteStaff(staffId) {
@@ -3620,7 +3617,6 @@
       try {
         showLoader('กำลังลบรายชื่อ...');
         await callServer('deleteStaffMember', STATE.token, staffId);
-        if (document.getElementById('sfStaffId').value === String(staffId)) resetStaffForm();
         const bundle = await callServer('getAdminSettingsBundle', STATE.token);
         renderAdminStaffTable(bundle.staffList || []);
         await loadDashboard();
@@ -3632,52 +3628,119 @@
       }
     }
 
-    function editStaffRow(staffId) {
-      const s = STATE.adminStaffList.find(x => String(x.staff_id) === String(staffId));
-      if (!s) return;
-      document.getElementById('sfStaffId').value = s.staff_id;
-      document.getElementById('sfName').value = s.name;
-      document.getElementById('sfRole').value = s.role;
-      document.getElementById('sfPin').value = s.pin;
-      document.getElementById('sfLineUserId').value = s.line_user_id || '';
-      if (document.getElementById('sfPayType')) document.getElementById('sfPayType').value = normalizeStaffPayType(s.pay_type);
-      document.getElementById('sfActive').checked = (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE');
-    }
+    async function openStaffEditorModal(staffId) {
+      const isEdit = Boolean(staffId);
+      const s = isEdit ? STATE.adminStaffList.find(x => String(x.staff_id) === String(staffId)) : null;
+      if (isEdit && !s) {
+        Swal.fire('ไม่พบข้อมูล', 'ไม่พบรายชื่อพนักงานที่ต้องการแก้ไข กรุณารีเฟรชอีกครั้ง', 'warning');
+        return;
+      }
 
-    function resetStaffForm() {
-      document.getElementById('sfStaffId').value = '';
-      document.getElementById('sfName').value = '';
-      document.getElementById('sfRole').value = 'STAFF';
-      document.getElementById('sfPin').value = '';
-      document.getElementById('sfLineUserId').value = '';
-      if (document.getElementById('sfPayType')) document.getElementById('sfPayType').value = 'MONTHLY_OT';
-      document.getElementById('sfActive').checked = true;
-    }
+      const curName = s ? (s.name || '') : '';
+      const curRole = s ? (s.role || 'STAFF') : 'STAFF';
+      const curPin = s ? (s.pin || '') : '';
+      const curLineUid = s ? (s.line_user_id || '') : '';
+      const curPayType = s ? normalizeStaffPayType(s.pay_type) : 'MONTHLY_OT';
+      const curActive = s ? (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') : true;
 
-    document.getElementById('staffForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
+      const { isConfirmed, value } = await Swal.fire({
+        title: isEdit ? `✏️ แก้ไขข้อมูล: ${escapeHtml(curName)}` : '➕ เพิ่มพนักงานใหม่',
+        width: 'min(94vw, 560px)',
+        html: `
+          <div class="text-left space-y-3 pt-1">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="swalSfName" class="block text-xs font-semibold text-slate-600 mb-1">ชื่อ-สกุล / ชื่อช่าง <span class="text-rose-500">*</span></label>
+                <input id="swalSfName" type="text" value="${escapeAttr(curName)}" placeholder="เช่น ช่างคนที่ 1"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+              </div>
+              <div>
+                <label for="swalSfRole" class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
+                <select id="swalSfRole" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
+                  <option value="STAFF" ${curRole === 'STAFF' ? 'selected' : ''}>👷 ผู้ปฏิบัติงาน / ช่าง</option>
+                  <option value="HOUSEKEEPER" ${curRole === 'HOUSEKEEPER' ? 'selected' : ''}>🧹 แม่บ้าน (งานประจำ)</option>
+                  <option value="SUPERVISOR" ${curRole === 'SUPERVISOR' ? 'selected' : ''}>👑 หัวหน้างาน</option>
+                  <option value="ADMIN" ${curRole === 'ADMIN' ? 'selected' : ''}>🛡️ Admin (ผู้ดูแลระบบ)</option>
+                </select>
+              </div>
+              <div>
+                <label for="swalSfPin" class="block text-xs font-semibold text-slate-600 mb-1">รหัส PIN (4–10 หลัก) <span class="text-rose-500">*</span></label>
+                <input id="swalSfPin" type="text" maxlength="10" value="${escapeAttr(curPin)}" placeholder="เช่น 1234"
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+              </div>
+              <div>
+                <label for="swalSfPayType" class="block text-xs font-semibold text-slate-600 mb-1">💼 ประเภทการจ้าง / สิทธิ์ OT</label>
+                <select id="swalSfPayType" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white font-medium focus:ring-2 focus:ring-blue-500 outline-none">
+                  <option value="MONTHLY_OT" ${curPayType === 'MONTHLY_OT' ? 'selected' : ''}>💼 ประจำรายเดือน (มี OT)</option>
+                  <option value="MONTHLY_NO_OT" ${curPayType === 'MONTHLY_NO_OT' ? 'selected' : ''}>📋 ประจำรายเดือน (ไม่มี OT)</option>
+                  <option value="DAILY_OT" ${curPayType === 'DAILY_OT' ? 'selected' : ''}>🛠️ รายวัน (มี OT)</option>
+                  <option value="HOURLY_NO_OT" ${curPayType === 'HOURLY_NO_OT' ? 'selected' : ''}>⏱️ รายชั่วโมง (ไม่มี OT)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="swalSfLineUid" class="block text-xs font-semibold text-slate-600 mb-1">LINE User ID <span class="text-slate-400 font-normal">(ให้ช่างพิมพ์ /myid ใน LINE OA)</span></label>
+              <input id="swalSfLineUid" type="text" value="${escapeAttr(curLineUid)}" placeholder="เช่น U1234abcd..."
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+            <label class="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 cursor-pointer select-none">
+              <input id="swalSfActive" type="checkbox" ${curActive ? 'checked' : ''} class="w-4 h-4 accent-emerald-600">
+              <span class="text-sm text-slate-700 font-medium">🟢 เปิดใช้งานบัญชีนี้ <span class="text-xs text-slate-500 font-normal">(อนุญาตให้เข้าสู่ระบบและรับแจ้งเตือน)</span></span>
+            </label>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: isEdit ? '💾 บันทึกการแก้ไข' : '➕ เพิ่มพนักงาน',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#059669',
+        focusConfirm: false,
+        didOpen: () => {
+          const nameInput = document.getElementById('swalSfName');
+          if (nameInput && !isEdit) nameInput.focus();
+        },
+        preConfirm: () => {
+          const name = (document.getElementById('swalSfName').value || '').trim();
+          const role = document.getElementById('swalSfRole').value || 'STAFF';
+          const pin = (document.getElementById('swalSfPin').value || '').trim();
+          const pay_type = document.getElementById('swalSfPayType').value || 'MONTHLY_OT';
+          const line_user_id = (document.getElementById('swalSfLineUid').value || '').trim();
+          const is_active = document.getElementById('swalSfActive').checked;
+
+          if (!name) {
+            Swal.showValidationMessage('กรุณากรอกชื่อ-สกุล / ชื่อช่าง');
+            return false;
+          }
+          if (pin.length < 4 || pin.length > 10) {
+            Swal.showValidationMessage('กรุณากรอกรหัส PIN ความยาว 4–10 หลัก');
+            return false;
+          }
+          return {
+            staff_id: isEdit ? String(s.staff_id) : '',
+            name,
+            role,
+            pin,
+            pay_type,
+            line_user_id,
+            is_active
+          };
+        }
+      });
+
+      if (!isConfirmed || !value) return;
+
       try {
-        showLoader('กำลังบันทึกข้อมูลทีมงาน...');
-        await callServer('saveStaffMember', STATE.token, {
-          staff_id: document.getElementById('sfStaffId').value,
-          name: document.getElementById('sfName').value.trim(),
-          role: document.getElementById('sfRole').value,
-          pin: document.getElementById('sfPin').value.trim(),
-          line_user_id: document.getElementById('sfLineUserId').value.trim(),
-          pay_type: (document.getElementById('sfPayType') && document.getElementById('sfPayType').value) || 'MONTHLY_OT',
-          is_active: document.getElementById('sfActive').checked
-        });
-        resetStaffForm();
+        showLoader(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังเพิ่มพนักงานใหม่...');
+        await callServer('saveStaffMember', STATE.token, value);
         const bundle = await callServer('getAdminSettingsBundle', STATE.token);
         renderAdminStaffTable(bundle.staffList || []);
         await loadDashboard();
-        Swal.fire({ icon: 'success', title: 'บันทึกทีมงานเรียบร้อย', timer: 1200, showConfirmButton: false });
+        Swal.fire({ icon: 'success', title: isEdit ? 'บันทึกการแก้ไขเรียบร้อย' : 'เพิ่มพนักงานเรียบร้อย', timer: 1200, showConfirmButton: false });
       } catch (err) {
         Swal.fire('ข้อผิดพลาด', err.message, 'error');
       } finally {
         hideLoader();
       }
-    });
+    }
 
     // -----------------------------------------------------------------------
     // PRINT REPORT (PAPER FORM STYLE)
@@ -6847,7 +6910,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v3.6.1
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v3.6.2
           </div>
         </div>
       `;
