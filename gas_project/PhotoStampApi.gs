@@ -269,7 +269,11 @@ function psGetSharedBootstrapBundle_() {
     teams: teams,
     presetLocations: getPresetLocations_(settings),
     suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2),
-    planCutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00').trim()
+    planCutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00').trim(),
+    workEnd: normalizeSettingTimeHHmm_(settings['WORK_END_TIME'], '') || '17:00',
+    workplaceLat: settings['WORKPLACE_LAT'] || '',
+    workplaceLng: settings['WORKPLACE_LNG'] || '',
+    workplaceRadiusM: Math.max(50, Number(settings['WORKPLACE_RADIUS_M']) || 500)
   };
 
   try { cache.put('PS_BOOT_BUNDLE_V1', JSON.stringify(bundle), 600); } catch (e) {}
@@ -362,6 +366,7 @@ function psHandleBootstrap_(body, bundle, actor) {
     teams: bundle.teams || [],
     suggestedJobCode: bundle.suggestedJobCode || 'J01',
     planCutoffTime: bundle.planCutoffTime || '21:00',
+    workEnd: bundle.workEnd || '17:00',
     maxPhotos: PS_MAX_PHOTOS_DEFAULT,
     enableAddress: bundle.enableAddress,
     address: inlineAddress
@@ -651,6 +656,7 @@ function psHandleComplete_(body, settings, actor) {
   let resultObj = null;
   let notifyJob = null;
   let partsApprovalJob = null;
+  let otApprovalJob = null;
   let attPushText = '';
 
   try {
@@ -836,16 +842,126 @@ function psHandleComplete_(body, settings, actor) {
     }
 
     // ------------------------------------------------------------------------
-    // MODE B: ATTENDANCE — บันทึกลงชีต Attendance (โผล่ในรายงานแท็บ 5 ทันที!)
+    // MODE B: ATTENDANCE — บันทึกลงชีต Attendance (รองรับแนวทาง 1+2+3: เลือกเลิกปกติ/OT + GPS Red-Flag + อนุมัติ OT บน LINE)
     // ------------------------------------------------------------------------
     else if (mode === 'ATTENDANCE') {
       const actionType = statusTag || 'มา';
-      const attSheet = ss.getSheetByName(SHEETS.ATTENDANCE);
-      const attNote = [note, (received > 1 ? '(' + received + ' รูป) ' : '') + stampMetaNote].filter(Boolean).join(' ');
-      attSheet.appendRow([
-        'ATT-PS-' + tsCode, actor.staffName, actor.lineUserId, actionType,
-        fileIds[0] || '', fileUrls[0] || '', attNote, nowStr
-      ]);
+      const attSheet = ensureAttendanceExtraColumns_();
+      const attId = 'ATT-PS-' + tsCode;
+      const todayIso = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyy-MM-dd');
+      const nowHm = Utilities.formatDate(serverNow, PS_TIMEZONE, 'HH:mm');
+      const nowMins = Number(Utilities.formatDate(serverNow, PS_TIMEZONE, 'HH')) * 60 + Number(Utilities.formatDate(serverNow, PS_TIMEZONE, 'mm'));
+      const todayObj = wrIsoToDate_(todayIso);
+      const isSunday = Boolean(todayObj && todayObj.getDay() === 0);
+
+      const workEnd = normalizeSettingTimeHHmm_(settings['WORK_END_TIME'], '') || '17:00';
+      const lunchStart = normalizeSettingTimeHHmm_(settings['LUNCH_START_TIME'], '') || '12:00';
+      const lunchEnd = normalizeSettingTimeHHmm_(settings['LUNCH_END_TIME'], '') || '13:00';
+      const workEndMin = wrParseHHmmMin_(workEnd, 17 * 60);
+      const isAfterWorkEnd = (nowMins > workEndMin);
+
+      const reqOtClaim = String(body.otClaimType || '').trim().toUpperCase();
+      const devLat = (body.lat !== null && body.lat !== undefined && body.lat !== '' && isFinite(Number(body.lat))) ? Number(body.lat) : null;
+      const devLng = (body.lng !== null && body.lng !== undefined && body.lng !== '' && isFinite(Number(body.lng))) ? Number(body.lng) : null;
+      const wpLat = (settings['WORKPLACE_LAT'] !== '' && settings['WORKPLACE_LAT'] !== undefined && isFinite(Number(settings['WORKPLACE_LAT']))) ? Number(settings['WORKPLACE_LAT']) : null;
+      const wpLng = (settings['WORKPLACE_LNG'] !== '' && settings['WORKPLACE_LNG'] !== undefined && isFinite(Number(settings['WORKPLACE_LNG']))) ? Number(settings['WORKPLACE_LNG']) : null;
+      const wpRadiusM = Math.max(50, Number(settings['WORKPLACE_RADIUS_M']) || 500);
+      const gpsDistanceM = (devLat !== null && devLng !== null && wpLat !== null && wpLng !== null)
+        ? calcGpsDistanceMeters_(devLat, devLng, wpLat, wpLng)
+        : null;
+
+      let otClaimType = 'NORMAL';
+      let otStatus = 'NONE';
+      let effOutTime = '';
+      let savedTimestamp = nowStr;
+      let extraNoteTag = '';
+
+      if (actionType === 'กลับ' && (isSunday || isAfterWorkEnd)) {
+        if (reqOtClaim === 'FORGOT_NORMAL') {
+          otClaimType = 'FORGOT_NORMAL';
+          otStatus = 'REJECTED';
+          effOutTime = workEnd;
+          savedTimestamp = isSunday ? nowStr : (todayIso + ' ' + workEnd + ':00');
+          extraNoteTag = isSunday
+            ? ('(ไม่ขอคิด OT วันอาทิตย์ • กดจริง ' + nowHm + ' น.)')
+            : ('(ลืมกดกลับ • เลิกงานปกติ ' + workEnd + ' น. · กดจริง ' + nowHm + ' น.)');
+        } else {
+          otClaimType = 'OT_CLAIM';
+          otStatus = 'PENDING';
+          effOutTime = nowHm;
+          savedTimestamp = nowStr;
+
+          let clockInHm = '';
+          const todayAttRows = getSheetObjects_(SHEETS.ATTENDANCE);
+          for (let ai = 0; ai < todayAttRows.length; ai++) {
+            const ar = todayAttRows[ai];
+            if (String(ar.staff_name || '').trim() !== actor.staffName) continue;
+            const aTs = String(ar.timestamp || '').trim();
+            if (aTs.slice(0, 10) !== todayIso) continue;
+            const aAct = String(ar.action || '').trim().toLowerCase();
+            if (aAct === 'มา' || aAct.indexOf('in') > -1) {
+              const hm = aTs.slice(11, 16);
+              if (hm && (!clockInHm || hm < clockInHm)) clockInHm = hm;
+            }
+          }
+
+          let estOtMins = 0;
+          if (isSunday) {
+            const inMin = clockInHm ? wrParseHHmmMin_(clockInHm, nowMins) : nowMins;
+            const rawM = Math.max(0, nowMins - inMin);
+            const lS = wrParseHHmmMin_(lunchStart, 12 * 60);
+            const lE = wrParseHHmmMin_(lunchEnd, 13 * 60);
+            const lunchOv = Math.max(0, Math.min(nowMins, lE) - Math.max(inMin, lS));
+            estOtMins = Math.max(0, rawM - lunchOv);
+          } else {
+            estOtMins = Math.max(0, nowMins - workEndMin);
+          }
+
+          const redFlags = [];
+          if (wpLat !== null && wpLng !== null) {
+            if (gpsDistanceM === null) {
+              redFlags.push('🚩 ไม่พบพิกัด GPS ตอนกดกลับ');
+            } else if (gpsDistanceM > wpRadiusM) {
+              redFlags.push('🚩 กดนอกพื้นที่ทำงาน (ห่าง ' + gpsDistanceM.toLocaleString() + ' ม. / เกณฑ์ ' + wpRadiusM + ' ม.)');
+            }
+          }
+          if (!hasStaffTaskActivityInOtWindow_(actor.staffName, todayIso, workEnd, isSunday)) {
+            redFlags.push(isSunday ? '🚩 ไม่พบบันทึกอัปเดตใบงานในวันอาทิตย์นี้' : ('🚩 ไม่พบบันทึกอัปเดตใบงานหลัง ' + workEnd + ' น.'));
+          }
+
+          otApprovalJob = {
+            attId: attId,
+            staffName: actor.staffName,
+            dateIso: todayIso,
+            isSunday: isSunday,
+            clockInHm: clockInHm || '-',
+            clockOutHm: nowHm,
+            workEnd: workEnd,
+            estOtMins: estOtMins,
+            note: note || '',
+            address: address || '',
+            gpsDistanceM: gpsDistanceM,
+            radiusM: wpRadiusM,
+            redFlags: redFlags,
+            photoFileId: fileIds[0] || '',
+            photoUrl: fileUrls[0] || '',
+            verificationCode: verificationCode,
+            actorLineUserId: actor.lineUserId
+          };
+        }
+      }
+
+      const attNote = [note, extraNoteTag, (received > 1 ? '(' + received + ' รูป) ' : '') + stampMetaNote].filter(Boolean).join(' ');
+      const newAttRow = attSheet.getLastRow() + 1;
+      attSheet.getRange(newAttRow, 8).setNumberFormat('@');
+      attSheet.getRange(newAttRow, 13, 1, 2).setNumberFormat('@');
+      attSheet.getRange(newAttRow, 1, 1, 17).setValues([[
+        attId, actor.staffName, actor.lineUserId, actionType,
+        fileIds[0] || '', fileUrls[0] || '', attNote, savedTimestamp,
+        otClaimType, otStatus, '', '', effOutTime, nowStr,
+        devLat !== null ? devLat : '', devLng !== null ? devLng : '',
+        gpsDistanceM !== null ? gpsDistanceM : ''
+      ]]);
 
       const iconMap = { 'มา': '🟢', 'กลับ': '🔴', 'ลาป่วย': '🤒', 'ลากิจ': '📝', 'อื่นๆ': '📌' };
       const icon = iconMap[actionType] || '🕒';
@@ -854,7 +970,8 @@ function psHandleComplete_(body, settings, actor) {
         icon + ' บันทึก "' + actionType + '" (' + photoSummary + ')\n' +
         '👷 ชื่อ: ' + actor.staffName + '\n' +
         '🔖 รหัส: ' + verificationCode + '\n' +
-        '🕒 เวลา: ' + nowStr +
+        '🕒 เวลา: ' + savedTimestamp +
+        (extraNoteTag ? '\n📌 ' + extraNoteTag : '') +
         (note ? '\n💬 รายละเอียด: ' + note : '') +
         (flags.length ? '\n⚠️ ' + flags.join(', ') : '') +
         (fileUrls[0] ? '\n📷 ภาพ: ' + fileUrls[0] : '');
@@ -867,9 +984,15 @@ function psHandleComplete_(body, settings, actor) {
         photoTotal: photoTotal || received,
         serverTime: serverIso,
         flags: flags,
-        summaryText: received > 0
-          ? ('บันทึก "' + actionType + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว')
-          : ('บันทึก "' + actionType + '" เรียบร้อยแล้ว')
+        otClaimType: otClaimType,
+        otStatus: otStatus,
+        summaryText: otClaimType === 'FORGOT_NORMAL'
+          ? ('บันทึกเลิกงานปกติ (' + workEnd + ' น. • ไม่คิด OT) เรียบร้อยแล้ว')
+          : (otClaimType === 'OT_CLAIM'
+            ? ('บันทึกเวลากลับ (' + nowHm + ' น.) และส่งคำขออนุมัติ OT ให้หัวหน้างาน/Admin เรียบร้อยแล้ว')
+            : (received > 0
+              ? ('บันทึก "' + actionType + '" พร้อมภาพ ' + received + ' รูป เรียบร้อยแล้ว')
+              : ('บันทึก "' + actionType + '" เรียบร้อยแล้ว')))
       };
     }
 
@@ -1074,6 +1197,8 @@ function psHandleComplete_(body, settings, actor) {
       lineNotifyInfo.skippedReason = 'ROUTINE_SILENT';
     } else if (partsApprovalJob && channelToken) {
       lineNotifyInfo = psDispatchPartsApproval_(channelToken, partsApprovalJob, actor.lineUserId);
+    } else if (otApprovalJob && channelToken) {
+      lineNotifyInfo = psDispatchOtApprovalCard_(channelToken, otApprovalJob);
     } else if (notifyJob) {
       lineNotifyInfo = sendNotification_(notifyJob) || lineNotifyInfo;
     } else if (attPushText && channelToken) {
@@ -1210,6 +1335,39 @@ function psPushAttendanceToSupervisors_(channelToken, staffName, messages, actor
   resolveAttendanceSupervisorIds_(staffName).forEach(uid => targets.add(uid));
 
   const pushItems = Array.from(targets).map(toId => ({ toId: toId, messages: messages }));
+  return sendLinePushParallel_(channelToken, pushItems, report);
+}
+
+/**
+ * ส่งการ์ดขออนุมัติ OT แยกตามสิทธิ์:
+ * - Admin + หัวหน้างาน: ได้การ์ด Flex พร้อมข้อมูล GPS/Red-Flag และปุ่ม ✅ อนุมัติ OT / 🏠 ไม่คิด OT
+ * - ช่างผู้ขอ: ได้การ์ดยืนยันแบบอ่านอย่างเดียว (ไม่มีปุ่มอนุมัติ!)
+ */
+function psDispatchOtApprovalCard_(channelToken, job) {
+  const report = { sentCount: 0, targetCount: 0, errors: [], skippedReason: '' };
+  if (!channelToken || !job) { report.skippedReason = 'NO_TOKEN'; return report; }
+
+  const approverIds = new Set();
+  getCachedStaffList_().forEach(s => {
+    const r = String(s.role || '').trim().toUpperCase();
+    if (isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id) && (r === 'ADMIN' || r === 'SUPERVISOR')) {
+      approverIds.add(String(s.line_user_id).trim());
+    }
+  });
+
+  const actorUid = job.actorLineUserId && isValidLineTargetId_(job.actorLineUserId)
+    ? String(job.actorLineUserId).trim() : '';
+
+  const approverCard = buildOtApprovalFlexCard_(job, true);
+  const viewerCard = buildOtApprovalFlexCard_(job, false);
+
+  const pushItems = [];
+  approverIds.forEach(uid => {
+    pushItems.push({ toId: uid, messages: [approverCard], fallbackCard: approverCard });
+  });
+  if (actorUid && !approverIds.has(actorUid)) {
+    pushItems.push({ toId: actorUid, messages: [viewerCard], fallbackCard: viewerCard });
+  }
   return sendLinePushParallel_(channelToken, pushItems, report);
 }
 

@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.5.7';
+const APP_VERSION = 'v3.6.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
@@ -156,10 +156,7 @@ function setupDatabase() {
     'key', 'value', 'description'
   ], '#475569');
 
-  ensureSheet_(ss, SHEETS.ATTENDANCE, [
-    'att_id', 'staff_name', 'line_user_id', 'action', 'photo_file_id',
-    'photo_url', 'note', 'timestamp'
-  ], '#0369a1');
+  ensureAttendanceExtraColumns_();
 
   ensureSheet_(ss, SHEETS.TEAMS, [
     'team_id', 'name', 'members', 'is_active', 'created_at'
@@ -214,6 +211,9 @@ function setupDatabase() {
     ['WORK_END_TIME', '17:00', 'เวลาเลิกงานมาตรฐานสำรองสำหรับคำนวณชั่วโมงทำงานจริง (HH:mm เช่น 17:00)'],
     ['LUNCH_START_TIME', '12:00', 'เวลาเริ่มพักเที่ยงสำหรับหักชั่วโมงพัก (HH:mm เช่น 12:00)'],
     ['LUNCH_END_TIME', '13:00', 'เวลาสิ้นสุดพักเที่ยงสำหรับหักชั่วโมงพัก (HH:mm เช่น 13:00)'],
+    ['WORKPLACE_LAT', '', 'ละติจูดสถานที่ทำงาน (สำหรับตรวจจับ Red-Flag กรณีกด OT นอกพื้นที่)'],
+    ['WORKPLACE_LNG', '', 'ลองจิจูดสถานที่ทำงาน (สำหรับตรวจจับ Red-Flag กรณีกด OT นอกพื้นที่)'],
+    ['WORKPLACE_RADIUS_M', '500', 'รัศมีพื้นที่ทำงาน (เมตร — ค่าเริ่มต้น 500 ม. เกินกว่านี้จะติดป้ายเตือนในรายงาน OT)'],
     ['PRESET_LOCATIONS', '', 'รายชื่อสถานที่ของหน่วยงาน (ขึ้นบรรทัดใหม่หรือคั่นด้วย , — เว้นว่างจะใช้ค่าเริ่มต้นในโค้ด)'],
     ['GEMINI_OCR_ENABLED', 'FALSE', 'เปิดใช้ Gemini OCR อ่านแท็ก/เวลาจากภาพ Timestamp (TRUE/FALSE)'],
     ['GEMINI_API_KEY', '', 'Gemini API Key จาก Google AI Studio'],
@@ -756,6 +756,11 @@ function getReportData(token) {
       workEnd: String(settings['WORK_END_TIME'] || '17:00').trim() || '17:00',
       lunchStart: String(settings['LUNCH_START_TIME'] || '12:00').trim() || '12:00',
       lunchEnd: String(settings['LUNCH_END_TIME'] || '13:00').trim() || '13:00'
+    },
+    workplaceGeo: {
+      lat: (settings['WORKPLACE_LAT'] !== '' && settings['WORKPLACE_LAT'] !== undefined && isFinite(Number(settings['WORKPLACE_LAT']))) ? Number(settings['WORKPLACE_LAT']) : null,
+      lng: (settings['WORKPLACE_LNG'] !== '' && settings['WORKPLACE_LNG'] !== undefined && isFinite(Number(settings['WORKPLACE_LNG']))) ? Number(settings['WORKPLACE_LNG']) : null,
+      radiusM: Math.max(50, Number(settings['WORKPLACE_RADIUS_M']) || 500)
     },
     mainTasks: mainTasks,
     subTasks: subTasks,
@@ -1832,6 +1837,7 @@ function saveSystemSettings(token, payload) {
     'PLAN_AUTO_APPROVE_TIME', 'ROUTINE_SUMMARY_TIME', 'PRESET_LOCATIONS',
     'WEEKLY_REPORT_ENABLED', 'WEEKLY_REPORT_DAY', 'WEEKLY_REPORT_TIME', 'WEEKLY_REPORT_RECIPIENTS',
     'WORK_START_TIME', 'WORK_END_TIME', 'LUNCH_START_TIME', 'LUNCH_END_TIME',
+    'WORKPLACE_LAT', 'WORKPLACE_LNG', 'WORKPLACE_RADIUS_M',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
   ];
   allowedKeys.forEach(key => {
@@ -2739,6 +2745,281 @@ function ensureSubTasksExtraColumns_() {
     'rework_count', 'initial_photo_url', 'location', 'is_hidden',
     'job_code', 'plan_submitted_by', 'plan_cutoff_at', 'assigned_by'
   ], '#0f766e');
+}
+
+function ensureAttendanceExtraColumns_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return ensureSheet_(ss, SHEETS.ATTENDANCE, [
+    'att_id', 'staff_name', 'line_user_id', 'action', 'photo_file_id',
+    'photo_url', 'note', 'timestamp',
+    'ot_claim_type', 'ot_status', 'ot_approved_by', 'ot_approved_at',
+    'effective_out_time', 'raw_timestamp', 'lat', 'lng', 'gps_distance_m'
+  ], '#0369a1');
+}
+
+/**
+ * คำนวณระยะห่างระหว่างพิกัด GPS 2 จุด (เมตร — สูตร Haversine)
+ */
+function calcGpsDistanceMeters_(lat1, lng1, lat2, lng2) {
+  const a1 = Number(lat1), o1 = Number(lng1), a2 = Number(lat2), o2 = Number(lng2);
+  if (!isFinite(a1) || !isFinite(o1) || !isFinite(a2) || !isFinite(o2)) return null;
+  if (a1 === 0 && o1 === 0) return null;
+  if (a2 === 0 && o2 === 0) return null;
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(a2 - a1);
+  const dLng = toRad(o2 - o1);
+  const sinDLat = Math.sin(dLat / 2);
+  const sinDLng = Math.sin(dLng / 2);
+  const h = sinDLat * sinDLat + Math.cos(toRad(a1)) * Math.cos(toRad(a2)) * sinDLng * sinDLng;
+  return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h))));
+}
+
+/**
+ * ตรวจสอบว่าช่างมีการอัปเดตงานใน TaskLogs ช่วง OT ของวันนั้นหรือไม่ (สำหรับ Red-Flag ตรวจจับ OT ปลอม)
+ */
+function hasStaffTaskActivityInOtWindow_(staffName, dateIso, workEndHHmm, isSunday) {
+  try {
+    const nm = String(staffName || '').trim();
+    if (!nm || !dateIso) return false;
+    const logs = getSheetObjects_(SHEETS.TASK_LOGS);
+    const endP = String(workEndHHmm || '17:00').split(':');
+    const endMin = Number(endP[0]) * 60 + Number(endP[1]);
+    for (let i = 0; i < logs.length; i++) {
+      const l = logs[i];
+      if (String(l.updated_by || '').trim() !== nm) continue;
+      if (String(l.task_id || '') === 'FINANCE') continue;
+      const ts = String(l.timestamp || '').trim();
+      if (ts.slice(0, 10) !== dateIso) continue;
+      if (isSunday) return true;
+      const hm = ts.slice(11, 16);
+      if (/^\d{2}:\d{2}$/.test(hm)) {
+        const p = hm.split(':');
+        const m = Number(p[0]) * 60 + Number(p[1]);
+        if (m >= endMin) return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+/**
+ * อนุมัติ / ปฏิเสธ (ปรับเป็นเลิกงานปกติ) / แก้เวลาออกจริงของ OT ในชีต Attendance
+ * ใช้ได้ทั้งจากปุ่มบนการ์ด LINE (OT_OK / OT_NO) และจากหน้าเว็บแท็บ 8 (ลงเวลา & OT)
+ */
+function reviewAttendanceOtCore_(attId, decision, adjustedTimeHHmm, actorName, opts) {
+  const options = opts || {};
+  const cleanDecision = String(decision || '').trim().toUpperCase();
+  if (['APPROVED', 'REJECTED', 'ADJUSTED'].indexOf(cleanDecision) === -1) {
+    throw new Error('คำสั่งอนุมัติ OT ไม่ถูกต้อง');
+  }
+  let cleanAdjHm = '';
+  if (cleanDecision === 'ADJUSTED') {
+    cleanAdjHm = normalizeSettingTimeHHmm_(adjustedTimeHHmm, '');
+    if (!cleanAdjHm) throw new Error('กรุณาระบุเวลาออกที่ต้องการปรับในรูปแบบ HH:mm (เช่น 18:30)');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  let notifyPayload = null;
+  try {
+    const attSheet = ensureAttendanceExtraColumns_();
+    const settings = getSettingsMap_();
+    const workEnd = normalizeSettingTimeHHmm_(settings['WORK_END_TIME'], '') || '17:00';
+    const nowStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss');
+
+    const data = attSheet.getDataRange().getValues();
+    const hdr = data[0].map(h => String(h || '').trim());
+    const colIdx = name => hdr.indexOf(name);
+    const cId = colIdx('att_id');
+    const cName = colIdx('staff_name');
+    const cUid = colIdx('line_user_id');
+    const cAct = colIdx('action');
+    const cNote = colIdx('note');
+    const cTs = colIdx('timestamp');
+    const cClaim = colIdx('ot_claim_type');
+    const cStatus = colIdx('ot_status');
+    const cBy = colIdx('ot_approved_by');
+    const cAt = colIdx('ot_approved_at');
+    const cEff = colIdx('effective_out_time');
+    const cRaw = colIdx('raw_timestamp');
+
+    let targetRowIdx = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (attId && String(data[i][cId] || '').trim() === String(attId).trim()) {
+        targetRowIdx = i + 1;
+        break;
+      }
+    }
+
+    // กรณีเป็นวันย้อนหลังที่ยังไม่มีแถว "กลับ" จริงในชีต (เป็นเวลาที่ระบบจำลองให้ในรายงาน) -> สร้างแถวกลับใหม่ให้ทันที
+    if (targetRowIdx === -1 && options.staffName && options.dateIso) {
+      const targetIso = String(options.dateIso).slice(0, 10);
+      const effHm = cleanDecision === 'ADJUSTED' ? cleanAdjHm : workEnd;
+      const newId = 'ATT-ADJ-' + targetIso.replace(/-/g, '') + '-' + String(Date.now()).slice(-4);
+      const staffRec = getCachedStaffList_().find(s => String(s.name || '').trim() === String(options.staffName).trim());
+      const lineUid = staffRec ? String(staffRec.line_user_id || '').trim() : '';
+      const newRowArr = new Array(hdr.length).fill('');
+      newRowArr[cId] = newId;
+      newRowArr[cName] = String(options.staffName).trim();
+      newRowArr[cUid] = lineUid;
+      newRowArr[cAct] = 'กลับ';
+      newRowArr[cNote] = cleanDecision === 'REJECTED'
+        ? ('(หัวหน้า ' + actorName + ' ปรับเป็นเลิกงานปกติ ' + workEnd + ' น.)')
+        : ('(หัวหน้า ' + actorName + ' ปรับเวลาออกเป็น ' + effHm + ' น.)');
+      newRowArr[cTs] = targetIso + ' ' + effHm + ':00';
+      if (cClaim > -1) newRowArr[cClaim] = cleanDecision === 'REJECTED' ? 'FORGOT_NORMAL' : 'OT_CLAIM';
+      if (cStatus > -1) newRowArr[cStatus] = cleanDecision;
+      if (cBy > -1) newRowArr[cBy] = actorName;
+      if (cAt > -1) newRowArr[cAt] = nowStr;
+      if (cEff > -1) newRowArr[cEff] = effHm;
+      if (cRaw > -1) newRowArr[cRaw] = targetIso + ' ' + effHm + ':00';
+
+      const appendRowNum = attSheet.getLastRow() + 1;
+      if (cTs > -1) attSheet.getRange(appendRowNum, cTs + 1).setNumberFormat('@');
+      if (cEff > -1) attSheet.getRange(appendRowNum, cEff + 1).setNumberFormat('@');
+      attSheet.getRange(appendRowNum, 1, 1, hdr.length).setValues([newRowArr]);
+      return {
+        ok: true,
+        attId: newId,
+        staffName: newRowArr[cName],
+        dateIso: targetIso,
+        decision: cleanDecision,
+        effectiveOutTime: effHm,
+        approvedBy: actorName,
+        approvedAt: nowStr
+      };
+    }
+
+    if (targetRowIdx === -1) {
+      return { ok: false, reason: 'NOT_FOUND', message: 'ไม่พบรายการลงเวลานี้ในระบบ' };
+    }
+
+    const row = data[targetRowIdx - 1];
+    const staffName = String(row[cName] || '').trim();
+    const staffLineUid = String(row[cUid] || '').trim();
+    const curTsVal = row[cTs];
+    const curTsStr = (curTsVal instanceof Date) ? formatDateTime_(curTsVal) : String(curTsVal || '').trim();
+    const curRawStr = (cRaw > -1 && row[cRaw])
+      ? ((row[cRaw] instanceof Date) ? formatDateTime_(row[cRaw]) : String(row[cRaw]).trim())
+      : curTsStr;
+    const dateIso = curTsStr.slice(0, 10) || curRawStr.slice(0, 10);
+    const pD = dateIso.split('-').map(Number);
+    const isSunday = (pD.length === 3 && !isNaN(pD[0])) ? (new Date(pD[0], pD[1] - 1, pD[2]).getDay() === 0) : false;
+
+    const rawHm = curRawStr.slice(11, 16) || curTsStr.slice(11, 16) || workEnd;
+    let effHm = rawHm;
+    let newTsStr = curTsStr;
+    if (cleanDecision === 'REJECTED') {
+      effHm = workEnd;
+      if (!isSunday && dateIso) {
+        newTsStr = dateIso + ' ' + workEnd + ':00';
+      }
+    } else if (cleanDecision === 'ADJUSTED') {
+      effHm = cleanAdjHm;
+      if (dateIso) newTsStr = dateIso + ' ' + cleanAdjHm + ':00';
+    } else if (cleanDecision === 'APPROVED') {
+      // หากอนุมัติหลังจากเคยกดปฏิเสธ/แก้มาก่อน ให้คืนเวลาเดิมถ้ามี
+      effHm = (cEff > -1 && row[cEff]) ? (normalizeSettingTimeHHmm_(row[cEff], '') || rawHm) : rawHm;
+      if (dateIso && effHm === rawHm && curRawStr) newTsStr = curRawStr;
+    }
+
+    if (cRaw > -1 && !row[cRaw]) {
+      attSheet.getRange(targetRowIdx, cRaw + 1).setNumberFormat('@').setValue(curRawStr);
+    }
+    if (cTs > -1 && newTsStr) {
+      attSheet.getRange(targetRowIdx, cTs + 1).setNumberFormat('@').setValue(newTsStr);
+    }
+    if (cStatus > -1) attSheet.getRange(targetRowIdx, cStatus + 1).setValue(cleanDecision);
+    if (cBy > -1) attSheet.getRange(targetRowIdx, cBy + 1).setValue(actorName);
+    if (cAt > -1) attSheet.getRange(targetRowIdx, cAt + 1).setNumberFormat('@').setValue(nowStr);
+    if (cEff > -1) attSheet.getRange(targetRowIdx, cEff + 1).setNumberFormat('@').setValue(effHm);
+    if (cNote > -1 && options.reviewNote) {
+      const prevNote = String(row[cNote] || '').trim();
+      const mergedNote = prevNote ? (prevNote + ' | [ตรวจ OT: ' + options.reviewNote + ']') : ('[ตรวจ OT: ' + options.reviewNote + ']');
+      attSheet.getRange(targetRowIdx, cNote + 1).setValue(mergedNote);
+    }
+
+    if (staffLineUid && isValidLineTargetId_(staffLineUid) && options.notifyStaff !== false) {
+      notifyPayload = {
+        toId: staffLineUid,
+        staffName: staffName,
+        dateIso: dateIso,
+        decision: cleanDecision,
+        effectiveOutTime: effHm,
+        isSunday: isSunday,
+        actorName: actorName,
+        reviewNote: options.reviewNote || ''
+      };
+    }
+
+    return {
+      ok: true,
+      attId: String(row[cId] || attId),
+      staffName: staffName,
+      dateIso: dateIso,
+      isSunday: isSunday,
+      decision: cleanDecision,
+      effectiveOutTime: effHm,
+      rawOutTime: rawHm,
+      approvedBy: actorName,
+      approvedAt: nowStr
+    };
+  } finally {
+    lock.releaseLock();
+    if (notifyPayload) {
+      try {
+        const s = getSettingsMap_();
+        const chTok = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+        if (chTok && isLinePushActive_(s)) {
+          let txt = '';
+          if (notifyPayload.decision === 'APPROVED') {
+            txt = '✅ ผลการตรวจ OT (' + notifyPayload.dateIso + ')\n' +
+              '👤 ช่าง: ' + notifyPayload.staffName + '\n' +
+              '🔥 สถานะ: อนุมัติ OT เรียบร้อย (เวลาออก ' + notifyPayload.effectiveOutTime + ' น.)\n' +
+              '👮 อนุมัติโดย: ' + notifyPayload.actorName;
+          } else if (notifyPayload.decision === 'REJECTED') {
+            txt = '🏠 ผลการตรวจ OT (' + notifyPayload.dateIso + ')\n' +
+              '👤 ช่าง: ' + notifyPayload.staffName + '\n' +
+              '📌 สถานะ: ปรับเป็นเลิกงานปกติ (' + notifyPayload.effectiveOutTime + ' น. • ไม่คิด OT)\n' +
+              '👮 ดำเนินการโดย: ' + notifyPayload.actorName +
+              (notifyPayload.reviewNote ? '\n💬 หมายเหตุ: ' + notifyPayload.reviewNote : '');
+          } else {
+            txt = '✏️ ผลการตรวจ OT (' + notifyPayload.dateIso + ')\n' +
+              '👤 ช่าง: ' + notifyPayload.staffName + '\n' +
+              '⏰ ปรับเวลาออกจริงเป็น: ' + notifyPayload.effectiveOutTime + ' น. (อนุมัติ OT ตามเวลาที่ปรับ)\n' +
+              '👮 ดำเนินการโดย: ' + notifyPayload.actorName +
+              (notifyPayload.reviewNote ? '\n💬 หมายเหตุ: ' + notifyPayload.reviewNote : '');
+          }
+          sendLinePush_(chTok, notifyPayload.toId, [{ type: 'text', text: txt }]);
+        }
+      } catch (ne) {
+        Logger.log('reviewAttendanceOtCore_ notify warn: ' + ne.message);
+      }
+    }
+  }
+}
+
+/**
+ * Web App RPC: หัวหน้างาน / Admin กดอนุมัติ ปฏิเสธ หรือปรับเวลา OT จากแท็บ 8 (ลงเวลา & OT)
+ */
+function reviewAttendanceOt(token, payload) {
+  const user = requireAuth_(token, 'SUPERVISOR');
+  const p = payload || {};
+  const res = reviewAttendanceOtCore_(
+    String(p.attId || '').trim(),
+    String(p.decision || '').trim(),
+    String(p.adjustedTime || '').trim(),
+    user.name,
+    {
+      staffName: String(p.staffName || '').trim(),
+      dateIso: String(p.dateIso || '').trim(),
+      reviewNote: String(p.reviewNote || '').trim(),
+      notifyStaff: p.notifyStaff !== false
+    }
+  );
+  if (!res || !res.ok) throw new Error((res && res.message) || 'อัปเดตสถานะ OT ไม่สำเร็จ');
+  return { success: true, result: res };
 }
 
 function normalizeJobCode_(raw) {
@@ -3985,8 +4266,7 @@ function maybeAutoClockOutMissingStaff_(settings) {
       if (!lock.tryLock(5000)) return { checked: 0, inserted: 0 };
     }
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const attSheet = ss && ss.getSheetByName(SHEETS.ATTENDANCE);
+    const attSheet = ensureAttendanceExtraColumns_();
     if (!attSheet || attSheet.getLastRow() <= 1) {
       props.setProperty('AUTO_CLOCKOUT_DONE_DATE', datesToProcess[datesToProcess.length - 1]);
       return { checked: datesToProcess.length, inserted: 0 };
@@ -4043,7 +4323,16 @@ function maybeAutoClockOutMissingStaff_(settings) {
           '',
           '',
           noteTxt,
-          targetIso + ' ' + outHm + ':00'
+          targetIso + ' ' + outHm + ':00',
+          'AUTO_NORMAL',
+          'NONE',
+          '',
+          '',
+          outHm,
+          targetIso + ' ' + outHm + ':00',
+          '',
+          '',
+          ''
         ]);
       });
     });
@@ -4051,7 +4340,8 @@ function maybeAutoClockOutMissingStaff_(settings) {
     if (toAppend.length > 0) {
       const startRow = attSheet.getLastRow() + 1;
       attSheet.getRange(startRow, 8, toAppend.length, 1).setNumberFormat('@');
-      attSheet.getRange(startRow, 1, toAppend.length, 8).setValues(toAppend);
+      attSheet.getRange(startRow, 13, toAppend.length, 2).setNumberFormat('@');
+      attSheet.getRange(startRow, 1, toAppend.length, 17).setValues(toAppend);
       Logger.log('🤖 Auto Clock-Out inserted ' + toAppend.length + ' row(s) for ' + datesToProcess.join(', '));
     }
 

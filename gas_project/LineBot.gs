@@ -1137,6 +1137,29 @@ function handleLinePostback_(channelToken, ev) {
     }
   }
 
+  // 4.5.6 หัวหน้างาน / Admin อนุมัติหรือปฏิเสธคำขอ OT จากการ์ดแจ้งเตือน LINE
+  if (action === 'OT_OK' || action === 'OT_NO') {
+    const attId = parts[1];
+    const actorStaff = findStaffByLineId_(userId);
+    const actorRole = actorStaff ? String(actorStaff.role || '').toUpperCase() : '';
+    const actorName = actorStaff ? actorStaff.name : getLineDisplayName_(channelToken, userId, groupId);
+    if (actorRole !== 'ADMIN' && actorRole !== 'SUPERVISOR') {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ เฉพาะหัวหน้างานหรือผู้ดูแลระบบ (Admin) เท่านั้นที่อนุมัติหรือปรับลด OT ได้ครับ' }]);
+      return;
+    }
+    const decision = (action === 'OT_OK') ? 'APPROVED' : 'REJECTED';
+    const res = reviewAttendanceOtCore_(attId, decision, '', actorName, { notifyStaff: true });
+    if (res && res.ok) {
+      const msg = decision === 'APPROVED'
+        ? ('✅ อนุมัติ OT เรียบร้อย!\n👷 ช่าง: ' + res.staffName + '\n📅 วันที่: ' + res.dateIso + '\n⏰ เวลาออก: ' + res.effectiveOutTime + ' น.\nระบบแจ้งผลให้ช่างทราบแล้วครับ')
+        : ('🏠 ปรับเป็นเลิกงานปกติเรียบร้อย (ไม่คิด OT)!\n👷 ช่าง: ' + res.staffName + '\n📅 วันที่: ' + res.dateIso + '\n⏰ ปรับเวลาออกเป็น: ' + res.effectiveOutTime + ' น.\nระบบแจ้งผลให้ช่างทราบแล้วครับ');
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: msg }]);
+    } else {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ ไม่พบรายการลงเวลา OT นี้ในระบบ' }]);
+    }
+    return;
+  }
+
   // 4.6 คำสั่งจาก "เมนู" (งานด่วน / เกินกำหนด / ชื่อช่าง / รอตรวจรับ / ติดขัด / สรุปวันนี้ / งานฉัน / แผนล่วงหน้า / ลงเวลา / เบิกเงิน)
   if (action === 'MENU_ACT') {
     const queryType = parts[1];
@@ -4276,6 +4299,144 @@ function deleteLineRichMenu_(channelToken, richMenuId) {
   });
 }
 
+
+/**
+ * การ์ด Flex ขออนุมัติ OT เมื่อช่างกด "กลับ" หลังเวลาเลิกงานหรือวันอาทิตย์
+ * - isApprover = true (Admin/หัวหน้างาน): แสดงปุ่ม ✅ อนุมัติ OT + 🏠 ไม่คิด OT (ปรับเป็นเลิกปกติ)
+ * - isApprover = false (ช่างผู้ขอ): แสดงแบบอ่านอย่างเดียว ไม่มีปุ่มอนุมัติ
+ */
+function buildOtApprovalFlexCard_(job, isApprover) {
+  const estMin = Math.max(0, Number(job.estOtMins) || 0);
+  const otH = Math.floor(estMin / 60);
+  const otM = estMin % 60;
+  const otLabel = estMin > 0 ? ((otH ? otH + ' ชม. ' : '') + (otM ? otM + ' น.' : '')).trim() : 'ตรวจสอบเวลา';
+  const hasFlags = Array.isArray(job.redFlags) && job.redFlags.length > 0;
+  const headerBg = hasFlags ? '#b91c1c' : (job.isSunday ? '#be123c' : '#c2410c');
+  const titleText = job.isSunday ? '☀️ คำขออนุมัติ OT (วันอาทิตย์)' : '🔥 คำขออนุมัติ OT (หลังเวลาเลิกงาน)';
+
+  const bodyContents = [
+    { type: 'text', text: '👷 ช่าง: ' + (job.staffName || '-'), weight: 'bold', size: 'md', color: '#0f172a', wrap: true },
+    { type: 'text', text: '📅 วันที่: ' + (job.dateIso || '-') + (job.isSunday ? ' (วันอาทิตย์)' : ''), size: 'sm', color: '#334155', margin: 'xs' },
+    { type: 'text', text: '⏰ เข้า ' + (job.clockInHm || '-') + ' น.  →  ออก ' + (job.clockOutHm || '-') + ' น.', size: 'sm', weight: 'bold', color: '#0f766e', margin: 'xs' },
+    { type: 'text', text: '🔥 ยอด OT โดยประมาณ: ' + otLabel, size: 'sm', weight: 'bold', color: '#c2410c', margin: 'xs' }
+  ];
+
+  if (job.note) {
+    bodyContents.push({ type: 'text', text: '💬 เหตุผล/งานที่ทำ: ' + truncateStr_(job.note, 180), size: 'xs', color: '#1e293b', wrap: true, margin: 'sm' });
+  }
+  if (job.gpsDistanceM !== null && job.gpsDistanceM !== undefined) {
+    const distColor = job.gpsDistanceM > (job.radiusM || 500) ? '#dc2626' : '#15803d';
+    bodyContents.push({
+      type: 'text',
+      text: '📍 ระยะห่างจากที่ทำงาน: ' + Number(job.gpsDistanceM).toLocaleString() + ' เมตร',
+      size: 'xs', weight: 'bold', color: distColor, margin: 'xs'
+    });
+  }
+  if (job.address) {
+    bodyContents.push({ type: 'text', text: '🗺️ พิกัด: ' + truncateStr_(job.address, 100), size: 'xxs', color: '#64748b', wrap: true, margin: 'xs' });
+  }
+
+  if (hasFlags) {
+    bodyContents.push({
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#fef2f2',
+      borderColor: '#fca5a5',
+      borderWidth: '1px',
+      cornerRadius: '8px',
+      paddingAll: '8px',
+      margin: 'md',
+      contents: [
+        { type: 'text', text: '⚠️ จุดควรตรวจสอบ (Red Flag)', weight: 'bold', size: 'xs', color: '#991b1b' }
+      ].concat(job.redFlags.map(f => ({ type: 'text', text: f, size: 'xs', color: '#b91c1c', wrap: true, margin: 'xs' })))
+    });
+  }
+
+  if (!isApprover) {
+    bodyContents.push({
+      type: 'text',
+      text: '⏳ ส่งคำขออนุมัติ OT ให้หัวหน้างาน/Admin แล้ว กรุณารอผลการอนุมัติครับ',
+      size: 'xs', color: '#475569', wrap: true, margin: 'md'
+    });
+  } else {
+    bodyContents.push({
+      type: 'text',
+      text: '💡 หากต้องการแก้ไขเวลาออกเป็นเวลาอื่น (เช่น 18:30) ปรับได้ที่หน้าเว็บแท็บ "8. ลงเวลา & OT"',
+      size: 'xxs', color: '#64748b', wrap: true, margin: 'md'
+    });
+  }
+
+  const bubble = {
+    type: 'bubble',
+    size: 'mega',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: headerBg,
+      paddingAll: '12px',
+      contents: [
+        { type: 'text', text: titleText, weight: 'bold', size: 'md', color: '#ffffff' },
+        { type: 'text', text: hasFlags ? '⚠️ พบจุดควรตรวจสอบ — กรุณายืนยันก่อนอนุมัติ' : '⏳ รอหัวหน้างาน / Admin ตรวจสอบ', size: 'xs', color: '#fef3c7', margin: 'xs' }
+      ]
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'xs',
+      contents: bodyContents
+    }
+  };
+
+  if (job.photoFileId) {
+    bubble.hero = {
+      type: 'image',
+      url: 'https://drive.google.com/thumbnail?id=' + job.photoFileId + '&sz=w1000',
+      size: 'full',
+      aspectRatio: '16:10',
+      aspectMode: 'cover'
+    };
+  }
+
+  if (isApprover) {
+    bubble.footer = {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'button',
+          style: 'primary',
+          color: '#15803d',
+          height: 'sm',
+          action: {
+            type: 'postback',
+            label: truncateStr_('✅ อนุมัติ OT (' + otLabel + ')', 38),
+            displayText: '✅ อนุมัติ OT ของ ' + (job.staffName || ''),
+            data: 'OT_OK|' + job.attId
+          }
+        },
+        {
+          type: 'button',
+          style: 'primary',
+          color: '#dc2626',
+          height: 'sm',
+          action: {
+            type: 'postback',
+            label: truncateStr_('🏠 ไม่คิด OT (ปรับเป็นเลิกปกติ ' + (job.workEnd || '17:00') + ')', 38),
+            displayText: '🏠 ปรับเป็นเลิกงานปกติ (ไม่คิด OT) ของ ' + (job.staffName || ''),
+            data: 'OT_NO|' + job.attId
+          }
+        }
+      ]
+    };
+  }
+
+  return {
+    type: 'flex',
+    altText: (isApprover ? '[รออนุมัติ OT] ' : '[ส่งคำขอ OT] ') + (job.staffName || '') + ' (' + otLabel + ')',
+    contents: bubble
+  };
+}
 
 // ============================================================================
 // 11. WEEKLY EXECUTIVE REPORT — SINGLE MEGA LINE FLEX CARD + PLAIN TEXT FALLBACK

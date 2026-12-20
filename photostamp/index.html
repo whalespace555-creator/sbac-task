@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v3.5.3</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v3.6.0</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -1007,6 +1007,26 @@
         <div class="card">
           <h2 class="card-title"><span>🕒 เลือกสถานะการมาทำงาน / ลางาน <span style="color:#dc2626;">*</span></span></h2>
           <div id="attendanceBtnGrid" class="color-btn-grid"></div>
+        </div>
+        <div id="attOtChoiceCard" class="card hidden" style="border:2px solid #f97316;background:#fff7ed;">
+          <h2 class="card-title" style="color:#9a3412;">
+            <span id="attOtChoiceTitle">⏰ ยืนยันการเลิกงาน (หลังเวลาเลิกงานปกติ) <span style="color:#dc2626;">*</span></span>
+          </h2>
+          <div id="attOtChoiceDesc" style="font-size:12.5px;color:#7c2d12;margin-bottom:10px;line-height:1.45;">
+            กรุณาเลือกให้ตรงกับการทำงานจริง เพื่อป้องกันการคิด OT คลาดเคลื่อน:
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button type="button" id="btnOtChoiceNormal" onclick="pickOtClaimType('FORGOT_NORMAL')"
+              style="width:100%;text-align:left;padding:12px 14px;border-radius:12px;border:2px solid #cbd5e1;background:#ffffff;cursor:pointer;">
+              <div id="otChoiceNormalTitle" style="font-size:14.5px;font-weight:800;color:#0f766e;">🏠 เลิกงานปกติ (ลืมกดกลับ)</div>
+              <div id="otChoiceNormalSub" style="font-size:12px;color:#475569;margin-top:2px;">บันทึกเวลาออกเป็นเวลาเลิกงานมาตรฐาน 17:00 น. (ไม่คิด OT)</div>
+            </button>
+            <button type="button" id="btnOtChoiceClaim" onclick="pickOtClaimType('OT_CLAIM')"
+              style="width:100%;text-align:left;padding:12px 14px;border-radius:12px;border:2px solid #cbd5e1;background:#ffffff;cursor:pointer;">
+              <div style="font-size:14.5px;font-weight:800;color:#c2410c;">🔥 ทำ OT จริง (ขออนุมัติ OT)</div>
+              <div style="font-size:12px;color:#7c2d12;margin-top:2px;">บันทึกเวลาจริง + แนบเหตุผลและพิกัด GPS ส่งให้หัวหน้า/Admin อนุมัติ</div>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1334,6 +1354,8 @@
       njAssignees: [],
       plAssignees: [],
       planCutoffTime: "21:00",
+      workEnd: "17:00",
+      otClaimType: "",
       plJobCodeTouched: false,
       finTargetStaff: [],
       urlPrefillApplied: false,
@@ -1626,6 +1648,7 @@
       STATE.staffList = boot.staffList || [];
       STATE.teams = boot.teams || [];
       STATE.planCutoffTime = boot.planCutoffTime || STATE.planCutoffTime || "21:00";
+      STATE.workEnd = boot.workEnd || STATE.workEnd || "17:00";
       STATE.maxPhotos = Math.min(CONFIG.MAX_PHOTOS, Number(boot.maxPhotos) || CONFIG.MAX_PHOTOS);
       STATE.enableAddress = boot.enableAddress !== false;
 
@@ -1751,6 +1774,7 @@
       renderFinTargetStaffChips();
       renderNewJobHelpers();
       renderPlanHelpers();
+      renderAttOtChoiceUI();
       renderThumbnails();
       updateSendButtonState();
       if (preserve && STATE.photos.length > 0) schedulePreviewRefresh();
@@ -1954,17 +1978,12 @@
       if (newMode === "PROGRESS") STATE.selectedStatus = "กำลังทำงาน";
       else if (newMode === "ROUTINE") STATE.selectedStatus = "เสร็จแล้ว";
       else if (newMode === "NEW_JOB") STATE.selectedStatus = "เปิดงานใหม่";
-      else if (newMode === "ATTENDANCE") STATE.selectedStatus = "มา";
+      else if (newMode === "ATTENDANCE") { STATE.selectedStatus = "มา"; STATE.otClaimType = ""; }
       else if (newMode === "FINANCE") STATE.selectedStatus = "ขอซื้ออะไหล่";
 
-      document.getElementById("noteTitle").textContent =
-        newMode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ"
-          ? "💬 ระบุรายละเอียดการมาทำงาน / การลา *"
-          : (newMode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ"
-            ? "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *"
-            : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
-
+      syncNotePromptTitle();
       renderStatusButtons();
+      renderAttOtChoiceUI();
       renderTaskList("PROGRESS");
       renderRoutineList();
       renderFinTargetStaffChips();
@@ -2015,21 +2034,84 @@
           : (mode === "ATTENDANCE" ? ATTENDANCE_BUTTONS : FINANCE_BUTTONS.filter(b => !b.supOnly || sup)));
       if (!list[idx]) return;
       STATE.selectedStatus = list[idx].tag;
+      if (mode === "ATTENDANCE") STATE.otClaimType = "";
       if (mode === "PROGRESS") {
         // เมื่อเปลี่ยนปุ่มสถานะ ให้เปิดกรองเฉพาะสถานะที่ตรงโดยอัตโนมัติ (ยังกดสลับดูทุกสถานะได้เสมอ)
         STATE.progressFilterByStatus = true;
       }
-      document.getElementById("noteTitle").textContent =
-        mode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ"
-          ? "💬 ระบุรายละเอียดการมาทำงาน / การลา *"
-          : (mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ"
-            ? "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *"
-            : "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)");
       renderStatusButtons();
+      renderAttOtChoiceUI();
+      syncNotePromptTitle();
       if (mode === "PROGRESS") renderTaskList("PROGRESS");
       renderFinTargetStaffChips();
       updateSendButtonState();
       schedulePreviewRefresh();
+    }
+
+    function isAttendanceClockOutInOtWindow() {
+      if (STATE.mode !== "ATTENDANCE" || STATE.selectedStatus !== "กลับ") return false;
+      const p = getBangkokParts(new Date());
+      const dow = new Date(Number(p.year), Number(p.month) - 1, Number(p.day)).getDay();
+      if (dow === 0) return { active: true, isSunday: true, nowHm: `${p.hour}:${p.minute}` };
+      const wParts = String(STATE.workEnd || "17:00").split(":");
+      const wMin = (Number(wParts[0]) || 17) * 60 + (Number(wParts[1]) || 0);
+      const nowMin = Number(p.hour) * 60 + Number(p.minute);
+      if (nowMin > wMin) return { active: true, isSunday: false, nowHm: `${p.hour}:${p.minute}` };
+      return false;
+    }
+
+    function pickOtClaimType(type) {
+      STATE.otClaimType = type;
+      renderAttOtChoiceUI();
+      syncNotePromptTitle();
+      updateSendButtonState();
+    }
+
+    function syncNotePromptTitle() {
+      const titleEl = document.getElementById("noteTitle");
+      const inpEl = document.getElementById("noteInput");
+      if (!titleEl) return;
+      if (STATE.mode === "ATTENDANCE" && STATE.selectedStatus === "อื่นๆ") {
+        titleEl.textContent = "💬 ระบุรายละเอียดการมาทำงาน / การลา *";
+      } else if (STATE.mode === "ATTENDANCE" && STATE.selectedStatus === "กลับ" && STATE.otClaimType === "OT_CLAIM") {
+        titleEl.textContent = "🔥 ระบุงานที่ทำ OT / เหตุผล (บังคับ) *";
+        if (inpEl) inpEl.placeholder = "เช่น ซ่อมท่อน้ำแตกอาคาร 2, เดินสายไฟห้องประชุม...";
+      } else if (STATE.mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ") {
+        titleEl.textContent = "💬 ระบุอาการผิดปกติ / จุดที่ชำรุด *";
+      } else {
+        titleEl.textContent = "💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)";
+        if (inpEl) inpEl.placeholder = "พิมพ์หมายเหตุหรือรายละเอียดเพิ่มเติม...";
+      }
+    }
+
+    function renderAttOtChoiceUI() {
+      const card = document.getElementById("attOtChoiceCard");
+      if (!card) return;
+      const win = isAttendanceClockOutInOtWindow();
+      if (!win || !win.active) {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+      const wEnd = STATE.workEnd || "17:00";
+      document.getElementById("attOtChoiceTitle").innerHTML = win.isSunday
+        ? '☀️ ยืนยันการเลิกงาน (วันอาทิตย์ — วันหยุดประจำสัปดาห์) <span style="color:#dc2626;">*</span>'
+        : `⏰ ยืนยันการเลิกงาน (เลยเวลาเลิกปกติ ${escapeHtml(wEnd)} น.) <span style="color:#dc2626;">*</span>`;
+      document.getElementById("otChoiceNormalTitle").textContent = win.isSunday
+        ? "🏠 ไม่ขอคิด OT (บันทึกเวลากลับอย่างเดียว)"
+        : "🏠 เลิกงานปกติ (ลืมกดกลับ)";
+      document.getElementById("otChoiceNormalSub").textContent = win.isSunday
+        ? `บันทึกเวลาออกจริง (${win.nowHm} น.) โดยไม่ส่งคำขอ OT`
+        : `บันทึกเวลาออกเป็นเลิกงานปกติ ${wEnd} น. (ไม่คิด OT — ป้องกัน OT คลาดเคลื่อน)`;
+
+      const btnNorm = document.getElementById("btnOtChoiceNormal");
+      const btnOt = document.getElementById("btnOtChoiceClaim");
+      const selNorm = STATE.otClaimType === "FORGOT_NORMAL";
+      const selOt = STATE.otClaimType === "OT_CLAIM";
+      btnNorm.style.borderColor = selNorm ? "#0f766e" : "#cbd5e1";
+      btnNorm.style.background = selNorm ? "#f0fdfa" : "#ffffff";
+      btnOt.style.borderColor = selOt ? "#ea580c" : "#cbd5e1";
+      btnOt.style.background = selOt ? "#ffedd5" : "#ffffff";
     }
 
     function setProgressStatusFilter(onlyMatched) {
@@ -2104,6 +2186,9 @@
 
     function clearSelectedRoutine() {
       STATE.selectedRoutine = null;
+      STATE.otClaimType = "";
+      renderAttOtChoiceUI();
+      syncNotePromptTitle();
       document.getElementById("selectedRoutineBar").classList.add("hidden");
       renderRoutineList();
       updateSendButtonState();
@@ -2579,7 +2664,10 @@
         const newMt = (document.getElementById("njNewMainTitle").value || "").trim();
         const desc = (document.getElementById("njDescription").value || "").trim();
         valid = valid && Boolean(desc) && Boolean(mtVal) && (mtVal !== "__NEW__" || Boolean(newMt));
-      } else if (STATE.mode === "ATTENDANCE" || STATE.mode === "FINANCE") {
+      } else if (STATE.mode === "ATTENDANCE") {
+        const otWin = isAttendanceClockOutInOtWindow();
+        valid = valid && Boolean(STATE.selectedStatus) && (!otWin || Boolean(STATE.otClaimType));
+      } else if (STATE.mode === "FINANCE") {
         valid = valid && Boolean(STATE.selectedStatus);
       }
       btn.disabled = !valid;
@@ -2930,6 +3018,16 @@
         showFormAlert("กรุณากรอกรายละเอียดเพิ่มเติมในช่องหมายเหตุก่อนส่งครับ");
         return;
       }
+      if (STATE.mode === "ATTENDANCE" && isAttendanceClockOutInOtWindow()) {
+        if (!STATE.otClaimType) {
+          showFormAlert("กรุณาเลือกยืนยันก่อนว่า เลิกงานปกติ (ลืมกดกลับ) หรือ ทำ OT จริง ครับ");
+          return;
+        }
+        if (STATE.otClaimType === "OT_CLAIM" && !(document.getElementById("noteInput").value || "").trim()) {
+          showFormAlert("กรุณาระบุงานที่ทำ OT หรือเหตุผลสั้น ๆ ในช่องหมายเหตุก่อนส่งขออนุมัติครับ");
+          return;
+        }
+      }
       if (STATE.mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ" && !(document.getElementById("noteInput").value || "").trim()) {
         showFormAlert("กรุณาระบุอาการผิดปกติหรือจุดที่ชำรุดในช่องหมายเหตุก่อนส่งครับ");
         return;
@@ -3114,6 +3212,10 @@
         location: STATE.mode === "NEW_JOB" ? (document.getElementById("njLocation").value || "").trim() : "",
         assignees: STATE.mode === "NEW_JOB" ? STATE.njAssignees : [],
         targetStaff: (STATE.mode === "FINANCE" && !STATE.selectedTask) ? STATE.finTargetStaff : [],
+        otClaimType: STATE.mode === "ATTENDANCE" ? (STATE.otClaimType || "NORMAL") : "",
+        lat: STATE.gps.lat,
+        lng: STATE.gps.lng,
+        address: STATE.gps.address || "",
         note: (document.getElementById("noteInput").value || "").trim()
       };
     }
@@ -3378,6 +3480,9 @@
       if (document.getElementById("plRemarks")) document.getElementById("plRemarks").value = "";
       if (document.getElementById("njScheduledAt")) document.getElementById("njScheduledAt").value = "";
       STATE.selectedRoutine = null;
+      STATE.otClaimType = "";
+      renderAttOtChoiceUI();
+      syncNotePromptTitle();
       if (document.getElementById("selectedRoutineBar")) document.getElementById("selectedRoutineBar").classList.add("hidden");
       document.getElementById("screenSuccess").classList.add("hidden");
       document.getElementById("screenForm").classList.remove("hidden");
