@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.5.3';
+const APP_VERSION = 'v3.5.4';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
@@ -2244,6 +2244,8 @@ function sendNotification_(info) {
 function sendLinePushParallel_(channelToken, items, report) {
   const list = items || [];
   report.targetCount = list.length;
+  if (typeof report.sentCount !== 'number' || isNaN(report.sentCount)) report.sentCount = 0;
+  if (!Array.isArray(report.errors)) report.errors = [];
   if (!channelToken || !list.length) return report;
 
   const reqs = list.map(it => ({
@@ -3790,7 +3792,7 @@ function maybeSendDailyRoutineSummary_(settings) {
     if (!/^\d{1,2}:\d{2}$/.test(targetHHmm)) return; // เว้นว่าง = ไม่ส่งอัตโนมัติ (ประหยัดโควตา LINE)
     if (!isLinePushActive_(settings)) return;
 
-    const tz = Session.getScriptTimeZone();
+    const tz = 'Asia/Bangkok';
     const now = new Date();
     const todayIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
     const props = PropertiesService.getScriptProperties();
@@ -3798,7 +3800,7 @@ function maybeSendDailyRoutineSummary_(settings) {
 
     const parts = targetHHmm.split(':');
     const targetMins = Number(parts[0]) * 60 + Number(parts[1]);
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = Number(Utilities.formatDate(now, tz, 'HH')) * 60 + Number(Utilities.formatDate(now, tz, 'mm'));
     if (nowMins < targetMins) return;
 
     const board = buildRoutineChecklistForDate_(todayIso);
@@ -5074,15 +5076,17 @@ function dispatchWeeklyExecutiveReport_(refDateIso, options) {
     plainText: plainText.slice(0, 4500)
   }));
 
-  const delivery = { attempted: 0, sent: 0, failed: 0, errors: [] };
+  const delivery = { targetCount: 0, sentCount: 0, errors: [] };
   sendLinePushParallel_(channelToken, pushItems, delivery);
+  const sentCount = Number(delivery.sentCount) || 0;
+  const failedCount = Math.max(0, recipients.length - sentCount);
 
   return {
-    success: delivery.sent > 0,
-    sentCount: delivery.sent,
+    success: sentCount > 0,
+    sentCount: sentCount,
     totalTargets: recipients.length,
-    failedCount: delivery.failed,
-    errors: delivery.errors,
+    failedCount: failedCount,
+    errors: delivery.errors || [],
     infographicUrl: infographicUrl,
     weekLabelTh: report.weekLabelTh,
     aiEnhanced: Boolean(report.insights.aiEnhanced)
@@ -5098,9 +5102,10 @@ function sendWeeklyReportNow(token, refDateIso, useAi) {
 }
 
 /**
- * ตรวจสอบและส่งรายงานประจำสัปดาห์อัตโนมัติ (ทำงานใน Trigger ทุก 15 นาที — ค่าเริ่มต้น: ทุกวันเสาร์ เวลา 18:00 น.)
+ * ตรวจสอบและส่งรายงานประจำสัปดาห์อัตโนมัติ (ทำงานใน Trigger ทุก 15 นาที — ส่งจริงสัปดาห์ละ 1 ครั้งเท่านั้นตามวัน/เวลาที่ตั้งไว้)
  */
 function maybeSendWeeklyExecutiveReport_(settings) {
+  let lock = null;
   try {
     const enabledRaw = String((settings && settings['WEEKLY_REPORT_ENABLED']) || 'TRUE').trim().toUpperCase();
     if (enabledRaw === 'FALSE' || enabledRaw === 'OFF' || enabledRaw === '0') return;
@@ -5110,18 +5115,21 @@ function maybeSendWeeklyExecutiveReport_(settings) {
     const targetHHmm = String((settings && settings['WEEKLY_REPORT_TIME']) || '18:00').trim();
     if (!/^\d{1,2}:\d{2}$/.test(targetHHmm)) return;
 
-    const tz = Session.getScriptTimeZone();
+    // ใช้เวลาไทย (Asia/Bangkok) โดยตรง ป้องกันปัญหานาฬิกาเครื่อง Apps Script เป็น UTC/US Pacific
+    const tz = 'Asia/Bangkok';
     const now = new Date();
-    const todayDowCode = WR_DAYS_CODE_[now.getDay()];
+    const todayIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const todayDateObj = wrIsoToDate_(todayIso);
+    const todayDowCode = WR_DAYS_CODE_[todayDateObj ? todayDateObj.getDay() : now.getDay()];
     if (todayDowCode !== targetDay) return;
 
     const parts = targetHHmm.split(':');
     const targetMins = Number(parts[0]) * 60 + Number(parts[1]);
-    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = Number(Utilities.formatDate(now, tz, 'HH')) * 60 + Number(Utilities.formatDate(now, tz, 'mm'));
     if (nowMins < targetMins) return;
 
     // หากตั้งส่งวันอาทิตย์หรือวันจันทร์ → สรุปรอบสัปดาห์ (อาทิตย์–เสาร์) ที่เพิ่งจบไป; หากส่งวันศุกร์/เสาร์ (ค่าเริ่มต้น) → สรุปรอบสัปดาห์ปัจจุบัน
-    let refIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    let refIso = todayIso;
     if (todayDowCode === 'SUN') {
       refIso = wrAddDaysIso_(refIso, -1);
     } else if (todayDowCode === 'MON') {
@@ -5133,13 +5141,35 @@ function maybeSendWeeklyExecutiveReport_(settings) {
     const props = PropertiesService.getScriptProperties();
     if (props.getProperty('WEEKLY_REPORT_SENT_WEEK') === weekKey) return;
 
+    // ล็อกกัน Trigger ซ้อนกันในรอบเดียวกัน
+    if (typeof LockService !== 'undefined') {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(5000)) return;
+    }
+    // ตรวจซ้ำหลังได้ Lock
+    if (props.getProperty('WEEKLY_REPORT_SENT_WEEK') === weekKey) return;
+
+    // กันยิงซ้ำกรณีส่งไม่ผ่าน (เช่น โควตาเต็ม 429): ลองใหม่ได้สูงสุด 2 ครั้งต่อสัปดาห์
+    const failRaw = String(props.getProperty('WEEKLY_REPORT_FAIL_STATE') || '');
+    const failParts = failRaw.split(':');
+    const failCount = (failParts[0] === weekKey) ? (Number(failParts[1]) || 0) : 0;
+    if (failCount >= 2) return;
+
     const res = dispatchWeeklyExecutiveReport_(refIso, { useAi: true });
     if (res && res.sentCount > 0) {
       props.setProperty('WEEKLY_REPORT_SENT_WEEK', weekKey);
+      props.deleteProperty('WEEKLY_REPORT_FAIL_STATE');
       Logger.log('✅ Weekly Executive Report sent (' + weekKey + ') to ' + res.sentCount + ' recipient(s)');
+    } else {
+      props.setProperty('WEEKLY_REPORT_FAIL_STATE', weekKey + ':' + (failCount + 1));
+      Logger.log('⚠️ Weekly Executive Report send failed (' + weekKey + ', attempt ' + (failCount + 1) + '): ' + JSON.stringify(res && res.errors));
     }
   } catch (e) {
     Logger.log('maybeSendWeeklyExecutiveReport_ warn: ' + e.message);
+  } finally {
+    if (lock) {
+      try { lock.releaseLock(); } catch (le) {}
+    }
   }
 }
 
