@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.5.4';
+const APP_VERSION = 'v3.5.5';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
@@ -2360,6 +2360,73 @@ function getSheetObjects_(sheetName) {
   return result;
 }
 
+const TIME_SETTING_KEYS_ = {
+  PLAN_AUTO_APPROVE_TIME: true,
+  ROUTINE_SUMMARY_TIME: true,
+  WEEKLY_REPORT_TIME: true,
+  WORK_START_TIME: true,
+  WORK_END_TIME: true,
+  LUNCH_START_TIME: true,
+  LUNCH_END_TIME: true
+};
+
+/**
+ * แปลงค่าเวลาจากชีต Settings ให้เป็นข้อความ 'HH:mm' เสมอ
+ * แก้ปัญหา Google Sheets แปลง '08:00' / '18:00' เป็น Date 1899-12-30 อัตโนมัติ จนช่อง <input type="time"> แสดงเป็น --:--
+ */
+function normalizeSettingTimeHHmm_(rawVal, displayVal) {
+  const parseStr = (txt) => {
+    const s = String(txt || '').trim();
+    if (!s) return '';
+    // 1) รูปแบบ 24 ชม. เช่น 8:00, 08:00, 18:00:00
+    let m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (m) {
+      const hh = Number(m[1]), mm = Number(m[2]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) return padZero_(hh, 2) + ':' + padZero_(mm, 2);
+    }
+    // 2) รูปแบบ 12 ชม. AM/PM เช่น 6:00:00 PM, 12:00 AM
+    m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+    if (m) {
+      let hh = Number(m[1]);
+      const mm = Number(m[2]);
+      const ap = m[3].toUpperCase();
+      if (hh >= 1 && hh <= 12 && mm >= 0 && mm <= 59) {
+        if (ap === 'PM' && hh < 12) hh += 12;
+        if (ap === 'AM' && hh === 12) hh = 0;
+        return padZero_(hh, 2) + ':' + padZero_(mm, 2);
+      }
+    }
+    // 3) รูปแบบ DateTime เช่น 1899-12-30 18:00:00 หรือ 30/12/1899 6:00:00 PM
+    m = s.match(/(?:^|\s)(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?$/i);
+    if (m) {
+      let hh = Number(m[1]);
+      const mm = Number(m[2]);
+      const ap = m[3] ? m[3].toUpperCase() : '';
+      if (ap) {
+        if (hh >= 1 && hh <= 12 && mm >= 0 && mm <= 59) {
+          if (ap === 'PM' && hh < 12) hh += 12;
+          if (ap === 'AM' && hh === 12) hh = 0;
+          return padZero_(hh, 2) + ':' + padZero_(mm, 2);
+        }
+      } else if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        return padZero_(hh, 2) + ':' + padZero_(mm, 2);
+      }
+    }
+    return '';
+  };
+
+  // อ่านจาก DisplayValue ก่อนเสมอ (ได้เวลาตามหน้าปัด Google Sheets จริง ไม่ติด LMT offset +06:42 ของปี 1899!)
+  const fromDisp = parseStr(displayVal);
+  if (fromDisp) return fromDisp;
+
+  if (rawVal instanceof Date && !isNaN(rawVal.getTime())) {
+    try {
+      return Utilities.formatDate(rawVal, Session.getScriptTimeZone(), 'HH:mm');
+    } catch (e) {}
+  }
+  return parseStr(rawVal);
+}
+
 function getSettingsMap_() {
   if (_REQ_MEMO_.settings) return _REQ_MEMO_.settings;
   try {
@@ -2372,11 +2439,44 @@ function getSettingsMap_() {
       }
     }
   } catch (e) {}
-  const rows = getSheetObjects_(SHEETS.SETTINGS);
+
   const map = {};
-  rows.forEach(r => {
-    map[r.key] = r.value;
-  });
+  let loadedDirect = false;
+  try {
+    if (typeof SpreadsheetApp !== 'undefined') {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const sheet = ss && ss.getSheetByName(SHEETS.SETTINGS);
+      if (sheet && sheet.getLastRow() > 1) {
+        const range = sheet.getDataRange();
+        const vals = range.getValues();
+        const disp = range.getDisplayValues();
+        for (let i = 1; i < vals.length; i++) {
+          const k = String(vals[i][0] || '').trim();
+          if (!k) continue;
+          const rawV = vals[i][1];
+          const dispV = (disp[i] && disp[i][1] !== undefined) ? disp[i][1] : '';
+          if (TIME_SETTING_KEYS_[k]) {
+            map[k] = normalizeSettingTimeHHmm_(rawV, dispV);
+          } else if (rawV instanceof Date) {
+            map[k] = formatDateTime_(rawV);
+          } else {
+            map[k] = (rawV === null || rawV === undefined) ? '' : rawV;
+          }
+        }
+        loadedDirect = true;
+      }
+    }
+  } catch (e) {}
+
+  if (!loadedDirect) {
+    const rows = getSheetObjects_(SHEETS.SETTINGS);
+    rows.forEach(r => {
+      const k = String(r.key || '').trim();
+      if (!k) return;
+      map[k] = TIME_SETTING_KEYS_[k] ? normalizeSettingTimeHHmm_(r.value, '') : r.value;
+    });
+  }
+
   _REQ_MEMO_.settings = map;
   try {
     if (typeof CacheService !== 'undefined') {
@@ -2521,14 +2621,16 @@ function seedSettingsIfMissing_(pairs) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SETTINGS);
   const existing = getSettingsMap_();
-  let changed = false;
+  const toAdd = [];
   pairs.forEach(p => {
     if (existing[p[0]] === undefined) {
-      sheet.appendRow(p);
-      changed = true;
+      toAdd.push([String(p[0] || ''), (p[1] === null || p[1] === undefined) ? '' : String(p[1]), String(p[2] || '')]);
     }
   });
-  if (changed) {
+  if (toAdd.length > 0) {
+    // ตั้งฟอร์แมตคอลัมน์ค่า (B) เป็นข้อความก่อนเขียน ป้องกัน Sheets แปลง '08:00' / '18:00' เป็น Date 1899
+    const startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAdd.length, 3).setNumberFormat('@').setValues(toAdd);
     delete _REQ_MEMO_.settings;
     try { if (typeof CacheService !== 'undefined') CacheService.getScriptCache().remove('PS_SETTINGS_V1'); } catch (e) {}
   }
@@ -2538,15 +2640,22 @@ function setSettingValue_(key, value) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SETTINGS);
   const data = sheet.getDataRange().getValues();
+  const strVal = (value === null || value === undefined) ? '' : String(value);
   let updated = false;
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]) === String(key)) {
-      sheet.getRange(i + 1, 2).setValue(value);
+      // บังคับเก็บเป็นข้อความ (@) ก่อน setValue เพื่อไม่ให้เวลา (เช่น 08:00, 18:00) หรือเลขนำหน้า 0 ถูก Sheets แปลงเพี้ยน
+      const cell = sheet.getRange(i + 1, 2);
+      cell.setNumberFormat('@');
+      cell.setValue(strVal);
       updated = true;
       break;
     }
   }
-  if (!updated) sheet.appendRow([key, value, '']);
+  if (!updated) {
+    const newRow = sheet.getLastRow() + 1;
+    sheet.getRange(newRow, 1, 1, 3).setNumberFormat('@').setValues([[String(key), strVal, '']]);
+  }
   delete _REQ_MEMO_.settings;
   try { if (typeof CacheService !== 'undefined') CacheService.getScriptCache().remove('PS_SETTINGS_V1'); } catch (e) {}
 }
