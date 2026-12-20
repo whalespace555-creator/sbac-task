@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.5.6';
+const APP_VERSION = 'v3.5.7';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
@@ -3954,6 +3954,116 @@ function maybeSendDailyRoutineSummary_(settings) {
     props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
   } catch (e) {
     Logger.log('maybeSendDailyRoutineSummary_ warn: ' + e.message);
+  }
+}
+
+/**
+ * ลงเวลาเลิกงานอัตโนมัติหลัง 22:00 น. (เวลาไทย) ให้พนักงานที่กด "มา" แต่ลืมกด "กลับ"
+ * - ถือว่าเลิกงานตามเวลาเลิกงานมาตรฐานที่ตั้งไว้ในระบบ (WORK_END_TIME เช่น 17:00 น.)
+ * - ระบุหมายเหตุชัดเจน "(ระบบลงเวลาให้หลัง 22:00 น.)" และรหัส ATT-AUTO- เพื่อแยกจากเวลาที่ช่างกดเอง
+ */
+function maybeAutoClockOutMissingStaff_(settings) {
+  let lock = null;
+  try {
+    const s = settings || getSettingsMap_();
+    const tz = 'Asia/Bangkok';
+    const now = new Date();
+    const todayIso = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+    const nowMins = Number(Utilities.formatDate(now, tz, 'HH')) * 60 + Number(Utilities.formatDate(now, tz, 'mm'));
+    const yesterdayIso = wrAddDaysIso_(todayIso, -1);
+
+    const props = PropertiesService.getScriptProperties();
+    const lastDone = String(props.getProperty('AUTO_CLOCKOUT_DONE_DATE') || '').trim();
+
+    const datesToProcess = [];
+    if (yesterdayIso && lastDone < yesterdayIso) datesToProcess.push(yesterdayIso);
+    if (nowMins >= 22 * 60 && lastDone < todayIso) datesToProcess.push(todayIso);
+    if (!datesToProcess.length) return { checked: 0, inserted: 0 };
+
+    if (typeof LockService !== 'undefined') {
+      lock = LockService.getScriptLock();
+      if (!lock.tryLock(5000)) return { checked: 0, inserted: 0 };
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const attSheet = ss && ss.getSheetByName(SHEETS.ATTENDANCE);
+    if (!attSheet || attSheet.getLastRow() <= 1) {
+      props.setProperty('AUTO_CLOCKOUT_DONE_DATE', datesToProcess[datesToProcess.length - 1]);
+      return { checked: datesToProcess.length, inserted: 0 };
+    }
+
+    const workEndRaw = normalizeSettingTimeHHmm_(s['WORK_END_TIME'], '') || '17:00';
+    const workEndParts = workEndRaw.split(':');
+    const workEndMin = Number(workEndParts[0]) * 60 + Number(workEndParts[1]);
+
+    const rows = getSheetObjects_(SHEETS.ATTENDANCE);
+    const isCheckIn = act => act === 'มา' || act.indexOf('in') > -1;
+    const isCheckOut = act => act === 'กลับ' || act.indexOf('out') > -1;
+
+    const toAppend = [];
+    datesToProcess.forEach(targetIso => {
+      const byStaff = {};
+      rows.forEach(r => {
+        const tsStr = String(r.timestamp || '').trim();
+        if (tsStr.slice(0, 10) !== targetIso) return;
+        const nm = String(r.staff_name || '').trim();
+        if (!nm) return;
+        if (!byStaff[nm]) byStaff[nm] = { hasIn: false, hasOut: false, firstInHm: '', lineUid: '' };
+        const act = String(r.action || '').trim().toLowerCase();
+        if (r.line_user_id && !byStaff[nm].lineUid) byStaff[nm].lineUid = String(r.line_user_id).trim();
+        if (isCheckIn(act)) {
+          byStaff[nm].hasIn = true;
+          const hm = tsStr.slice(11, 16);
+          if (hm && (!byStaff[nm].firstInHm || hm < byStaff[nm].firstInHm)) byStaff[nm].firstInHm = hm;
+        } else if (isCheckOut(act)) {
+          byStaff[nm].hasOut = true;
+        }
+      });
+
+      let seq = 0;
+      Object.keys(byStaff).forEach(nm => {
+        const info = byStaff[nm];
+        if (!info.hasIn || info.hasOut) return;
+        seq++;
+        let outHm = workEndRaw;
+        let noteTxt = '(ระบบลงเวลาให้หลัง 22:00 น.)';
+        if (info.firstInHm && /^\d{2}:\d{2}$/.test(info.firstInHm)) {
+          const inP = info.firstInHm.split(':');
+          const inMin = Number(inP[0]) * 60 + Number(inP[1]);
+          if (inMin > workEndMin) {
+            outHm = info.firstInHm;
+            noteTxt = '(ระบบลงเวลาให้หลัง 22:00 น. • เข้างานหลังเวลาเลิกงานมาตรฐาน)';
+          }
+        }
+        toAppend.push([
+          'ATT-AUTO-' + targetIso.replace(/-/g, '') + '-' + padZero_(seq, 2),
+          nm,
+          info.lineUid || '',
+          'กลับ',
+          '',
+          '',
+          noteTxt,
+          targetIso + ' ' + outHm + ':00'
+        ]);
+      });
+    });
+
+    if (toAppend.length > 0) {
+      const startRow = attSheet.getLastRow() + 1;
+      attSheet.getRange(startRow, 8, toAppend.length, 1).setNumberFormat('@');
+      attSheet.getRange(startRow, 1, toAppend.length, 8).setValues(toAppend);
+      Logger.log('🤖 Auto Clock-Out inserted ' + toAppend.length + ' row(s) for ' + datesToProcess.join(', '));
+    }
+
+    props.setProperty('AUTO_CLOCKOUT_DONE_DATE', datesToProcess[datesToProcess.length - 1]);
+    return { checked: datesToProcess.length, inserted: toAppend.length };
+  } catch (e) {
+    Logger.log('maybeAutoClockOutMissingStaff_ warn: ' + e.message);
+    return { checked: 0, inserted: 0, error: e.message };
+  } finally {
+    if (lock) {
+      try { lock.releaseLock(); } catch (le) {}
+    }
   }
 }
 

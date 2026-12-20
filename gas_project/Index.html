@@ -3881,20 +3881,60 @@
         if (!name || !isFinite(ms)) return;
         const day = String(a.timestamp).slice(0, 10);
         if (!idx[name]) idx[name] = {};
-        if (!idx[name][day]) idx[name][day] = { inMs: null, outMs: null, isLeave: false, leaveType: '' };
+        if (!idx[name][day]) idx[name][day] = { inMs: null, outMs: null, outRec: null, isLeave: false, leaveType: '' };
         const rec = idx[name][day];
         const actRaw = String(a.action || '').trim();
         const act = actRaw.toLowerCase();
         if (isIn(act)) {
           if (rec.inMs === null || ms < rec.inMs) rec.inMs = ms;
         } else if (isOut(act)) {
-          if (rec.outMs === null || ms > rec.outMs) rec.outMs = ms;
+          if (rec.outMs === null || ms > rec.outMs) { rec.outMs = ms; rec.outRec = a; }
         } else {
           rec.isLeave = true;
           rec.leaveType = actRaw || 'ลางาน';
         }
       });
       return idx;
+    }
+
+    function isAutoClockOutRecord(rec) {
+      if (!rec) return false;
+      const id = String(rec.att_id || '').toUpperCase();
+      const nt = String(rec.note || '');
+      return id.startsWith('ATT-AUTO-') || nt.includes('ระบบลงเวลาให้');
+    }
+
+    /**
+     * หลังเวลา 22:00 น. ของแต่ละวัน (หรือวันในอดีตที่ผ่านมาแล้ว)
+     * หากช่างลงเวลา "มา" แต่ยังไม่ลงเวลา "กลับ" -> ถือว่าเลิกงานตามเวลาเลิกงานมาตรฐานในระบบ (เช่น 17:00 น.)
+     * พร้อมธง isAutoOut = true เพื่อให้แสดงวงเล็บ "(ระบบลงให้)" ชัดเจน
+     */
+    function resolveEffectiveClockOut(dayIso, inMs, outMs, outRec, cfg, nowRef) {
+      if (isFinite(outMs) && isFinite(inMs) && outMs >= inMs) {
+        return {
+          outMs,
+          isAutoOut: isAutoClockOutRecord(outRec),
+          displayHm: fmtHmFromMs(outMs)
+        };
+      }
+      if (!isFinite(inMs)) return { outMs: NaN, isAutoOut: false, displayHm: '' };
+
+      const now = nowRef instanceof Date ? nowRef : new Date();
+      const todayIso = toIsoDateLocal(now);
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      const shouldAutoClose = Boolean(dayIso && (dayIso < todayIso || (dayIso === todayIso && nowMins >= 22 * 60)));
+      if (!shouldAutoClose) {
+        return { outMs: NaN, isAutoOut: false, displayHm: '' };
+      }
+
+      const stdOutMin = parseHHmmMin(cfg && cfg.workEnd, 17 * 60);
+      const stdEndMs = dayAtMinMs(dayIso, stdOutMin);
+      const effOutMs = Math.max(inMs, stdEndMs);
+      return {
+        outMs: effOutMs,
+        isAutoOut: true,
+        displayHm: fmtHmFromMs(effOutMs)
+      };
     }
 
     /**
@@ -4220,7 +4260,8 @@
           const rec = attIdx[wName][day];
           if (rec.inMs) {
             presentDays++;
-            const ot = computeDayAttendanceOt(day, rec.inMs, rec.outMs, cfg);
+            const effOut = resolveEffectiveClockOut(day, rec.inMs, rec.outMs, rec.outRec, cfg);
+            const ot = computeDayAttendanceOt(day, rec.inMs, effOut.outMs, cfg);
             if (ot.isSunday) sundayPresentDays++;
             else weekdayPresentDays++;
             if (ot.hasCompletePair) {
@@ -5405,6 +5446,7 @@
               sundayOtMinutes: 0,
               totalOtMinutes: 0,
               netMinutes: 0,
+              autoOutDays: 0,
               missingOutDays: 0
             };
           }
@@ -5432,8 +5474,22 @@
             const leavePhotoBtns = (item.leaves || []).map(l => renderAttPhotoBtn(l)).join('');
 
             const inMs = item.clockIn ? parseTsLocalMs(item.clockIn.timestamp) : NaN;
-            const outMs = item.clockOut ? parseTsLocalMs(item.clockOut.timestamp) : NaN;
-            const ot = computeDayAttendanceOt(day, inMs, outMs, cfg);
+            const rawOutMs = item.clockOut ? parseTsLocalMs(item.clockOut.timestamp) : NaN;
+            const effOut = resolveEffectiveClockOut(day, inMs, rawOutMs, item.clockOut, cfg);
+            const ot = computeDayAttendanceOt(day, inMs, effOut.outMs, cfg);
+
+            let outCellHtml = '<span class="text-slate-400 font-normal">-</span>';
+            let outCsv = '-';
+            if (item.clockOut && !effOut.isAutoOut) {
+              outCellHtml = `🔴 ${formatTimeOnly(item.clockOut.timestamp)}${renderAttPhotoBtn(item.clockOut)}`;
+              outCsv = formatTimeOnly(item.clockOut.timestamp);
+            } else if (effOut.isAutoOut && isFinite(effOut.outMs)) {
+              outCellHtml = `<span class="text-amber-700 font-semibold">🤖 ${effOut.displayHm} น.</span><div class="text-[10px] text-amber-700 font-semibold">(ระบบลงให้)</div>`;
+              outCsv = `${effOut.displayHm} น. (ระบบลงให้)`;
+            } else if (item.clockIn) {
+              outCellHtml = '<span class="text-slate-400 font-normal">ยังไม่ลงกลับ</span>';
+              outCsv = 'ยังไม่ลงกลับ';
+            }
 
             let normalHtml = '-';
             let normalCsv = '-';
@@ -5450,7 +5506,7 @@
                 return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
               }).join(' ');
               normalCsv = item.leaves.map(l => l.action).join(', ');
-            } else if (item.clockIn && !item.clockOut) {
+            } else if (item.clockIn && !ot.hasCompletePair) {
               if (isSunDay) stSum.sundayDays++; else stSum.weekdayDays++;
               stSum.missingOutDays++;
               normalHtml = '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
@@ -5458,6 +5514,7 @@
               otHtml = '<span class="text-[11px] text-slate-400">รอลงกลับ</span>';
             } else if (ot.hasCompletePair) {
               if (ot.isSunday) stSum.sundayDays++; else stSum.weekdayDays++;
+              if (effOut.isAutoOut) stSum.autoOutDays++;
               stSum.normalMinutes += ot.normalMinutes;
               stSum.weekdayOtMinutes += ot.weekdayOtMinutes;
               stSum.sundayOtMinutes += ot.sundayOtMinutes;
@@ -5480,12 +5537,12 @@
                 normalHtml = `<div class="text-slate-400">0 ชม.</div><div class="text-[10px] text-rose-600 font-semibold">วันหยุด (คิด OT ทั้งวัน)</div>`;
                 otHtml = `
                   <div class="font-extrabold text-rose-700">☀️ ${fmtHoursThai(ot.sundayOtMinutes)}</div>
-                  <div class="text-[10px] text-rose-600 font-semibold">${fmtHoursDec(ot.sundayOtMinutes)} ชม. (OT วันอาทิตย์${ot.lunchMinutes > 0 ? ' หักเที่ยง' : ''})</div>
+                  <div class="text-[10px] text-rose-600 font-semibold">${fmtHoursDec(ot.sundayOtMinutes)} ชม. (OT วันอาทิตย์${ot.lunchMinutes > 0 ? ' หักเที่ยง' : ''}${effOut.isAutoOut ? ' · ระบบลงกลับให้' : ''})</div>
                 `;
               } else {
                 normalHtml = `
                   <div class="font-bold text-teal-800">${fmtHoursThai(ot.normalMinutes)}</div>
-                  <div class="text-[10px] text-slate-400">${fmtHoursDec(ot.normalMinutes)} ชม.${ot.lunchMinutes > 0 ? ' (หักพักเที่ยง)' : ''}</div>
+                  <div class="text-[10px] text-slate-400">${fmtHoursDec(ot.normalMinutes)} ชม.${ot.lunchMinutes > 0 ? ' (หักพักเที่ยง)' : ''}${effOut.isAutoOut ? ' · ระบบลงกลับให้' : ''}</div>
                 `;
                 if (ot.weekdayOtMinutes > 0) {
                   otHtml = `
@@ -5496,17 +5553,18 @@
               }
             }
 
+            const noteDisplay = uniqueNotes || (effOut.isAutoOut ? '(ระบบลงเวลาเลิกงานปกติให้หลัง 22:00 น.)' : '-');
             csvRows.push([
               day + (isSunDay ? ' (อาทิตย์)' : ''),
               item.name,
               item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-',
-              item.clockOut ? formatTimeOnly(item.clockOut.timestamp) : '-',
+              outCsv,
               normalCsv,
               otCsvWeekday,
               otCsvSunday,
               otCsvTotal,
               totalCsv,
-              uniqueNotes || '-'
+              noteDisplay
             ]);
 
             rowsHtml += `
@@ -5522,11 +5580,11 @@
                   ${item.clockIn ? `🟢 ${formatTimeOnly(item.clockIn.timestamp)}${renderAttPhotoBtn(item.clockIn)}` : '<span class="text-slate-400 font-normal">-</span>'}
                 </td>
                 <td class="px-3 py-2 text-rose-700 font-semibold">
-                  ${item.clockOut ? `🔴 ${formatTimeOnly(item.clockOut.timestamp)}${renderAttPhotoBtn(item.clockOut)}` : (item.clockIn ? '<span class="text-slate-400 font-normal">ยังไม่ลงกลับ</span>' : '<span class="text-slate-400 font-normal">-</span>')}
+                  ${outCellHtml}
                 </td>
                 <td class="px-2.5 py-2 text-center text-xs font-medium">${normalHtml}${leavePhotoBtns}</td>
                 <td class="px-2.5 py-2 text-center text-xs ${ot.totalOtMinutes > 0 ? (ot.isSunday ? 'bg-rose-50/70' : 'bg-orange-50/70') : ''}">${otHtml}</td>
-                <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(uniqueNotes || '-')}</td>
+                <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(noteDisplay)}</td>
               </tr>
             `;
           });
@@ -5549,13 +5607,14 @@
             fmtHoursDec(s.sundayOtMinutes),
             fmtHoursDec(s.totalOtMinutes),
             fmtHoursDec(s.netMinutes),
-            s.missingOutDays || 0
+            s.autoOutDays || 0
           ]);
           return `
             <tr class="hover:bg-slate-50">
               <td class="px-3 py-2 font-semibold text-slate-800">
                 👷 ${escapeHtml(s.name)}
-                ${s.missingOutDays > 0 ? `<div class="text-[10px] text-amber-600 font-normal">⚠️ ลืมลงกลับ ${s.missingOutDays} วัน (ไม่นับในยอด ชม.)</div>` : ''}
+                ${s.autoOutDays > 0 ? `<div class="text-[10px] text-amber-700 font-normal">🤖 ระบบลงเวลากลับให้ ${s.autoOutDays} วัน (เลิกปกติ ${escapeHtml(cfg.workEnd)} น.)</div>` : ''}
+                ${s.missingOutDays > 0 ? `<div class="text-[10px] text-blue-600 font-normal">⏳ กำลังปฏิบัติงานวันนี้ (${s.missingOutDays})</div>` : ''}
               </td>
               <td class="px-2 py-2 text-center text-xs font-semibold text-slate-700">${s.weekdayDays + s.sundayDays} วัน<div class="text-[10px] text-slate-400">จ.–ส. ${s.weekdayDays}${s.sundayDays ? ` · <span class="text-rose-600 font-semibold">อา. ${s.sundayDays}</span>` : ''}</div></td>
               <td class="px-2 py-2 text-center text-xs ${s.leaveDays ? 'text-amber-700 font-bold' : 'text-slate-400'}">${s.leaveDays || '-'}</td>
@@ -5599,7 +5658,8 @@
               <b>📐 กติกาคำนวณ OT (แบบ A — ยึดเวลาลงชื่อ มา/กลับ):</b>
               วันจันทร์–เสาร์ นับ OT ทันทีหลังเวลาเลิกงานมาตรฐาน <b>${escapeHtml(cfg.workEnd)} น.</b> (ไม่มีเวลาพักก่อน OT) ·
               วันหยุดประจำสัปดาห์คือ <b>วันอาทิตย์วันเดียว</b> นับเป็น OT ทั้งวัน ·
-              หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b> อัตโนมัติเฉพาะช่วงที่ทำงานคร่อมเวลาพัก
+              หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b> อัตโนมัติเฉพาะช่วงที่ทำงานคร่อมเวลาพัก ·
+              หลัง <b>22:00 น.</b> หากไม่ลงเวลากลับ ระบบจะลงเวลาเลิกงานมาตรฐาน (<b>${escapeHtml(cfg.workEnd)} น.</b>) ให้อัตโนมัติพร้อมระบุ <b>(ระบบลงให้)</b>
             </div>
           </div>
 
@@ -5653,7 +5713,7 @@
 
         REPORT.otSummaryCsvExport = {
           filename: 'OT_Summary_By_Staff',
-          headers: ['ชื่อช่าง', 'วันทำงาน (จ.-ส.)', 'วันทำงาน (อาทิตย์)', 'วันลา', 'ชั่วโมงปกติ (ชม.)', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT สุทธิ (ชม.)', 'รวมชั่วโมงทั้งหมด (ชม.)', 'วันลืมลงกลับ'],
+          headers: ['ชื่อช่าง', 'วันทำงาน (จ.-ส.)', 'วันทำงาน (อาทิตย์)', 'วันลา', 'ชั่วโมงปกติ (ชม.)', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT สุทธิ (ชม.)', 'รวมชั่วโมงทั้งหมด (ชม.)', 'วันระบบลงกลับให้'],
           rows: otSummaryCsvRows
         };
         REPORT.csvExport = {

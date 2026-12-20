@@ -1391,6 +1391,12 @@ function sendDailyScheduleSummary() {
 
 function runPeriodicTaskAlerts() {
   const settings = getSettingsMap_();
+
+  // ลงเวลาเลิกงานอัตโนมัติหลัง 22:00 น. ให้พนักงานที่กด "มา" แต่ลืมกด "กลับ" (ไม่ต้องพึ่ง LINE Push)
+  try {
+    if (typeof maybeAutoClockOutMissingStaff_ === 'function') maybeAutoClockOutMissingStaff_(settings);
+  } catch (e) {}
+
   if (!isLinePushActive_(settings)) return;
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
