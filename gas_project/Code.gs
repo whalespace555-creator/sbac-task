@@ -905,6 +905,87 @@ function cleanupOrphanSubTasks() {
   return { success: true, removed: removed };
 }
 
+/**
+ * ตรวจสอบ (ยังไม่ลบ) รายการในชีต Attendance ของคนที่ไม่มีชื่ออยู่ในทีมงานปัจจุบัน (Staff ที่ is_active = TRUE)
+ * กดรันใน Apps Script เพื่อดูรายชื่อและจำนวนแถวก่อนตัดสินใจลบจริง
+ */
+function previewNonStaffAttendance() {
+  return cleanupNonStaffAttendanceCore_(true);
+}
+
+/**
+ * ลบข้อมูลในชีต Attendance ของคนที่ไม่มีชื่ออยู่ในทีมงานปัจจุบัน (Staff ที่ is_active = TRUE) ออกทั้งหมด
+ * หมายเหตุ: กดรันเองเฉพาะในโปรเจกต์ Apps Script ของหน่วยงานที่ต้องการล้าง (เช่น SBAC) — ไม่ทำงานอัตโนมัติ
+ */
+function cleanupNonStaffAttendance() {
+  return cleanupNonStaffAttendanceCore_(false);
+}
+
+function cleanupNonStaffAttendanceCore_(dryRun) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active));
+  const activeNameSet = {};
+  const activeLineSet = {};
+  activeStaff.forEach(s => {
+    const nm = String(s.name || '').trim().toLowerCase();
+    const uid = String(s.line_user_id || '').trim();
+    if (nm) activeNameSet[nm] = true;
+    if (uid) activeLineSet[uid] = true;
+  });
+
+  if (Object.keys(activeNameSet).length === 0) {
+    throw new Error('ไม่พบรายชื่อทีมงานที่ใช้งานอยู่ (is_active = TRUE) ในชีต Staff — ยกเลิกเพื่อความปลอดภัย');
+  }
+
+  const attSheet = ss.getSheetByName(SHEETS.ATTENDANCE);
+  if (!attSheet || attSheet.getLastRow() <= 1) {
+    Logger.log('ชีต Attendance ยังไม่มีข้อมูล');
+    return { success: true, dryRun: Boolean(dryRun), removed: 0, removedByName: {} };
+  }
+
+  const data = attSheet.getDataRange().getValues();
+  const removedByName = {};
+  let removed = 0;
+  let kept = 0;
+
+  for (let r = data.length - 1; r >= 1; r--) {
+    const staffName = String(data[r][1] || '').trim();
+    const lineUid = String(data[r][2] || '').trim();
+    const isCurrentStaff = Boolean(
+      (staffName && activeNameSet[staffName.toLowerCase()]) ||
+      (lineUid && activeLineSet[lineUid])
+    );
+    if (isCurrentStaff) {
+      kept++;
+      continue;
+    }
+    const label = staffName || '(ไม่ระบุชื่อ)';
+    removedByName[label] = (removedByName[label] || 0) + 1;
+    if (!dryRun) {
+      attSheet.deleteRow(r + 1);
+    }
+    removed++;
+  }
+
+  if (!dryRun && removed > 0) {
+    invalidateStaffWorkloadCache_();
+  }
+
+  const summaryNames = Object.keys(removedByName).map(k => k + ' (' + removedByName[k] + ' แถว)').join(', ');
+  Logger.log(
+    (dryRun ? '[PREVIEW — ยังไม่ลบจริง] ' : '[ลบเรียบร้อย] ') +
+    'พบข้อมูลนอกรายชื่อทีมงานปัจจุบัน ' + removed + ' แถว (คงเหลือของทีมงานปัจจุบัน ' + kept + ' แถว)' +
+    (summaryNames ? ' | รายชื่อ: ' + summaryNames : '')
+  );
+  return {
+    success: true,
+    dryRun: Boolean(dryRun),
+    removed: removed,
+    kept: kept,
+    removedByName: removedByName
+  };
+}
+
 function getActiveMainTaskIdMap_() {
   const map = {};
   getSheetObjects_(SHEETS.MAIN_TASKS).forEach(m => {
