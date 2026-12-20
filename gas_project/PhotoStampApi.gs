@@ -55,6 +55,7 @@ function handlePhotoStampPost_(body) {
       displayName: auth.displayName || (staffRec ? staffRec.name : auth.lineUserId),
       staffName: isActiveStaff ? staffRec.name : (auth.displayName || auth.lineUserId),
       role: isActiveStaff ? String(staffRec.role || 'STAFF').toUpperCase() : 'STAFF',
+      payType: isActiveStaff ? normalizePayType_(staffRec.pay_type) : 'MONTHLY_OT',
       isLinked: isActiveStaff,
       allowed: allowed
     };
@@ -210,8 +211,9 @@ function psGetSharedBootstrapBundle_() {
       const role = String(s[2] || 'STAFF').trim().toUpperCase();
       const active = isTrue_(s[6]);
       const lineUid = String(s[7] || '').trim();
+      const payType = normalizePayType_(s[8]);
       if (lineUid) {
-        staffByLineId[lineUid] = { staff_id: String(s[0] || ''), name: name, role: role, is_active: active };
+        staffByLineId[lineUid] = { staff_id: String(s[0] || ''), name: name, role: role, pay_type: payType, is_active: active };
       }
       if (active && lineUid) {
         linkedStaff.push({
@@ -875,8 +877,14 @@ function psHandleComplete_(body, settings, actor) {
       let effOutTime = '';
       let savedTimestamp = nowStr;
       let extraNoteTag = '';
+      const staffOtEligible = isOtEligiblePayType_(actor.payType);
 
-      if (actionType === 'กลับ' && (isSunday || isAfterWorkEnd)) {
+      if (actionType === 'กลับ' && !staffOtEligible) {
+        otClaimType = 'NO_OT_STAFF';
+        otStatus = 'NONE';
+        effOutTime = nowHm;
+        savedTimestamp = nowStr;
+      } else if (actionType === 'กลับ' && (isSunday || isAfterWorkEnd)) {
         if (reqOtClaim === 'FORGOT_NORMAL') {
           otClaimType = 'FORGOT_NORMAL';
           otStatus = 'REJECTED';

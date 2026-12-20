@@ -140,7 +140,7 @@
           เข้าสู่ระบบ
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
-          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v3.5.2</span>
+          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v3.6.1</span>
         </p>
       </form>
     </div>
@@ -162,7 +162,7 @@
               <span id="navUserName">-</span>
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v3.5.2</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v3.6.1</span>
             </div>
           </div>
         </div>
@@ -1235,7 +1235,16 @@
               <input id="sfLineUserId" type="text" placeholder="เช่น U1234abcd..."
                 class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white">
             </div>
-            <div class="sm:col-span-6 flex items-center gap-2">
+            <div class="sm:col-span-3">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">💼 ประเภทการจ้างงาน / สิทธิ์ OT (สำหรับรายงาน HR)</label>
+              <select id="sfPayType" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white font-medium">
+                <option value="MONTHLY_OT">💼 ประจำรายเดือน (มี OT)</option>
+                <option value="MONTHLY_NO_OT">📋 ประจำรายเดือน (ไม่มี OT)</option>
+                <option value="DAILY_OT">🛠️ รายวัน (มี OT)</option>
+                <option value="HOURLY_NO_OT">⏱️ รายชั่วโมง (ไม่มี OT)</option>
+              </select>
+            </div>
+            <div class="sm:col-span-3 flex items-center gap-2">
               <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap cursor-pointer">
                 <input id="sfActive" type="checkbox" checked class="w-4 h-4 accent-emerald-600"> ใช้งาน
               </label>
@@ -1253,6 +1262,7 @@
                 <tr>
                   <th class="px-3 py-2">ชื่อผู้ใช้งาน</th>
                   <th class="px-3 py-2">สิทธิ์</th>
+                  <th class="px-3 py-2">ประเภทจ้าง / OT</th>
                   <th class="px-3 py-2">PIN</th>
                   <th class="px-3 py-2">LINE User ID</th>
                   <th class="px-3 py-2">สถานะ</th>
@@ -3544,6 +3554,34 @@
       }
     }
 
+    const PAY_TYPE_META = {
+      MONTHLY_OT: { label: 'ประจำ (มี OT)', fullLabel: 'ประจำรายเดือน (มี OT)', cls: 'bg-blue-100 text-blue-800', otEligible: true },
+      MONTHLY_NO_OT: { label: 'ประจำ (ไม่มี OT)', fullLabel: 'ประจำรายเดือน (ไม่มี OT)', cls: 'bg-slate-200 text-slate-700', otEligible: false },
+      DAILY_OT: { label: 'รายวัน (มี OT)', fullLabel: 'รายวัน (มี OT)', cls: 'bg-teal-100 text-teal-800', otEligible: true },
+      HOURLY_NO_OT: { label: 'รายชั่วโมง', fullLabel: 'รายชั่วโมง (ไม่มี OT)', cls: 'bg-violet-100 text-violet-800', otEligible: false }
+    };
+
+    function normalizeStaffPayType(raw) {
+      const s = String(raw || '').trim().toUpperCase();
+      return PAY_TYPE_META[s] ? s : 'MONTHLY_OT';
+    }
+
+    function getStaffPayTypeByName(name) {
+      const nm = String(name || '').trim();
+      const found = (STATE.staffList || []).find(s => String(s.name || '').trim() === nm)
+        || (STATE.adminStaffList || []).find(s => String(s.name || '').trim() === nm);
+      return normalizeStaffPayType(found && found.pay_type);
+    }
+
+    function isPayTypeOtEligible(payType) {
+      return Boolean((PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT).otEligible);
+    }
+
+    function renderPayTypeBadge(payType) {
+      const meta = PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT;
+      return `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.cls}">${escapeHtml(meta.label)}</span>`;
+    }
+
     function renderAdminStaffTable(list) {
       STATE.adminStaffList = list || [];
       const tbody = document.getElementById('staffTableBody');
@@ -3551,6 +3589,7 @@
         <tr>
           <td class="px-3 py-2 font-medium">${escapeHtml(s.name)}</td>
           <td class="px-3 py-2">${s.role === 'ADMIN' ? '<span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">🛡️ Admin</span>' : (s.role === 'SUPERVISOR' ? '<span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">👑 หัวหน้างาน</span>' : (s.role === 'HOUSEKEEPER' ? '<span class="text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold">🧹 แม่บ้าน</span>' : '<span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700">👷 ผู้ปฏิบัติงาน</span>'))}</td>
+          <td class="px-3 py-2">${renderPayTypeBadge(s.pay_type)}</td>
           <td class="px-3 py-2 font-mono text-slate-600">${escapeHtml(s.pin)}</td>
           <td class="px-3 py-2 font-mono text-xs text-emerald-700">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
           <td class="px-3 py-2">${(s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
@@ -3601,6 +3640,7 @@
       document.getElementById('sfRole').value = s.role;
       document.getElementById('sfPin').value = s.pin;
       document.getElementById('sfLineUserId').value = s.line_user_id || '';
+      if (document.getElementById('sfPayType')) document.getElementById('sfPayType').value = normalizeStaffPayType(s.pay_type);
       document.getElementById('sfActive').checked = (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE');
     }
 
@@ -3610,6 +3650,7 @@
       document.getElementById('sfRole').value = 'STAFF';
       document.getElementById('sfPin').value = '';
       document.getElementById('sfLineUserId').value = '';
+      if (document.getElementById('sfPayType')) document.getElementById('sfPayType').value = 'MONTHLY_OT';
       document.getElementById('sfActive').checked = true;
     }
 
@@ -3623,6 +3664,7 @@
           role: document.getElementById('sfRole').value,
           pin: document.getElementById('sfPin').value.trim(),
           line_user_id: document.getElementById('sfLineUserId').value.trim(),
+          pay_type: (document.getElementById('sfPayType') && document.getElementById('sfPayType').value) || 'MONTHLY_OT',
           is_active: document.getElementById('sfActive').checked
         });
         resetStaffForm();
@@ -3687,6 +3729,7 @@
       workHoursConfig: { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' },
       workplaceGeo: { lat: null, lng: null, radiusM: 500 },
       otFilter: 'ALL',
+      payTypeFilter: 'ALL',
       galleryItems: [],
       galleryStepFilter: 'ALL',
       csvExport: { filename: 'report.csv', headers: [], rows: [] }
@@ -3942,22 +3985,28 @@
      * หากช่างลงเวลา "มา" แต่ยังไม่ลงเวลา "กลับ" -> ถือว่าเลิกงานตามเวลาเลิกงานมาตรฐานในระบบ (เช่น 17:00 น.)
      * พร้อมธง isAutoOut = true เพื่อให้แสดงวงเล็บ "(ระบบลงให้)" ชัดเจน
      */
-    function resolveEffectiveClockOut(dayIso, inMs, outMs, outRec, cfg, nowRef) {
+    function resolveEffectiveClockOut(dayIso, inMs, outMs, outRec, cfg, nowRef, payType) {
       if (isFinite(outMs) && isFinite(inMs) && outMs >= inMs) {
         return {
           outMs,
           isAutoOut: isAutoClockOutRecord(outRec),
+          isHourlyMissingOut: false,
           displayHm: fmtHmFromMs(outMs)
         };
       }
-      if (!isFinite(inMs)) return { outMs: NaN, isAutoOut: false, displayHm: '' };
+      if (!isFinite(inMs)) return { outMs: NaN, isAutoOut: false, isHourlyMissingOut: false, displayHm: '' };
 
       const now = nowRef instanceof Date ? nowRef : new Date();
       const todayIso = toIsoDateLocal(now);
       const nowMins = now.getHours() * 60 + now.getMinutes();
       const shouldAutoClose = Boolean(dayIso && (dayIso < todayIso || (dayIso === todayIso && nowMins >= 22 * 60)));
       if (!shouldAutoClose) {
-        return { outMs: NaN, isAutoOut: false, displayHm: '' };
+        return { outMs: NaN, isAutoOut: false, isHourlyMissingOut: false, displayHm: '' };
+      }
+
+      // พนักงานรายชั่วโมง (HOURLY_NO_OT): ไม่เดาเวลาเลิก 17:00 ให้ -> แจ้งเตือนรอหัวหน้ากรอกเวลาออกจริง
+      if (String(payType || '').toUpperCase() === 'HOURLY_NO_OT') {
+        return { outMs: NaN, isAutoOut: false, isHourlyMissingOut: true, displayHm: '' };
       }
 
       const stdOutMin = parseHHmmMin(cfg && cfg.workEnd, 17 * 60);
@@ -3966,6 +4015,7 @@
       return {
         outMs: effOutMs,
         isAutoOut: true,
+        isHourlyMissingOut: false,
         displayHm: fmtHmFromMs(effOutMs)
       };
     }
@@ -4007,21 +4057,24 @@
      * - สถานะ OT: REJECTED (ไม่คิด OT / ลืมกดกลับ), APPROVED, ADJUSTED, PENDING, NONE
      * - Red-Flag: กดนอกพื้นที่ GPS (> รัศมีที่ตั้งไว้) / ไม่มีพิกัด GPS / ไม่มีบันทึกอัปเดตงานใน TaskLogs ช่วง OT
      */
-    function evaluateOtGovernance(dayIso, staffName, clockOutRec, effOut, ot, cfg, allLogs, wpGeo) {
+    function evaluateOtGovernance(dayIso, staffName, clockOutRec, effOut, ot, cfg, allLogs, wpGeo, payType) {
+      const pt = String(payType || 'MONTHLY_OT').trim().toUpperCase();
+      const otEligible = (pt !== 'MONTHLY_NO_OT' && pt !== 'HOURLY_NO_OT');
       const claimType = String((clockOutRec && clockOutRec.ot_claim_type) || '').trim().toUpperCase();
       const rawStatus = String((clockOutRec && clockOutRec.ot_status) || '').trim().toUpperCase();
       const approvedBy = String((clockOutRec && clockOutRec.ot_approved_by) || '').trim();
       const approvedAt = String((clockOutRec && clockOutRec.ot_approved_at) || '').trim();
       const rawTs = String((clockOutRec && clockOutRec.raw_timestamp) || '').trim();
 
-      const isRejected = (rawStatus === 'REJECTED' || claimType === 'FORGOT_NORMAL');
-      const isApproved = (rawStatus === 'APPROVED' || rawStatus === 'ADJUSTED');
-      const effectiveOtMinutes = isRejected ? 0 : (ot && ot.hasCompletePair ? ot.totalOtMinutes : 0);
-      const effectiveWeekdayOt = isRejected ? 0 : (ot && ot.hasCompletePair ? ot.weekdayOtMinutes : 0);
-      const effectiveSundayOt = isRejected ? 0 : (ot && ot.hasCompletePair ? ot.sundayOtMinutes : 0);
+      const isRejected = !otEligible ? false : (rawStatus === 'REJECTED' || claimType === 'FORGOT_NORMAL');
+      const isApproved = otEligible && (rawStatus === 'APPROVED' || rawStatus === 'ADJUSTED');
+      const effectiveOtMinutes = (!otEligible || isRejected) ? 0 : (ot && ot.hasCompletePair ? ot.totalOtMinutes : 0);
+      const effectiveWeekdayOt = (!otEligible || isRejected) ? 0 : (ot && ot.hasCompletePair ? ot.weekdayOtMinutes : 0);
+      const effectiveSundayOt = (!otEligible || isRejected) ? 0 : (ot && ot.hasCompletePair ? ot.sundayOtMinutes : 0);
 
       let status = 'NONE';
-      if (isRejected) status = 'REJECTED';
+      if (!otEligible) status = 'NO_OT_STAFF';
+      else if (isRejected) status = 'REJECTED';
       else if (effectiveOtMinutes > 0) {
         if (rawStatus === 'ADJUSTED') status = 'ADJUSTED';
         else if (rawStatus === 'APPROVED') status = 'APPROVED';
@@ -4037,15 +4090,16 @@
       }
 
       const radiusM = (wpGeo && wpGeo.radiusM) ? Number(wpGeo.radiusM) : 500;
-      if (effectiveOtMinutes > 0 && !effOut.isAutoOut) {
-        if (wpGeo && wpGeo.lat !== null && wpGeo.lng !== null) {
-          if (gpsDistanceM === null) {
-            redFlags.push('🚩 ไม่มีพิกัด GPS ตอนกดกลับ');
-          } else if (gpsDistanceM > radiusM) {
-            redFlags.push(`🚩 นอกพื้นที่ (ห่าง ${gpsDistanceM.toLocaleString()} ม.)`);
-          }
+      // ตรวจ Red-Flag GPS นอกพื้นที่สำหรับทุกคน (รวมพนักงานรายชั่วโมง) เมื่อมีการกดกลับจริง
+      if (clockOutRec && !effOut.isAutoOut && wpGeo && wpGeo.lat !== null && wpGeo.lng !== null) {
+        if (gpsDistanceM !== null && gpsDistanceM > radiusM) {
+          redFlags.push(`🚩 นอกพื้นที่ (ห่าง ${gpsDistanceM.toLocaleString()} ม.)`);
+        } else if (gpsDistanceM === null && effectiveOtMinutes > 0) {
+          redFlags.push('🚩 ไม่มีพิกัด GPS ตอนกดกลับ');
         }
-        // เช็กว่ามีบันทึกอัปเดตใบงานช่วง OT หรือไม่
+      }
+      // ตรวจ Red-Flag ไม่มีบันทึกใบงานช่วง OT (เฉพาะกลุ่มที่มี OT)
+      if (otEligible && effectiveOtMinutes > 0 && !effOut.isAutoOut) {
         const workEndMin = parseHHmmMin(cfg && cfg.workEnd, 17 * 60);
         const hasOtTaskLog = (allLogs || []).some(l => {
           if (String(l.updated_by || '').trim() !== staffName) return false;
@@ -4067,6 +4121,7 @@
 
       return {
         status,
+        otEligible,
         claimType,
         approvedBy,
         approvedAt,
@@ -4168,7 +4223,9 @@
      * 1) จันทร์–เสาร์: นับ OT ทันทีหลังเวลาเลิกงานมาตรฐาน (WORK_END_TIME เช่น 17:00 น. ไม่มีเวลาพักก่อน OT)
      * 2) วันอาทิตย์ (วันหยุดประจำสัปดาห์วันเดียว): นับเป็น OT ทั้งวัน (หักพักเที่ยงเฉพาะช่วงที่คร่อมเวลาพักเที่ยง)
      */
-    function computeDayAttendanceOt(dayIso, inMs, outMs, cfg) {
+    function computeDayAttendanceOt(dayIso, inMs, outMs, cfg, payType) {
+      const pt = String(payType || 'MONTHLY_OT').trim().toUpperCase();
+      const otEligible = (pt !== 'MONTHLY_NO_OT' && pt !== 'HOURLY_NO_OT');
       const p = String(dayIso || '').split('-').map(Number);
       const isSunday = (p.length === 3 && !isNaN(p[0]) && !isNaN(p[1]) && !isNaN(p[2]))
         ? (new Date(p[0], p[1] - 1, p[2]).getDay() === 0)
@@ -4176,6 +4233,7 @@
       if (!isFinite(inMs) || !isFinite(outMs) || outMs <= inMs) {
         return {
           isSunday,
+          otEligible,
           hasCompletePair: false,
           rawMinutes: 0,
           lunchMinutes: 0,
@@ -4199,9 +4257,26 @@
       const netMs = afterLunch.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
       const netMinutes = Math.round(netMs / 60000);
 
+      // พนักงานกลุ่มไม่มี OT (ประจำไม่มี OT / รายชั่วโมง) -> นับชั่วโมงทำงานสุทธิทั้งหมดเป็นชั่วโมงปกติ ไม่มี OT
+      if (!otEligible) {
+        return {
+          isSunday,
+          otEligible: false,
+          hasCompletePair: true,
+          rawMinutes,
+          lunchMinutes,
+          netMinutes,
+          normalMinutes: netMinutes,
+          weekdayOtMinutes: 0,
+          sundayOtMinutes: 0,
+          totalOtMinutes: 0
+        };
+      }
+
       if (isSunday) {
         return {
           isSunday: true,
+          otEligible: true,
           hasCompletePair: true,
           rawMinutes,
           lunchMinutes,
@@ -4223,6 +4298,7 @@
 
       return {
         isSunday: false,
+        otEligible: true,
         hasCompletePair: true,
         rawMinutes,
         lunchMinutes,
@@ -4486,9 +4562,10 @@
           const rec = attIdx[wName][day];
           if (rec.inMs) {
             presentDays++;
-            const effOut = resolveEffectiveClockOut(day, rec.inMs, rec.outMs, rec.outRec, cfg);
-            const ot = computeDayAttendanceOt(day, rec.inMs, effOut.outMs, cfg);
-            const gov = evaluateOtGovernance(day, wName, rec.outRec, effOut, ot, cfg, allLogs, REPORT.workplaceGeo);
+            const wPayType = getStaffPayTypeByName(wName);
+            const effOut = resolveEffectiveClockOut(day, rec.inMs, rec.outMs, rec.outRec, cfg, null, wPayType);
+            const ot = computeDayAttendanceOt(day, rec.inMs, effOut.outMs, cfg, wPayType);
+            const gov = evaluateOtGovernance(day, wName, rec.outRec, effOut, ot, cfg, allLogs, REPORT.workplaceGeo, wPayType);
             if (ot.isSunday) sundayPresentDays++;
             else weekdayPresentDays++;
             if (ot.hasCompletePair) {
@@ -4738,7 +4815,12 @@
 
       document.getElementById('rptDocOrg').textContent = STATE.orgName;
       document.getElementById('rptDocTitle').textContent = titles[REPORT.activeTab] || titles.executive;
-      document.getElementById('rptDocPeriod').textContent = 'ช่วงเวลา: ' + (periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด');
+      const scopeExtras = [];
+      if (stFilter) scopeExtras.push('พนักงาน: ' + stFilter);
+      if (REPORT.activeTab === 'attendance' && REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && PAY_TYPE_META[REPORT.payTypeFilter]) {
+        scopeExtras.push('ประเภท: ' + PAY_TYPE_META[REPORT.payTypeFilter].fullLabel);
+      }
+      document.getElementById('rptDocPeriod').textContent = 'ช่วงเวลา: ' + (periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด') + (scopeExtras.length ? ('  |  ' + scopeExtras.join('  |  ')) : '');
       document.getElementById('rptDocPrintedAt').textContent = 'วันที่ออกรายงาน: ' + new Date().toLocaleString('th-TH');
       document.getElementById('rptDocPrintedBy').textContent = 'ผู้ออกรายงาน: ' + (STATE.user ? STATE.user.name : '-');
 
@@ -5613,6 +5695,9 @@
         const attFiltered = (REPORT.attendance || []).filter(a => {
           if (!isDateInReportRange(a.timestamp)) return false;
           if (stFilter && a.staff_name !== stFilter) return false;
+          if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL') {
+            if (getStaffPayTypeByName(a.staff_name) !== REPORT.payTypeFilter) return false;
+          }
           return true;
         });
 
@@ -5659,15 +5744,21 @@
           return ` <button onclick="openLightbox('${escapeAttr(rec.thumbUrl)}','${escapeAttr(rec.viewUrl)}')" class="no-print ml-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 ดูภาพ</button>`;
         };
 
-        // รวมยอด OT และเวลาทำงานปกติรายบุคคลในช่วงเวลาที่เลือก (แยก OT อนุมัติแล้ว vs OT รอตรวจ)
+        // รวมยอดมาทำงาน วันลา (แยกป่วย/กิจ/อื่นๆ) และ OT รายบุคคลสำหรับฝ่ายบุคคล (HR)
         const staffOtSummary = {};
         const ensureStaffSum = (nm) => {
           if (!staffOtSummary[nm]) {
+            const pt = getStaffPayTypeByName(nm);
             staffOtSummary[nm] = {
               name: nm,
+              payType: pt,
+              otEligible: isPayTypeOtEligible(pt),
               weekdayDays: 0,
               sundayDays: 0,
               leaveDays: 0,
+              sickLeaveDays: 0,
+              personalLeaveDays: 0,
+              otherLeaveDays: 0,
               otDays: 0,
               normalMinutes: 0,
               weekdayOtMinutes: 0,
@@ -5678,6 +5769,7 @@
               netMinutes: 0,
               autoOutDays: 0,
               missingOutDays: 0,
+              hourlyMissingOutDays: 0,
               flaggedDays: 0
             };
           }
@@ -5706,17 +5798,19 @@
           const dayEntries = [];
           staffListDay.forEach(item => {
             const stSum = ensureStaffSum(item.name);
+            const stPayType = stSum.payType;
+            const stPayMeta = PAY_TYPE_META[stPayType] || PAY_TYPE_META.MONTHLY_OT;
             const uniqueNotes = Array.from(new Set(item.notes)).join(' | ');
             const leavePhotoBtns = (item.leaves || []).map(l => renderAttPhotoBtn(l)).join('');
 
             const inMs = item.clockIn ? parseTsLocalMs(item.clockIn.timestamp) : NaN;
             const rawOutMs = item.clockOut ? parseTsLocalMs(item.clockOut.timestamp) : NaN;
-            const effOut = resolveEffectiveClockOut(day, inMs, rawOutMs, item.clockOut, cfg);
-            const ot = computeDayAttendanceOt(day, inMs, effOut.outMs, cfg);
-            const gov = evaluateOtGovernance(day, item.name, item.clockOut, effOut, ot, cfg, REPORT.logs, REPORT.workplaceGeo);
+            const effOut = resolveEffectiveClockOut(day, inMs, rawOutMs, item.clockOut, cfg, null, stPayType);
+            const ot = computeDayAttendanceOt(day, inMs, effOut.outMs, cfg, stPayType);
+            const gov = evaluateOtGovernance(day, item.name, item.clockOut, effOut, ot, cfg, REPORT.logs, REPORT.workplaceGeo, stPayType);
 
             const isPending = gov.status === 'PENDING';
-            const isFlagged = gov.redFlags.length > 0;
+            const isFlagged = gov.redFlags.length > 0 || effOut.isHourlyMissingOut;
             if (isPending) pendingRowCount++;
             if (isFlagged) { flaggedRowCount++; stSum.flaggedDays++; }
 
@@ -5738,6 +5832,9 @@
             } else if (effOut.isAutoOut && isFinite(effOut.outMs)) {
               outCellHtml = `<span class="text-amber-700 font-semibold">🤖 ${effOut.displayHm} น.</span><div class="text-[10px] text-amber-700 font-semibold">(ระบบลงให้)</div>`;
               outCsv = `${effOut.displayHm} น. (ระบบลงให้)`;
+            } else if (effOut.isHourlyMissingOut) {
+              outCellHtml = `<span class="text-rose-700 font-bold">⚠️ ลืมลงกลับ</span><div class="text-[10px] text-rose-600">(รายชั่วโมง — รอหัวหน้าแก้เวลา)</div>`;
+              outCsv = 'ลืมลงกลับ (รอหัวหน้าแก้เวลา)';
             } else if (item.clockIn) {
               outCellHtml = '<span class="text-slate-400 font-normal">ยังไม่ลงกลับ</span>';
               outCsv = 'ยังไม่ลงกลับ';
@@ -5749,11 +5846,17 @@
             let otCsvWeekday = '0.0';
             let otCsvSunday = '0.0';
             let otCsvTotal = '0.0';
-            let otStatusCsv = '-';
+            let otStatusCsv = stSum.otEligible ? '-' : 'ไม่มี OT (ตามประเภทพนักงาน)';
             let totalCsv = '-';
+            const attIdVal = item.clockOut ? String(item.clockOut.att_id || '') : '';
+            const curOutHm = effOut.displayHm || cfg.workEnd;
 
             if (!item.clockIn && item.leaves && item.leaves.length) {
               stSum.leaveDays++;
+              const firstLeave = String(item.leaves[0].action || '').trim();
+              if (firstLeave === 'ลาป่วย') stSum.sickLeaveDays++;
+              else if (firstLeave === 'ลากิจ') stSum.personalLeaveDays++;
+              else stSum.otherLeaveDays++;
               normalHtml = item.leaves.map(l => {
                 const icon = l.action === 'ลาป่วย' ? '🤒' : (l.action === 'ลากิจ' ? '📝' : '📌');
                 return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
@@ -5761,10 +5864,19 @@
               normalCsv = item.leaves.map(l => l.action).join(', ');
             } else if (item.clockIn && !ot.hasCompletePair) {
               if (isSunDay) stSum.sundayDays++; else stSum.weekdayDays++;
-              stSum.missingOutDays++;
-              normalHtml = '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
-              normalCsv = 'ยังไม่ลงกลับ';
-              otHtml = '<span class="text-[11px] text-slate-400">รอลงกลับ</span>';
+              if (effOut.isHourlyMissingOut) {
+                stSum.hourlyMissingOutDays++;
+                normalHtml = '<span class="text-rose-700 font-bold">⚠️ รอใส่เวลาออก</span>';
+                normalCsv = 'รอหัวหน้าแก้เวลา';
+                otHtml = (canApproveOt
+                  ? `<div class="text-[10px] text-violet-700 font-semibold mb-1">ไม่มี OT (รายชั่วโมง)</div><button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(cfg.workEnd)}')" class="no-print px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ ใส่เวลาออกจริง</button>`
+                  : '<span class="text-[11px] text-rose-600">รอหัวหน้าใส่เวลา</span>');
+              } else {
+                stSum.missingOutDays++;
+                normalHtml = '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
+                normalCsv = 'ยังไม่ลงกลับ';
+                otHtml = '<span class="text-[11px] text-slate-400">รอลงกลับ</span>';
+              }
             } else if (ot.hasCompletePair) {
               if (ot.isSunday) stSum.sundayDays++; else stSum.weekdayDays++;
               if (effOut.isAutoOut) stSum.autoOutDays++;
@@ -5791,7 +5903,12 @@
               otCsvTotal = fmtHoursDec(gov.effectiveOtMinutes);
               totalCsv = fmtHoursDec(rowNetMin);
 
-              if (ot.isSunday) {
+              if (!stSum.otEligible) {
+                normalHtml = `
+                  <div class="font-bold text-teal-800">${fmtHoursThai(ot.normalMinutes)}</div>
+                  <div class="text-[10px] text-slate-400">${fmtHoursDec(ot.normalMinutes)} ชม.${ot.lunchMinutes > 0 ? ' (หักพักเที่ยง)' : ''}${effOut.isAutoOut ? ' · ระบบลงกลับให้' : ''}</div>
+                `;
+              } else if (ot.isSunday) {
                 normalHtml = `<div class="text-slate-400">0 ชม.</div><div class="text-[10px] text-rose-600 font-semibold">วันหยุด</div>`;
               } else {
                 normalHtml = `
@@ -5800,48 +5917,52 @@
                 `;
               }
 
-              // สร้างป้ายสถานะ OT + Red-Flag + ปุ่มอนุมัติ/ปรับเวลาสำหรับหัวหน้างาน/Admin
-              const attIdVal = item.clockOut ? String(item.clockOut.att_id || '') : '';
-              const curOutHm = effOut.displayHm || cfg.workEnd;
               const flagsHtml = gov.redFlags.length
                 ? `<div class="mt-1 space-y-0.5">${gov.redFlags.map(f => `<div class="inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">${escapeHtml(f)}</div>`).join(' ')}</div>`
                 : '';
 
-              let statusBadgeHtml = '';
-              if (gov.status === 'REJECTED') {
-                otStatusCsv = gov.claimType === 'FORGOT_NORMAL' ? 'ลืมกดกลับ (ไม่คิด OT)' : ('ไม่คิด OT (' + (gov.approvedBy || '-') + ')');
-                statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">🏠 ไม่คิด OT${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : (gov.claimType === 'FORGOT_NORMAL' ? ' (ช่างแจ้งลืมกด)' : '')}</div>`;
-              } else if (gov.status === 'APPROVED') {
-                otStatusCsv = 'อนุมัติแล้ว (' + (gov.approvedBy || '-') + ')';
-                statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">✅ อนุมัติแล้ว${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : ''}</div>`;
-              } else if (gov.status === 'ADJUSTED') {
-                otStatusCsv = 'ปรับเวลาอนุมัติ (' + (gov.approvedBy || '-') + ')';
-                statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ ปรับเวลาอนุมัติ${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : ''}</div>`;
-              } else if (gov.status === 'PENDING') {
-                otStatusCsv = 'รออนุมัติ';
-                statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold">⏳ รอหัวหน้าอนุมัติ</div>`;
-              }
-
-              const actionBtnsHtml = (canApproveOt && (gov.effectiveOtMinutes > 0 || gov.status === 'REJECTED' || ot.isSunday || effOut.isAutoOut))
-                ? `<div class="no-print mt-1.5 flex flex-wrap justify-center gap-1">
-                    ${gov.status !== 'APPROVED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','APPROVED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">✅ อนุมัติ</button>` : ''}
-                    ${gov.status !== 'REJECTED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','REJECTED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold">🏠 ไม่คิด OT</button>` : ''}
-                    <button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(curOutHm)}')" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ แก้เวลา</button>
-                  </div>`
-                : '';
-
-              if (gov.status === 'REJECTED') {
-                otHtml = `<div class="text-slate-400 font-semibold">0 ชม.</div>${statusBadgeHtml}${actionBtnsHtml}`;
-              } else if (gov.effectiveOtMinutes > 0) {
-                otHtml = `
-                  <div class="font-extrabold ${ot.isSunday ? 'text-rose-700' : 'text-orange-700'}">${ot.isSunday ? '☀️' : '🔥'} ${fmtHoursThai(gov.effectiveOtMinutes)}</div>
-                  <div class="text-[10px] ${ot.isSunday ? 'text-rose-600' : 'text-orange-600'} font-semibold">${fmtHoursDec(gov.effectiveOtMinutes)} ชม. (${ot.isSunday ? 'อาทิตย์' : 'หลัง ' + escapeHtml(cfg.workEnd)})</div>
-                  <div class="mt-0.5">${statusBadgeHtml}</div>
-                  ${flagsHtml}
-                  ${actionBtnsHtml}
-                `;
+              if (!stSum.otEligible) {
+                const editBtnOnly = canApproveOt
+                  ? `<div class="no-print mt-1"><button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(curOutHm)}')" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ แก้เวลา</button></div>`
+                  : '';
+                otHtml = `<div class="text-[10px] text-slate-500 font-semibold">ไม่มี OT (${escapeHtml(stPayMeta.label)})</div>${flagsHtml}${editBtnOnly}`;
               } else {
-                otHtml = `<span class="text-slate-300">-</span>${actionBtnsHtml}`;
+                let statusBadgeHtml = '';
+                if (gov.status === 'REJECTED') {
+                  otStatusCsv = gov.claimType === 'FORGOT_NORMAL' ? 'ลืมกดกลับ (ไม่คิด OT)' : ('ไม่คิด OT (' + (gov.approvedBy || '-') + ')');
+                  statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">🏠 ไม่คิด OT${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : (gov.claimType === 'FORGOT_NORMAL' ? ' (ช่างแจ้งลืมกด)' : '')}</div>`;
+                } else if (gov.status === 'APPROVED') {
+                  otStatusCsv = 'อนุมัติแล้ว (' + (gov.approvedBy || '-') + ')';
+                  statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">✅ อนุมัติแล้ว${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : ''}</div>`;
+                } else if (gov.status === 'ADJUSTED') {
+                  otStatusCsv = 'ปรับเวลาอนุมัติ (' + (gov.approvedBy || '-') + ')';
+                  statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">✏️ ปรับเวลาอนุมัติ${gov.approvedBy ? ' · ' + escapeHtml(gov.approvedBy) : ''}</div>`;
+                } else if (gov.status === 'PENDING') {
+                  otStatusCsv = 'รออนุมัติ';
+                  statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold">⏳ รอหัวหน้าอนุมัติ</div>`;
+                }
+
+                const actionBtnsHtml = (canApproveOt && (gov.effectiveOtMinutes > 0 || gov.status === 'REJECTED' || ot.isSunday || effOut.isAutoOut))
+                  ? `<div class="no-print mt-1.5 flex flex-wrap justify-center gap-1">
+                      ${gov.status !== 'APPROVED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','APPROVED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">✅ อนุมัติ</button>` : ''}
+                      ${gov.status !== 'REJECTED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','REJECTED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold">🏠 ไม่คิด OT</button>` : ''}
+                      <button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(curOutHm)}')" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ แก้เวลา</button>
+                    </div>`
+                  : '';
+
+                if (gov.status === 'REJECTED') {
+                  otHtml = `<div class="text-slate-400 font-semibold">0 ชม.</div>${statusBadgeHtml}${actionBtnsHtml}`;
+                } else if (gov.effectiveOtMinutes > 0) {
+                  otHtml = `
+                    <div class="font-extrabold ${ot.isSunday ? 'text-rose-700' : 'text-orange-700'}">${ot.isSunday ? '☀️' : '🔥'} ${fmtHoursThai(gov.effectiveOtMinutes)}</div>
+                    <div class="text-[10px] ${ot.isSunday ? 'text-rose-600' : 'text-orange-600'} font-semibold">${fmtHoursDec(gov.effectiveOtMinutes)} ชม. (${ot.isSunday ? 'อาทิตย์' : 'หลัง ' + escapeHtml(cfg.workEnd)})</div>
+                    <div class="mt-0.5">${statusBadgeHtml}</div>
+                    ${flagsHtml}
+                    ${actionBtnsHtml}
+                  `;
+                } else {
+                  otHtml = `<span class="text-slate-300">-</span>${flagsHtml}${actionBtnsHtml}`;
+                }
               }
             }
 
@@ -5849,6 +5970,7 @@
             csvRows.push([
               day + (isSunDay ? ' (อาทิตย์)' : ''),
               item.name,
+              stPayMeta.fullLabel,
               item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-',
               outCsv,
               normalCsv,
@@ -5856,13 +5978,14 @@
               otCsvSunday,
               otCsvTotal,
               otStatusCsv,
-              gov.redFlags.join(' | ') || '-',
+              gov.redFlags.join(' | ') || (effOut.isHourlyMissingOut ? 'ลืมลงกลับ (รายชั่วโมง)' : '-'),
               totalCsv,
               noteDisplay
             ]);
 
             dayEntries.push({
               item,
+              payType: stPayType,
               outCellHtml,
               normalHtml,
               leavePhotoBtns,
@@ -5892,11 +6015,14 @@
               <tr class="avoid-break hover:bg-slate-50 ${dObj.isSunDay ? 'bg-rose-50/25' : ''}">
                 ${idx === 0 ? `<td rowspan="${dObj.entries.length}" class="px-3 py-2 font-bold ${dObj.isSunDay ? 'bg-rose-50/80' : 'bg-sky-50/50'} align-top">
                   <div>📅 ${escapeHtml(dObj.day)}</div>
-                  ${dObj.isSunDay ? '<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">☀️ อาทิตย์ (OT ทั้งวัน)</span>' : ''}
+                  ${dObj.isSunDay ? '<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">☀️ อาทิตย์</span>' : ''}
                   <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">มาทำงาน ${dObj.presentCount} คน</div>
                   ${dObj.leaveCount ? `<div class="text-[11px] text-amber-700 font-semibold">ลา/อื่นๆ ${dObj.leaveCount} คน</div>` : ''}
                 </td>` : ''}
-                <td class="px-3 py-2 font-semibold text-slate-800">👷 ${escapeHtml(e.item.name)}</td>
+                <td class="px-3 py-2 font-semibold text-slate-800">
+                  <div>👷 ${escapeHtml(e.item.name)}</div>
+                  <div class="mt-0.5">${renderPayTypeBadge(e.payType)}</div>
+                </td>
                 <td class="px-3 py-2 text-emerald-700 font-semibold">
                   ${e.item.clockIn ? `🟢 ${formatTimeOnly(e.item.clockIn.timestamp)}${renderAttPhotoBtn(e.item.clockIn)}` : '<span class="text-slate-400 font-normal">-</span>'}
                 </td>
@@ -5909,43 +6035,52 @@
           });
         });
 
-        const grandTotalOtMin = grandWeekdayOtMin + grandSundayOtMin;
         const summaryList = Object.values(staffOtSummary).sort((a, b) =>
           (b.totalOtMinutes - a.totalOtMinutes) || a.name.localeCompare(b.name, 'th')
         );
 
         const otSummaryCsvRows = [];
         const otSummaryRowsHtml = summaryList.map(s => {
+          const pMeta = PAY_TYPE_META[s.payType] || PAY_TYPE_META.MONTHLY_OT;
           otSummaryCsvRows.push([
             s.name,
+            pMeta.fullLabel,
             s.weekdayDays,
             s.sundayDays,
-            s.leaveDays,
+            s.sickLeaveDays,
+            s.personalLeaveDays,
+            s.otherLeaveDays,
             fmtHoursDec(s.normalMinutes),
-            fmtHoursDec(s.weekdayOtMinutes),
-            fmtHoursDec(s.sundayOtMinutes),
-            fmtHoursDec(s.approvedOtMinutes),
-            fmtHoursDec(s.pendingOtMinutes),
-            fmtHoursDec(s.totalOtMinutes),
+            s.otEligible ? fmtHoursDec(s.weekdayOtMinutes) : '-',
+            s.otEligible ? fmtHoursDec(s.sundayOtMinutes) : '-',
+            s.otEligible ? fmtHoursDec(s.approvedOtMinutes) : '-',
+            s.otEligible ? fmtHoursDec(s.pendingOtMinutes) : '-',
+            s.otEligible ? fmtHoursDec(s.totalOtMinutes) : '-',
             fmtHoursDec(s.netMinutes),
             s.autoOutDays || 0,
+            s.hourlyMissingOutDays || 0,
             s.flaggedDays || 0
           ]);
+          const leaveDetailBits = [];
+          if (s.sickLeaveDays) leaveDetailBits.push(`ป่วย ${s.sickLeaveDays}`);
+          if (s.personalLeaveDays) leaveDetailBits.push(`กิจ ${s.personalLeaveDays}`);
+          if (s.otherLeaveDays) leaveDetailBits.push(`อื่น ${s.otherLeaveDays}`);
           return `
             <tr class="hover:bg-slate-50">
               <td class="px-3 py-2 font-semibold text-slate-800">
-                👷 ${escapeHtml(s.name)}
+                <div class="flex flex-wrap items-center gap-1.5"><span>👷 ${escapeHtml(s.name)}</span>${renderPayTypeBadge(s.payType)}</div>
+                ${s.hourlyMissingOutDays > 0 ? `<div class="text-[10px] text-rose-700 font-bold">⚠️ ลืมลงกลับ (รายชั่วโมง) ${s.hourlyMissingOutDays} วัน — รอใส่เวลาออก</div>` : ''}
                 ${s.flaggedDays > 0 ? `<div class="text-[10px] text-rose-700 font-bold">🚩 มีจุดควรตรวจ ${s.flaggedDays} วัน</div>` : ''}
                 ${s.autoOutDays > 0 ? `<div class="text-[10px] text-amber-700 font-normal">🤖 ระบบลงเวลากลับให้ ${s.autoOutDays} วัน (เลิกปกติ ${escapeHtml(cfg.workEnd)} น.)</div>` : ''}
                 ${s.missingOutDays > 0 ? `<div class="text-[10px] text-blue-600 font-normal">⏳ กำลังปฏิบัติงานวันนี้ (${s.missingOutDays})</div>` : ''}
               </td>
               <td class="px-2 py-2 text-center text-xs font-semibold text-slate-700">${s.weekdayDays + s.sundayDays} วัน<div class="text-[10px] text-slate-400">จ.–ส. ${s.weekdayDays}${s.sundayDays ? ` · <span class="text-rose-600 font-semibold">อา. ${s.sundayDays}</span>` : ''}</div></td>
-              <td class="px-2 py-2 text-center text-xs ${s.leaveDays ? 'text-amber-700 font-bold' : 'text-slate-400'}">${s.leaveDays || '-'}</td>
+              <td class="px-2 py-2 text-center text-xs ${s.leaveDays ? 'text-amber-700 font-bold' : 'text-slate-400'}">${s.leaveDays || '-'}${leaveDetailBits.length ? `<div class="text-[10px] font-normal text-amber-700">${leaveDetailBits.join(' · ')}</div>` : ''}</td>
               <td class="px-2.5 py-2 text-right text-xs font-semibold text-teal-800">${s.normalMinutes > 0 ? fmtHoursThai(s.normalMinutes) : '-'}<div class="text-[10px] text-slate-400">${s.normalMinutes > 0 ? fmtHoursDec(s.normalMinutes) + ' ชม.' : ''}</div></td>
-              <td class="px-2.5 py-2 text-right text-xs ${s.weekdayOtMinutes > 0 ? 'font-bold text-orange-700 bg-orange-50/40' : 'text-slate-400'}">${s.weekdayOtMinutes > 0 ? fmtHoursThai(s.weekdayOtMinutes) : '-'}<div class="text-[10px] text-orange-600">${s.weekdayOtMinutes > 0 ? fmtHoursDec(s.weekdayOtMinutes) + ' ชม.' : ''}</div></td>
-              <td class="px-2.5 py-2 text-right text-xs ${s.sundayOtMinutes > 0 ? 'font-bold text-rose-700 bg-rose-50/40' : 'text-slate-400'}">${s.sundayOtMinutes > 0 ? fmtHoursThai(s.sundayOtMinutes) : '-'}<div class="text-[10px] text-rose-600">${s.sundayOtMinutes > 0 ? fmtHoursDec(s.sundayOtMinutes) + ' ชม.' : ''}</div></td>
-              <td class="px-2.5 py-2 text-right text-xs ${s.approvedOtMinutes > 0 ? 'font-extrabold text-emerald-800 bg-emerald-50/70' : 'text-slate-400'}">${s.approvedOtMinutes > 0 ? '✅ ' + fmtHoursThai(s.approvedOtMinutes) : '0 ชม.'}<div class="text-[10px] ${s.approvedOtMinutes > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${fmtHoursDec(s.approvedOtMinutes)} ชม.</div></td>
-              <td class="px-2.5 py-2 text-right text-xs ${s.pendingOtMinutes > 0 ? 'font-extrabold text-amber-800 bg-amber-50' : 'text-slate-400'}">${s.pendingOtMinutes > 0 ? '⏳ ' + fmtHoursThai(s.pendingOtMinutes) : '-'}<div class="text-[10px] text-amber-700">${s.pendingOtMinutes > 0 ? fmtHoursDec(s.pendingOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${!s.otEligible ? 'text-slate-300' : (s.weekdayOtMinutes > 0 ? 'font-bold text-orange-700 bg-orange-50/40' : 'text-slate-400')}">${!s.otEligible ? '-' : (s.weekdayOtMinutes > 0 ? fmtHoursThai(s.weekdayOtMinutes) : '-')}<div class="text-[10px] text-orange-600">${s.otEligible && s.weekdayOtMinutes > 0 ? fmtHoursDec(s.weekdayOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${!s.otEligible ? 'text-slate-300' : (s.sundayOtMinutes > 0 ? 'font-bold text-rose-700 bg-rose-50/40' : 'text-slate-400')}">${!s.otEligible ? '-' : (s.sundayOtMinutes > 0 ? fmtHoursThai(s.sundayOtMinutes) : '-')}<div class="text-[10px] text-rose-600">${s.otEligible && s.sundayOtMinutes > 0 ? fmtHoursDec(s.sundayOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${!s.otEligible ? 'text-slate-400' : (s.approvedOtMinutes > 0 ? 'font-extrabold text-emerald-800 bg-emerald-50/70' : 'text-slate-400')}">${!s.otEligible ? '<span class="text-[10px]">ไม่มี OT</span>' : (s.approvedOtMinutes > 0 ? '✅ ' + fmtHoursThai(s.approvedOtMinutes) : '0 ชม.')}<div class="text-[10px] ${s.otEligible && s.approvedOtMinutes > 0 ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${s.otEligible ? fmtHoursDec(s.approvedOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${!s.otEligible ? 'text-slate-300' : (s.pendingOtMinutes > 0 ? 'font-extrabold text-amber-800 bg-amber-50' : 'text-slate-400')}">${!s.otEligible ? '-' : (s.pendingOtMinutes > 0 ? '⏳ ' + fmtHoursThai(s.pendingOtMinutes) : '-')}<div class="text-[10px] text-amber-700">${s.otEligible && s.pendingOtMinutes > 0 ? fmtHoursDec(s.pendingOtMinutes) + ' ชม.' : ''}</div></td>
               <td class="px-2.5 py-2 text-right text-xs font-bold text-slate-800">${s.netMinutes > 0 ? fmtHoursThai(s.netMinutes) : '-'}<div class="text-[10px] text-slate-400">${s.netMinutes > 0 ? fmtHoursDec(s.netMinutes) + ' ชม.' : ''}</div></td>
             </tr>
           `;
@@ -5954,49 +6089,66 @@
         document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2 text-center';
         document.getElementById('rptKpiStrip').innerHTML = `
           <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">วันที่มีข้อมูล</div><div class="text-lg font-bold text-slate-800">${sortedDays.length} วัน</div></div>
-          <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200"><div class="text-[11px] text-sky-700">ช่างที่มีบันทึก</div><div class="text-lg font-bold text-sky-800">${uniqueStaffCount} คน</div></div>
-          <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200"><div class="text-[11px] text-teal-700">⏱️ ชม.ปกติรวม</div><div class="text-lg font-bold text-teal-800">${fmtHoursDec(grandNormalMin)} ชม.</div></div>
+          <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200"><div class="text-[11px] text-sky-700">พนักงานที่มีบันทึก</div><div class="text-lg font-bold text-sky-800">${uniqueStaffCount} คน</div></div>
+          <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200"><div class="text-[11px] text-teal-700">⏱️ ชม.ปกติ/สุทธิรวม</div><div class="text-lg font-bold text-teal-800">${fmtHoursDec(grandNormalMin)} ชม.</div></div>
           <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300"><div class="text-[11px] text-emerald-800 font-bold">✅ OT อนุมัติแล้ว</div><div class="text-lg font-extrabold text-emerald-700">${fmtHoursDec(grandApprovedOtMin)} ชม.</div></div>
           <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300"><div class="text-[11px] text-amber-900 font-bold">⏳ OT รอตรวจ</div><div class="text-lg font-extrabold text-amber-700">${fmtHoursDec(grandPendingOtMin)} ชม.</div><div class="text-[10px] text-amber-700">${pendingRowCount} รายการ</div></div>
-          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700 font-bold">🚩 ติดป้ายเตือน</div><div class="text-lg font-extrabold text-rose-700">${flaggedRowCount} รายการ</div><div class="text-[10px] text-rose-600">ลา ${totalLeave} ครั้ง</div></div>
+          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700 font-bold">🚩 ควรตรวจ / ลา</div><div class="text-lg font-extrabold text-rose-700">${flaggedRowCount} / ${totalLeave}</div><div class="text-[10px] text-rose-600">ป้ายเตือน / วันลา</div></div>
         `;
 
         const quickBtnCls = (p) => REPORT.preset === p
           ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-600 text-white shadow-sm'
           : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-orange-200 hover:bg-orange-100';
+        const ptFilterCls = (pt) => REPORT.payTypeFilter === pt
+          ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-700 text-white shadow-sm'
+          : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-slate-700 border border-indigo-200 hover:bg-indigo-50';
         const otFilterCls = (f) => REPORT.otFilter === f
           ? 'px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-white'
           : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100';
 
         bodyEl.innerHTML = `
-          <div class="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-950 mb-4 space-y-2">
+          <div class="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-950 mb-4 space-y-2.5 no-print">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5 no-print">
-                <span class="font-bold text-orange-900 mr-1">🔥 ดูรายงาน OT แบบด่วน:</span>
-                <button type="button" onclick="setReportDatePreset('this_week')" class="${quickBtnCls('this_week')}">📅 รายสัปดาห์ (สัปดาห์นี้)</button>
-                <button type="button" onclick="setReportDatePreset('last_week')" class="${quickBtnCls('last_week')}">📅 สัปดาห์ที่แล้ว</button>
-                <button type="button" onclick="setReportDatePreset('month')" class="${quickBtnCls('month')}">🗓️ รายเดือน (เดือนนี้)</button>
-                <button type="button" onclick="setReportDatePreset('last_month')" class="${quickBtnCls('last_month')}">🗓️ เดือนที่แล้ว</button>
-                <button type="button" onclick="setReportDatePreset('all')" class="${quickBtnCls('all')}">🌐 ทั้งหมด</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-bold text-orange-900 mr-1">📅 ช่วงเวลาส่งฝ่ายบุคคล (HR):</span>
+                <button type="button" onclick="setReportDatePreset('this_week')" class="${quickBtnCls('this_week')}">1 สัปดาห์ (สัปดาห์นี้)</button>
+                <button type="button" onclick="setReportDatePreset('last_week')" class="${quickBtnCls('last_week')}">สัปดาห์ที่แล้ว</button>
+                <button type="button" onclick="setReportDatePreset('month')" class="${quickBtnCls('month')}">1 เดือน (เดือนนี้)</button>
+                <button type="button" onclick="setReportDatePreset('last_month')" class="${quickBtnCls('last_month')}">เดือนที่แล้ว</button>
+                <button type="button" onclick="setReportDatePreset('all')" class="${quickBtnCls('all')}">ทั้งหมด</button>
               </div>
-              <button type="button" onclick="exportOtSummaryCsv()" class="no-print px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm">📥 Export CSV สรุป OT รายคน</button>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="exportOtSummaryCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm">📥 Excel สรุปรายบุคคล</button>
+                <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm">📥 Excel รายวัน</button>
+                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow-sm">🖨️ พิมพ์ / บันทึก PDF (ส่ง HR)</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-orange-200/70">
+              <span class="font-bold text-indigo-900 mr-1">💼 กรองประเภทพนักงาน:</span>
+              <button type="button" onclick="REPORT.payTypeFilter='ALL';renderActiveReport();" class="${ptFilterCls('ALL')}">ทุกประเภท</button>
+              <button type="button" onclick="REPORT.payTypeFilter='MONTHLY_OT';renderActiveReport();" class="${ptFilterCls('MONTHLY_OT')}">ประจำ (มี OT)</button>
+              <button type="button" onclick="REPORT.payTypeFilter='MONTHLY_NO_OT';renderActiveReport();" class="${ptFilterCls('MONTHLY_NO_OT')}">ประจำ (ไม่มี OT)</button>
+              <button type="button" onclick="REPORT.payTypeFilter='DAILY_OT';renderActiveReport();" class="${ptFilterCls('DAILY_OT')}">รายวัน (มี OT)</button>
+              <button type="button" onclick="REPORT.payTypeFilter='HOURLY_NO_OT';renderActiveReport();" class="${ptFilterCls('HOURLY_NO_OT')}">รายชั่วโมง (ไม่มี OT)</button>
+              <span class="text-[11px] text-slate-500 ml-auto">💡 เลือกดูรายบุคคลได้จากช่อง "ผู้รับผิดชอบทั้งหมด" มุมขวาบน</span>
             </div>
             <div class="text-[11px] text-orange-900 leading-relaxed">
-              <b>📐 กติกา OT (แบบ A + ระบบอนุมัติ + Red-Flag):</b>
-              จันทร์–เสาร์ นับ OT หลัง <b>${escapeHtml(cfg.workEnd)} น.</b> (ไม่มีพักก่อน OT) · วันอาทิตย์วันเดียว นับ OT ทั้งวัน · หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b> ·
-              หลัง <b>22:00 น.</b> หากไม่ลงกลับระบบลงให้เป็น <b>${escapeHtml(cfg.workEnd)} น. (ระบบลงให้)</b> ·
-              รายการขอ OT ต้องให้หัวหน้า/Admin กด <b>✅ อนุมัติ</b> (ในเว็บหรือ LINE) พร้อมตรวจป้ายเตือน <b>🚩 นอกพื้นที่ GPS / ไม่มีบันทึกงานช่วง OT</b>
+              <b>📐 กติกาเวลาทำงาน & OT:</b>
+              กลุ่มมี OT (ประจำ/รายวัน) นับ OT หลัง <b>${escapeHtml(cfg.workEnd)} น.</b> (ไม่มีพักก่อน OT) และวันอาทิตย์ทั้งวัน ·
+              กลุ่มไม่มี OT (ประจำไม่มี OT/รายชั่วโมง) นับเป็นชั่วโมงทำงานสุทธิทั้งหมดไม่คิด OT ·
+              หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b> อัตโนมัติเฉพาะช่วงคร่อม ·
+              หลัง <b>22:00 น.</b> หากไม่ลงกลับระบบลงให้เป็น <b>${escapeHtml(cfg.workEnd)} น. (ระบบลงให้)</b> ยกเว้นรายชั่วโมงที่จะรอหัวหน้าใส่เวลาจริง
             </div>
           </div>
 
-          <h3 class="text-sm font-bold text-slate-800 mb-2">🔥 1. ตารางสรุปชั่วโมงปกติ & OT รายบุคคล (${escapeHtml(periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด')})</h3>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🔥 1. ตารางสรุปการมาทำงาน วันลา & ชั่วโมง OT รายบุคคล (${escapeHtml(periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด')}${stFilter ? ' · ' + escapeHtml(stFilter) : ''})</h3>
           <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200 mb-6">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
-                <th class="px-3 py-2.5">ชื่อช่าง</th>
+                <th class="px-3 py-2.5">ชื่อพนักงาน / ประเภทจ้าง</th>
                 <th class="px-2 py-2.5 text-center w-24">วันมาทำงาน</th>
-                <th class="px-2 py-2.5 text-center w-12">ลา</th>
-                <th class="px-2.5 py-2.5 text-right w-24">⏱️ ชม.ปกติ</th>
+                <th class="px-2 py-2.5 text-center w-24">วันลา (ป่วย/กิจ)</th>
+                <th class="px-2.5 py-2.5 text-right w-24">⏱️ ชม.ปกติ/สุทธิ</th>
                 <th class="px-2.5 py-2.5 text-right w-24 text-orange-800 bg-orange-50/70">🔥 OT จ.–ส.</th>
                 <th class="px-2.5 py-2.5 text-right w-24 text-rose-800 bg-rose-50/70">☀️ OT อาทิตย์</th>
                 <th class="px-2.5 py-2.5 text-right w-28 text-emerald-900 bg-emerald-100/80">✅ OT อนุมัติแล้ว</th>
@@ -6010,7 +6162,7 @@
                 <tr>
                   <td class="px-3 py-2.5 text-slate-800">รวมทั้งหมด (${summaryList.length} คน)</td>
                   <td class="px-2 py-2.5 text-center">${summaryList.reduce((a, x) => a + x.weekdayDays + x.sundayDays, 0)} วัน</td>
-                  <td class="px-2 py-2.5 text-center">${summaryList.reduce((a, x) => a + x.leaveDays, 0)}</td>
+                  <td class="px-2 py-2.5 text-center">${summaryList.reduce((a, x) => a + x.leaveDays, 0)} วัน</td>
                   <td class="px-2.5 py-2.5 text-right text-teal-900">${fmtHoursDec(grandNormalMin)} ชม.</td>
                   <td class="px-2.5 py-2.5 text-right text-orange-800 bg-orange-50/70">${fmtHoursDec(grandWeekdayOtMin)} ชม.</td>
                   <td class="px-2.5 py-2.5 text-right text-rose-800 bg-rose-50/70">${fmtHoursDec(grandSundayOtMin)} ชม.</td>
@@ -6034,7 +6186,7 @@
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
                 <th class="px-3 py-2.5 w-36">วันที่ / ยอดมาทำงาน</th>
-                <th class="px-3 py-2.5 w-32">ชื่อช่าง</th>
+                <th class="px-3 py-2.5 w-36">ชื่อพนักงาน / ประเภท</th>
                 <th class="px-3 py-2.5 w-28">🟢 เข้า (มา)</th>
                 <th class="px-3 py-2.5 w-36">🔴 ออก (กลับ)</th>
                 <th class="px-2.5 py-2.5 text-center w-28">⏱️ ชม.ปกติ / ลา</th>
@@ -6044,16 +6196,31 @@
             </thead>
             <tbody class="divide-y divide-slate-200">${rowsHtml || '<tr><td colspan="7" class="p-8 text-center text-slate-400">ไม่พบรายการตามตัวกรองที่เลือก</td></tr>'}</tbody>
           </table>
+
+          <!-- ช่องลายเซ็นเอกสาร HR (แสดงเฉพาะตอนสั่งพิมพ์ / Save as PDF) -->
+          <div class="hidden print:grid grid-cols-2 gap-12 mt-10 pt-6 border-t border-slate-300 text-xs text-slate-700 avoid-break">
+            <div class="text-center space-y-2">
+              <div class="pt-6">ลงชื่อ ....................................................................</div>
+              <div class="font-bold">( ผู้ตรวจสอบ / หัวหน้างาน )</div>
+              <div>วันที่ ............ / ............ / ................</div>
+            </div>
+            <div class="text-center space-y-2">
+              <div class="pt-6">ลงชื่อ ....................................................................</div>
+              <div class="font-bold">( ผู้อนุมัติ / ฝ่ายบุคคล HR )</div>
+              <div>วันที่ ............ / ............ / ................</div>
+            </div>
+          </div>
         `;
 
+        const staffSuffix = stFilter ? ('_' + stFilter.replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]/g, '').slice(0, 16)) : '';
         REPORT.otSummaryCsvExport = {
-          filename: 'OT_Summary_By_Staff',
-          headers: ['ชื่อช่าง', 'วันทำงาน (จ.-ส.)', 'วันทำงาน (อาทิตย์)', 'วันลา', 'ชั่วโมงปกติ (ชม.)', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'OT อนุมัติแล้ว (ชม.)', 'OT รอตรวจ (ชม.)', 'OT รวมทั้งหมด (ชม.)', 'รวมชั่วโมงทั้งหมด (ชม.)', 'วันระบบลงกลับให้', 'วันติดป้ายเตือน Red-Flag'],
+          filename: 'HR_Attendance_OT_Summary' + staffSuffix,
+          headers: ['ชื่อพนักงาน', 'ประเภทพนักงาน', 'วันมาทำงาน (จ.-ส.)', 'วันมาทำงาน (อาทิตย์)', 'ลาป่วย (วัน)', 'ลากิจ (วัน)', 'ลาอื่นๆ (วัน)', 'ชั่วโมงปกติ/สุทธิ (ชม.)', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'OT อนุมัติแล้ว (ชม.)', 'OT รอตรวจ (ชม.)', 'OT รวมทั้งหมด (ชม.)', 'รวมชั่วโมงทั้งหมด (ชม.)', 'วันระบบลงกลับให้', 'วันลืมลงกลับ (รายชั่วโมง)', 'วันติดป้ายเตือน Red-Flag'],
           rows: otSummaryCsvRows
         };
         REPORT.csvExport = {
-          filename: 'Attendance_And_OT_Daily',
-          headers: ['วันที่', 'ชื่อช่าง', 'เวลาเข้า (มา)', 'เวลาออก (กลับ)', 'ชั่วโมงปกติ (ชม.) / ลา', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT (ชม.)', 'สถานะอนุมัติ OT', 'ป้ายเตือน Red-Flag', 'รวมชั่วโมงสุทธิ (ชม.)', 'หมายเหตุ'],
+          filename: 'HR_Attendance_OT_Daily' + staffSuffix,
+          headers: ['วันที่', 'ชื่อพนักงาน', 'ประเภทพนักงาน', 'เวลาเข้า (มา)', 'เวลาออก (กลับ)', 'ชั่วโมงปกติ/สุทธิ (ชม.) / ลา', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT (ชม.)', 'สถานะอนุมัติ OT', 'ป้ายเตือน Red-Flag', 'รวมชั่วโมงสุทธิ (ชม.)', 'หมายเหตุ'],
           rows: csvRows
         };
       }
@@ -6680,7 +6847,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v3.5.2
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v3.6.1
           </div>
         </div>
       `;
