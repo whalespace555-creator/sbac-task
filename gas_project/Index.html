@@ -516,6 +516,8 @@
             วันล่าสุด</button>
           <button type="button" data-preset="this_week" onclick="setReportDatePreset('this_week')"
             class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">สัปดาห์นี้</button>
+          <button type="button" data-preset="last_week" onclick="setReportDatePreset('last_week')"
+            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">สัปดาห์ที่แล้ว</button>
           <button type="button" data-preset="week" onclick="setReportDatePreset('week')"
             class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7
             วันล่าสุด</button>
@@ -561,7 +563,7 @@
               เบิกเงิน / เติมน้ำมัน</button>
             <button onclick="switchReportTab('attendance')" id="rptTabBtn-attendance"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🕒 8.
-              ลงเวลา</button>
+              ลงเวลา & OT</button>
             <button onclick="switchReportTab('weekly')" id="rptTabBtn-weekly"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100">🗓️ 9.
               สรุปรายสัปดาห์ (Infographic)</button>
@@ -3721,6 +3723,15 @@
         d.setDate(d.getDate() - diffToMon);
         start = toIsoDateLocal(d);
         end = toIsoDateLocal(now);
+      } else if (preset === 'last_week') {
+        const d = new Date(now);
+        const dow = d.getDay();
+        const diffToMon = (dow === 0 ? 6 : dow - 1);
+        d.setDate(d.getDate() - diffToMon - 7);
+        start = toIsoDateLocal(d);
+        const dEnd = new Date(d);
+        dEnd.setDate(dEnd.getDate() + 6);
+        end = toIsoDateLocal(dEnd);
       } else if (preset === 'week') {
         const d = new Date(now);
         d.setDate(d.getDate() - 6);
@@ -3884,6 +3895,77 @@
         }
       });
       return idx;
+    }
+
+    /**
+     * กติกาคำนวณ OT (แบบ A — ยึดเวลาลงชื่อ มา/กลับ จากชีต Attendance):
+     * 1) จันทร์–เสาร์: นับ OT ทันทีหลังเวลาเลิกงานมาตรฐาน (WORK_END_TIME เช่น 17:00 น. ไม่มีเวลาพักก่อน OT)
+     * 2) วันอาทิตย์ (วันหยุดประจำสัปดาห์วันเดียว): นับเป็น OT ทั้งวัน (หักพักเที่ยงเฉพาะช่วงที่คร่อมเวลาพักเที่ยง)
+     */
+    function computeDayAttendanceOt(dayIso, inMs, outMs, cfg) {
+      const p = String(dayIso || '').split('-').map(Number);
+      const isSunday = (p.length === 3 && !isNaN(p[0]) && !isNaN(p[1]) && !isNaN(p[2]))
+        ? (new Date(p[0], p[1] - 1, p[2]).getDay() === 0)
+        : false;
+      if (!isFinite(inMs) || !isFinite(outMs) || outMs <= inMs) {
+        return {
+          isSunday,
+          hasCompletePair: false,
+          rawMinutes: 0,
+          lunchMinutes: 0,
+          netMinutes: 0,
+          normalMinutes: 0,
+          weekdayOtMinutes: 0,
+          sundayOtMinutes: 0,
+          totalOtMinutes: 0
+        };
+      }
+      const stdOutMin = parseHHmmMin(cfg && cfg.workEnd, 17 * 60);
+      const lunchSMin = parseHHmmMin(cfg && cfg.lunchStart, 12 * 60);
+      const lunchEMin = parseHHmmMin(cfg && cfg.lunchEnd, 13 * 60);
+
+      const rawMinutes = Math.round((outMs - inMs) / 60000);
+      const afterLunch = subtractIntervalList(
+        [[inMs, outMs]],
+        [[dayAtMinMs(dayIso, lunchSMin), dayAtMinMs(dayIso, lunchEMin)]]
+      );
+      const lunchMinutes = Math.round(afterLunch.cutMs / 60000);
+      const netMs = afterLunch.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
+      const netMinutes = Math.round(netMs / 60000);
+
+      if (isSunday) {
+        return {
+          isSunday: true,
+          hasCompletePair: true,
+          rawMinutes,
+          lunchMinutes,
+          netMinutes,
+          normalMinutes: 0,
+          weekdayOtMinutes: 0,
+          sundayOtMinutes: netMinutes,
+          totalOtMinutes: netMinutes
+        };
+      }
+
+      const stdEndMs = dayAtMinMs(dayIso, stdOutMin);
+      let otMs = 0;
+      afterLunch.segments.forEach(([a, b]) => {
+        if (b > stdEndMs) otMs += Math.max(0, b - Math.max(a, stdEndMs));
+      });
+      const weekdayOtMinutes = Math.round(otMs / 60000);
+      const normalMinutes = Math.max(0, netMinutes - weekdayOtMinutes);
+
+      return {
+        isSunday: false,
+        hasCompletePair: true,
+        rawMinutes,
+        lunchMinutes,
+        netMinutes,
+        normalMinutes,
+        weekdayOtMinutes,
+        sundayOtMinutes: 0,
+        totalOtMinutes: weekdayOtMinutes
+      };
     }
 
     function computeStaffWorkHoursForSpan(staffName, startMs, endMs, attIdx, cfg, waitIntervals) {
@@ -4121,29 +4203,49 @@
         staffOverlapMap[wName] = overlapCount;
       });
 
-      // คำนวณชั่วโมงเข้างานสุทธิจาก Attendance ในช่วงเวลาที่เลือก (หักพักเที่ยง) เพื่อคิดอัตราใช้เวลา %
+      // คำนวณชั่วโมงเข้างานสุทธิ + OT (แบบ A: ยึดเวลาลงชื่อ มา/กลับ) ในช่วงเวลาที่เลือก
       const staffAttendanceMinMap = {};
-      const lunchSMin = parseHHmmMin(cfg.lunchStart, 12 * 60);
-      const lunchEMin = parseHHmmMin(cfg.lunchEnd, 13 * 60);
       Object.keys(attIdx).forEach(wName => {
         let sumMin = 0;
+        let normalMin = 0;
+        let weekdayOtMin = 0;
+        let sundayOtMin = 0;
         let presentDays = 0;
+        let weekdayPresentDays = 0;
+        let sundayPresentDays = 0;
+        let otDays = 0;
         let leaveDays = 0;
         Object.keys(attIdx[wName]).forEach(day => {
           if (!isDateInReportRange(day)) return;
           const rec = attIdx[wName][day];
           if (rec.inMs) {
             presentDays++;
-            if (rec.outMs && rec.outMs > rec.inMs) {
-              const res = subtractIntervalList([[rec.inMs, rec.outMs]], [[dayAtMinMs(day, lunchSMin), dayAtMinMs(day, lunchEMin)]]);
-              const netMs = res.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0);
-              sumMin += Math.round(netMs / 60000);
+            const ot = computeDayAttendanceOt(day, rec.inMs, rec.outMs, cfg);
+            if (ot.isSunday) sundayPresentDays++;
+            else weekdayPresentDays++;
+            if (ot.hasCompletePair) {
+              sumMin += ot.netMinutes;
+              normalMin += ot.normalMinutes;
+              weekdayOtMin += ot.weekdayOtMinutes;
+              sundayOtMin += ot.sundayOtMinutes;
+              if (ot.totalOtMinutes > 0) otDays++;
             }
           } else if (rec.isLeave) {
             leaveDays++;
           }
         });
-        staffAttendanceMinMap[wName] = { netMinutes: sumMin, presentDays, leaveDays };
+        staffAttendanceMinMap[wName] = {
+          netMinutes: sumMin,
+          normalMinutes: normalMin,
+          weekdayOtMinutes: weekdayOtMin,
+          sundayOtMinutes: sundayOtMin,
+          totalOtMinutes: weekdayOtMin + sundayOtMin,
+          presentDays,
+          weekdayPresentDays,
+          sundayPresentDays,
+          otDays,
+          leaveDays
+        };
       });
 
       return { taskMap, staffOverlapMap, staffAttendanceMinMap, attIdx };
@@ -4263,8 +4365,7 @@
       if (el) el.classList.toggle('hidden');
     }
 
-    function exportActiveReportCsv() {
-      const cfg = REPORT.csvExport;
+    function downloadCsvDataset(cfg) {
       if (!cfg || !cfg.headers || !cfg.headers.length) {
         Swal.fire('ไม่มีข้อมูลสำหรับส่งออก', 'กรุณาเลือกรายงานที่มีข้อมูลก่อนกดส่งออก Excel (CSV)', 'info');
         return;
@@ -4284,6 +4385,14 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function exportActiveReportCsv() {
+      downloadCsvDataset(REPORT.csvExport);
+    }
+
+    function exportOtSummaryCsv() {
+      downloadCsvDataset(REPORT.otSummaryCsvExport);
     }
 
     function getReportFilteredDataset() {
@@ -4343,7 +4452,7 @@
         detail: 'รายงานรายการงานและหลักฐานภาพ Before–After',
         issues: 'รายงานงานค้าง / ติดปัญหา / คิวรอตรวจรับ',
         finance: 'รายงานการเบิกเงิน / ขอซื้ออะไหล่ / เติมน้ำมัน และหลักฐานสลิป',
-        attendance: 'รายงานการมาทำงานและลางาน (มา / กลับ / ลาป่วย / ลากิจ / อื่นๆ)',
+        attendance: 'รายงานเวลาทำงาน ลางาน และชั่วโมงล่วงเวลา (OT รายสัปดาห์ / รายเดือน)',
         weekly: 'รายงานสรุปประจำสัปดาห์สำหรับผู้บริหาร (Weekly Infographic Report)'
       };
       const periodLabels = {
@@ -4351,6 +4460,7 @@
         today: 'วันนี้ (' + REPORT.startDate + ')',
         '3days': '3 วันล่าสุด (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         this_week: 'สัปดาห์นี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
+        last_week: 'สัปดาห์ที่แล้ว (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         week: '7 วันล่าสุด (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         month: 'เดือนนี้ (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
         last_month: 'เดือนที่แล้ว (' + REPORT.startDate + ' ถึง ' + REPORT.endDate + ')',
@@ -4730,13 +4840,13 @@
             }
           });
           const avgMin = timedCnt ? Math.round(sumMin / timedCnt) : 0;
-          const attInfo = whData.staffAttendanceMinMap[name] || { netMinutes: 0, presentDays: 0, leaveDays: 0 };
+          const attInfo = whData.staffAttendanceMinMap[name] || { netMinutes: 0, normalMinutes: 0, weekdayOtMinutes: 0, sundayOtMinutes: 0, totalOtMinutes: 0, presentDays: 0, otDays: 0, leaveDays: 0 };
           const utilPct = attInfo.netMinutes > 0 ? Math.round((sumMin / attInfo.netMinutes) * 100) : null;
           const overlaps = whData.staffOverlapMap[name] || 0;
           const myLogs = logsInRange.filter(l => l.updated_by === name);
           const myPhotoCount = myLogs.reduce((sum, l) => sum + (l.images ? l.images.length : 0), 0);
 
-          csvRows.push([name, cTotal, cProg, cRev, cDone, timedCnt, fmtHoursDec(sumMin), timedCnt ? fmtHoursDec(avgMin) : '-', attInfo.netMinutes ? fmtHoursDec(attInfo.netMinutes) : '-', utilPct !== null ? utilPct + '%' : '-', overlaps ? `ซ้อน ${overlaps} คู่` : '', myPhotoCount]);
+          csvRows.push([name, cTotal, cProg, cRev, cDone, timedCnt, fmtHoursDec(sumMin), timedCnt ? fmtHoursDec(avgMin) : '-', attInfo.netMinutes ? fmtHoursDec(attInfo.netMinutes) : '-', attInfo.totalOtMinutes ? fmtHoursDec(attInfo.totalOtMinutes) : '0.0', utilPct !== null ? utilPct + '%' : '-', overlaps ? `ซ้อน ${overlaps} คู่` : '', myPhotoCount]);
 
           return `
             <tr class="hover:bg-slate-50">
@@ -4752,6 +4862,7 @@
               <td class="px-3 py-2 text-right font-extrabold text-teal-800">${sumMin > 0 ? fmtHoursThai(sumMin) : '-'}<div class="text-[10px] font-normal text-slate-500">${sumMin > 0 ? fmtHoursDec(sumMin) + ' ชม.' : ''}</div></td>
               <td class="px-2.5 py-2 text-right text-xs text-slate-700">${timedCnt ? fmtHoursDec(avgMin) + ' ชม.' : '-'}</td>
               <td class="px-2.5 py-2 text-right text-xs text-sky-800">${attInfo.netMinutes > 0 ? fmtHoursDec(attInfo.netMinutes) + ' ชม.' : '-'}<div class="text-[10px] text-slate-400">${attInfo.presentDays ? `มา ${attInfo.presentDays} วัน` : ''}${attInfo.leaveDays ? ` ลา ${attInfo.leaveDays}` : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${attInfo.totalOtMinutes > 0 ? 'font-extrabold text-orange-700 bg-orange-50/50' : 'text-slate-400'}">${attInfo.totalOtMinutes > 0 ? fmtHoursThai(attInfo.totalOtMinutes) : '-'}<div class="text-[10px] font-normal text-orange-600">${attInfo.totalOtMinutes > 0 ? `${fmtHoursDec(attInfo.totalOtMinutes)} ชม. (${attInfo.otDays} วัน)` : ''}</div></td>
               <td class="px-2 py-2 text-center text-xs font-bold ${utilPct !== null && utilPct > 100 ? 'text-amber-700' : 'text-indigo-700'}">${utilPct !== null ? utilPct + '%' : '-'}</td>
               <td class="px-2 py-2 text-center">
                 ${myPhotoCount > 0
@@ -4841,11 +4952,12 @@
                 <th class="px-3 py-2.5 text-right w-28">⏱️ ชม.จริงรวม</th>
                 <th class="px-2.5 py-2.5 text-right w-20">เฉลี่ย/งาน</th>
                 <th class="px-2.5 py-2.5 text-right w-24">ชม.เข้างาน</th>
+                <th class="px-2.5 py-2.5 text-right w-24 text-orange-700 bg-orange-50/70">🔥 OT (ลงเวลา)</th>
                 <th class="px-2 py-2.5 text-center w-16">ใช้เวลา %</th>
                 <th class="px-2 py-2.5 text-center w-20">ภาพ</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${staffSummaryRows || '<tr><td colspan="11" class="p-6 text-center text-slate-400">ไม่พบข้อมูล</td></tr>'}</tbody>
+            <tbody class="divide-y divide-slate-200">${staffSummaryRows || '<tr><td colspan="12" class="p-6 text-center text-slate-400">ไม่พบข้อมูล</td></tr>'}</tbody>
           </table>
 
           <h3 class="text-sm font-bold text-slate-800 mb-2">📋 2. ตารางแจกแจงชั่วโมงทำงานจริงรายใบงาน (${timedTasks.length} งานที่บันทึกครบทั้งเริ่ม–เสร็จ)</h3>
@@ -4868,7 +4980,7 @@
 
         REPORT.csvExport = {
           filename: 'Staff_Actual_WorkHours',
-          headers: ['ชื่อช่าง', 'รับมอบ', 'กำลังทำ', 'รอตรวจ', 'เสร็จสิ้น', 'งานที่คำนวณเวลาได้', 'ชั่วโมงทำงานจริงรวม (ชม.)', 'เฉลี่ย ชม./งาน', 'ชั่วโมงเข้างานสุทธิ (ชม.)', 'อัตราใช้เวลา %', 'งานซ้อนเวลา', 'จำนวนภาพ'],
+          headers: ['ชื่อช่าง', 'รับมอบ', 'กำลังทำ', 'รอตรวจ', 'เสร็จสิ้น', 'งานที่คำนวณเวลาได้', 'ชั่วโมงทำงานจริงรวม (ชม.)', 'เฉลี่ย ชม./งาน', 'ชั่วโมงเข้างานสุทธิ (ชม.)', 'OT รวมจากลงเวลา (ชม.)', 'อัตราใช้เวลา %', 'งานซ้อนเวลา', 'จำนวนภาพ'],
           rows: csvRows
         };
       }
@@ -5225,9 +5337,10 @@
       }
 
       // ---------------------------------------------------------------------
-      // TAB 8: 🕒 รายงานการมาทำงาน / ลางาน รายวัน (Clock in/out)
+      // TAB 8: 🕒 รายงานเวลาทำงาน ลางาน และชั่วโมงล่วงเวลา (OT รายสัปดาห์ / รายเดือน)
       // ---------------------------------------------------------------------
       else if (REPORT.activeTab === 'attendance') {
+        const cfg = REPORT.workHoursConfig || { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' };
         const attFiltered = (REPORT.attendance || []).filter(a => {
           if (!isDateInReportRange(a.timestamp)) return false;
           if (stFilter && a.staff_name !== stFilter) return false;
@@ -5268,42 +5381,7 @@
           return !isCheckIn(act) && !isCheckOut(act);
         }).length;
 
-        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-5 gap-2 text-center';
-        document.getElementById('rptKpiStrip').innerHTML = `
-          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">จำนวนวันที่มีข้อมูล</div><div class="text-lg font-bold text-slate-800">${sortedDays.length} วัน</div></div>
-          <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200"><div class="text-[11px] text-sky-700">ช่างที่มีบันทึก</div><div class="text-lg font-bold text-sky-800">${uniqueStaffCount} คน</div></div>
-          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">🟢 มา / Clock in</div><div class="text-lg font-bold text-emerald-700">${totalIn} ครั้ง</div></div>
-          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700">🔴 กลับ / Clock out</div><div class="text-lg font-bold text-rose-700">${totalOut} ครั้ง</div></div>
-          <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-200"><div class="text-[11px] text-amber-700">📝 ลาป่วย / ลากิจ / อื่นๆ</div><div class="text-lg font-bold text-amber-800">${totalLeave} ครั้ง</div></div>
-        `;
-
         const formatTimeOnly = ts => ts ? String(ts).slice(11, 16) + ' น.' : '-';
-        const lunchSMin = parseHHmmMin(REPORT.workHoursConfig.lunchStart, 12 * 60);
-        const lunchEMin = parseHHmmMin(REPORT.workHoursConfig.lunchEnd, 13 * 60);
-        const calcDuration = (dayIso, tIn, tOut, leaves) => {
-          if (!tIn && leaves && leaves.length) {
-            return {
-              html: leaves.map(l => {
-                const icon = l.action === 'ลาป่วย' ? '🤒' : (l.action === 'ลากิจ' ? '📝' : '📌');
-                return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
-              }).join(' '),
-              csv: leaves.map(l => l.action).join(', ')
-            };
-          }
-          if (!tIn) return { html: '-', csv: '-' };
-          if (!tOut) return { html: '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>', csv: 'กำลังปฏิบัติงาน' };
-          const ms1 = parseTsLocalMs(tIn);
-          const ms2 = parseTsLocalMs(tOut);
-          if (!isFinite(ms1) || !isFinite(ms2) || ms2 < ms1) return { html: '-', csv: '-' };
-          const rawMins = Math.round((ms2 - ms1) / 60000);
-          const afterLunch = subtractIntervalList([[ms1, ms2]], [[dayAtMinMs(dayIso, lunchSMin), dayAtMinMs(dayIso, lunchEMin)]]);
-          const netMins = Math.round(afterLunch.segments.reduce((s, [a, b]) => s + Math.max(0, b - a), 0) / 60000);
-          const txt = `${Math.floor(netMins / 60)} ชม. ${netMins % 60} น.`;
-          return {
-            html: `<div class="font-bold text-teal-800">${txt}</div>${afterLunch.cutMs > 0 ? `<div class="text-[10px] text-slate-400">(รวม ${Math.floor(rawMins / 60)} ชม. ${rawMins % 60} น. หักพักเที่ยง)</div>` : ''}`,
-            csv: fmtHoursDec(netMins) + ' ชม.'
-          };
-        };
         const renderAttPhotoBtn = (rec) => {
           if (!rec || !rec.thumbUrl) return '';
           if (showPhotosInline) {
@@ -5312,21 +5390,133 @@
           return ` <button onclick="openLightbox('${escapeAttr(rec.thumbUrl)}','${escapeAttr(rec.viewUrl)}')" class="no-print ml-1 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold border border-indigo-200">📷 ดูภาพ</button>`;
         };
 
+        // รวมยอด OT และเวลาทำงานปกติรายบุคคลในช่วงเวลาที่เลือก (รายสัปดาห์ / รายเดือน / กำหนดเอง)
+        const staffOtSummary = {};
+        const ensureStaffSum = (nm) => {
+          if (!staffOtSummary[nm]) {
+            staffOtSummary[nm] = {
+              name: nm,
+              weekdayDays: 0,
+              sundayDays: 0,
+              leaveDays: 0,
+              otDays: 0,
+              normalMinutes: 0,
+              weekdayOtMinutes: 0,
+              sundayOtMinutes: 0,
+              totalOtMinutes: 0,
+              netMinutes: 0,
+              missingOutDays: 0
+            };
+          }
+          return staffOtSummary[nm];
+        };
+
+        let grandWeekdayOtMin = 0;
+        let grandSundayOtMin = 0;
+        let grandNormalMin = 0;
+        let grandNetMin = 0;
+        let grandOtDays = 0;
+
         const csvRows = [];
         let rowsHtml = '';
         sortedDays.forEach(day => {
+          const pDay = String(day).split('-').map(Number);
+          const isSunDay = (pDay.length === 3 && !isNaN(pDay[0])) ? (new Date(pDay[0], pDay[1] - 1, pDay[2]).getDay() === 0) : false;
           const staffListDay = Object.values(byDay[day]).sort((a, b) => a.name.localeCompare(b.name, 'th'));
           const presentCount = staffListDay.filter(x => x.clockIn).length;
           const leaveCount = staffListDay.filter(x => !x.clockIn && x.leaves.length).length;
+
           staffListDay.forEach((item, idx) => {
+            const stSum = ensureStaffSum(item.name);
             const uniqueNotes = Array.from(new Set(item.notes)).join(' | ');
             const leavePhotoBtns = (item.leaves || []).map(l => renderAttPhotoBtn(l)).join('');
-            const dur = calcDuration(day, item.clockIn && item.clockIn.timestamp, item.clockOut && item.clockOut.timestamp, item.leaves);
-            csvRows.push([day, item.name, item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-', item.clockOut ? formatTimeOnly(item.clockOut.timestamp) : '-', dur.csv, uniqueNotes || '-']);
+
+            const inMs = item.clockIn ? parseTsLocalMs(item.clockIn.timestamp) : NaN;
+            const outMs = item.clockOut ? parseTsLocalMs(item.clockOut.timestamp) : NaN;
+            const ot = computeDayAttendanceOt(day, inMs, outMs, cfg);
+
+            let normalHtml = '-';
+            let normalCsv = '-';
+            let otHtml = '<span class="text-slate-300">-</span>';
+            let otCsvWeekday = '0.0';
+            let otCsvSunday = '0.0';
+            let otCsvTotal = '0.0';
+            let totalCsv = '-';
+
+            if (!item.clockIn && item.leaves && item.leaves.length) {
+              stSum.leaveDays++;
+              normalHtml = item.leaves.map(l => {
+                const icon = l.action === 'ลาป่วย' ? '🤒' : (l.action === 'ลากิจ' ? '📝' : '📌');
+                return `<span class="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">${icon} ${escapeHtml(l.action)}</span>`;
+              }).join(' ');
+              normalCsv = item.leaves.map(l => l.action).join(', ');
+            } else if (item.clockIn && !item.clockOut) {
+              if (isSunDay) stSum.sundayDays++; else stSum.weekdayDays++;
+              stSum.missingOutDays++;
+              normalHtml = '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
+              normalCsv = 'ยังไม่ลงกลับ';
+              otHtml = '<span class="text-[11px] text-slate-400">รอลงกลับ</span>';
+            } else if (ot.hasCompletePair) {
+              if (ot.isSunday) stSum.sundayDays++; else stSum.weekdayDays++;
+              stSum.normalMinutes += ot.normalMinutes;
+              stSum.weekdayOtMinutes += ot.weekdayOtMinutes;
+              stSum.sundayOtMinutes += ot.sundayOtMinutes;
+              stSum.totalOtMinutes += ot.totalOtMinutes;
+              stSum.netMinutes += ot.netMinutes;
+              if (ot.totalOtMinutes > 0) { stSum.otDays++; grandOtDays++; }
+
+              grandNormalMin += ot.normalMinutes;
+              grandWeekdayOtMin += ot.weekdayOtMinutes;
+              grandSundayOtMin += ot.sundayOtMinutes;
+              grandNetMin += ot.netMinutes;
+
+              normalCsv = fmtHoursDec(ot.normalMinutes);
+              otCsvWeekday = fmtHoursDec(ot.weekdayOtMinutes);
+              otCsvSunday = fmtHoursDec(ot.sundayOtMinutes);
+              otCsvTotal = fmtHoursDec(ot.totalOtMinutes);
+              totalCsv = fmtHoursDec(ot.netMinutes);
+
+              if (ot.isSunday) {
+                normalHtml = `<div class="text-slate-400">0 ชม.</div><div class="text-[10px] text-rose-600 font-semibold">วันหยุด (คิด OT ทั้งวัน)</div>`;
+                otHtml = `
+                  <div class="font-extrabold text-rose-700">☀️ ${fmtHoursThai(ot.sundayOtMinutes)}</div>
+                  <div class="text-[10px] text-rose-600 font-semibold">${fmtHoursDec(ot.sundayOtMinutes)} ชม. (OT วันอาทิตย์${ot.lunchMinutes > 0 ? ' หักเที่ยง' : ''})</div>
+                `;
+              } else {
+                normalHtml = `
+                  <div class="font-bold text-teal-800">${fmtHoursThai(ot.normalMinutes)}</div>
+                  <div class="text-[10px] text-slate-400">${fmtHoursDec(ot.normalMinutes)} ชม.${ot.lunchMinutes > 0 ? ' (หักพักเที่ยง)' : ''}</div>
+                `;
+                if (ot.weekdayOtMinutes > 0) {
+                  otHtml = `
+                    <div class="font-extrabold text-orange-700">🔥 ${fmtHoursThai(ot.weekdayOtMinutes)}</div>
+                    <div class="text-[10px] text-orange-600 font-semibold">${fmtHoursDec(ot.weekdayOtMinutes)} ชม. (หลัง ${escapeHtml(cfg.workEnd)} น.)</div>
+                  `;
+                }
+              }
+            }
+
+            csvRows.push([
+              day + (isSunDay ? ' (อาทิตย์)' : ''),
+              item.name,
+              item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-',
+              item.clockOut ? formatTimeOnly(item.clockOut.timestamp) : '-',
+              normalCsv,
+              otCsvWeekday,
+              otCsvSunday,
+              otCsvTotal,
+              totalCsv,
+              uniqueNotes || '-'
+            ]);
 
             rowsHtml += `
-              <tr class="avoid-break hover:bg-slate-50">
-                ${idx === 0 ? `<td rowspan="${staffListDay.length}" class="px-3 py-2 font-bold bg-sky-50/50 align-top"><div>📅 ${escapeHtml(day)}</div><div class="text-[11px] text-emerald-700 font-semibold mt-0.5">มาทำงาน ${presentCount} คน</div>${leaveCount ? `<div class="text-[11px] text-amber-700 font-semibold">ลา/อื่นๆ ${leaveCount} คน</div>` : ''}</td>` : ''}
+              <tr class="avoid-break hover:bg-slate-50 ${isSunDay ? 'bg-rose-50/25' : ''}">
+                ${idx === 0 ? `<td rowspan="${staffListDay.length}" class="px-3 py-2 font-bold ${isSunDay ? 'bg-rose-50/80' : 'bg-sky-50/50'} align-top">
+                  <div>📅 ${escapeHtml(day)}</div>
+                  ${isSunDay ? '<span class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">☀️ อาทิตย์ (OT ทั้งวัน)</span>' : ''}
+                  <div class="text-[11px] text-emerald-700 font-semibold mt-0.5">มาทำงาน ${presentCount} คน</div>
+                  ${leaveCount ? `<div class="text-[11px] text-amber-700 font-semibold">ลา/อื่นๆ ${leaveCount} คน</div>` : ''}
+                </td>` : ''}
                 <td class="px-3 py-2 font-semibold text-slate-800">👷 ${escapeHtml(item.name)}</td>
                 <td class="px-3 py-2 text-emerald-700 font-semibold">
                   ${item.clockIn ? `🟢 ${formatTimeOnly(item.clockIn.timestamp)}${renderAttPhotoBtn(item.clockIn)}` : '<span class="text-slate-400 font-normal">-</span>'}
@@ -5334,32 +5524,141 @@
                 <td class="px-3 py-2 text-rose-700 font-semibold">
                   ${item.clockOut ? `🔴 ${formatTimeOnly(item.clockOut.timestamp)}${renderAttPhotoBtn(item.clockOut)}` : (item.clockIn ? '<span class="text-slate-400 font-normal">ยังไม่ลงกลับ</span>' : '<span class="text-slate-400 font-normal">-</span>')}
                 </td>
-                <td class="px-3 py-2 text-center text-xs font-medium">${dur.html}${leavePhotoBtns}</td>
+                <td class="px-2.5 py-2 text-center text-xs font-medium">${normalHtml}${leavePhotoBtns}</td>
+                <td class="px-2.5 py-2 text-center text-xs ${ot.totalOtMinutes > 0 ? (ot.isSunday ? 'bg-rose-50/70' : 'bg-orange-50/70') : ''}">${otHtml}</td>
                 <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(uniqueNotes || '-')}</td>
               </tr>
             `;
           });
         });
 
+        const grandTotalOtMin = grandWeekdayOtMin + grandSundayOtMin;
+        const summaryList = Object.values(staffOtSummary).sort((a, b) =>
+          (b.totalOtMinutes - a.totalOtMinutes) || a.name.localeCompare(b.name, 'th')
+        );
+
+        const otSummaryCsvRows = [];
+        const otSummaryRowsHtml = summaryList.map(s => {
+          otSummaryCsvRows.push([
+            s.name,
+            s.weekdayDays,
+            s.sundayDays,
+            s.leaveDays,
+            fmtHoursDec(s.normalMinutes),
+            fmtHoursDec(s.weekdayOtMinutes),
+            fmtHoursDec(s.sundayOtMinutes),
+            fmtHoursDec(s.totalOtMinutes),
+            fmtHoursDec(s.netMinutes),
+            s.missingOutDays || 0
+          ]);
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 font-semibold text-slate-800">
+                👷 ${escapeHtml(s.name)}
+                ${s.missingOutDays > 0 ? `<div class="text-[10px] text-amber-600 font-normal">⚠️ ลืมลงกลับ ${s.missingOutDays} วัน (ไม่นับในยอด ชม.)</div>` : ''}
+              </td>
+              <td class="px-2 py-2 text-center text-xs font-semibold text-slate-700">${s.weekdayDays + s.sundayDays} วัน<div class="text-[10px] text-slate-400">จ.–ส. ${s.weekdayDays}${s.sundayDays ? ` · <span class="text-rose-600 font-semibold">อา. ${s.sundayDays}</span>` : ''}</div></td>
+              <td class="px-2 py-2 text-center text-xs ${s.leaveDays ? 'text-amber-700 font-bold' : 'text-slate-400'}">${s.leaveDays || '-'}</td>
+              <td class="px-2.5 py-2 text-right text-xs font-semibold text-teal-800">${s.normalMinutes > 0 ? fmtHoursThai(s.normalMinutes) : '-'}<div class="text-[10px] text-slate-400">${s.normalMinutes > 0 ? fmtHoursDec(s.normalMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${s.weekdayOtMinutes > 0 ? 'font-bold text-orange-700 bg-orange-50/40' : 'text-slate-400'}">${s.weekdayOtMinutes > 0 ? fmtHoursThai(s.weekdayOtMinutes) : '-'}<div class="text-[10px] text-orange-600">${s.weekdayOtMinutes > 0 ? fmtHoursDec(s.weekdayOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs ${s.sundayOtMinutes > 0 ? 'font-bold text-rose-700 bg-rose-50/40' : 'text-slate-400'}">${s.sundayOtMinutes > 0 ? fmtHoursThai(s.sundayOtMinutes) : '-'}<div class="text-[10px] text-rose-600">${s.sundayOtMinutes > 0 ? fmtHoursDec(s.sundayOtMinutes) + ' ชม.' : ''}</div></td>
+              <td class="px-3 py-2 text-right text-xs ${s.totalOtMinutes > 0 ? 'font-extrabold text-orange-800 bg-amber-50' : 'text-slate-400'}">${s.totalOtMinutes > 0 ? '🔥 ' + fmtHoursThai(s.totalOtMinutes) : '0 ชม.'}<div class="text-[10px] ${s.totalOtMinutes > 0 ? 'text-orange-700 font-semibold' : 'text-slate-400'}">${fmtHoursDec(s.totalOtMinutes)} ชม.${s.otDays ? ` (${s.otDays} วัน)` : ''}</div></td>
+              <td class="px-2.5 py-2 text-right text-xs font-bold text-slate-800">${s.netMinutes > 0 ? fmtHoursThai(s.netMinutes) : '-'}<div class="text-[10px] text-slate-400">${s.netMinutes > 0 ? fmtHoursDec(s.netMinutes) + ' ชม.' : ''}</div></td>
+            </tr>
+          `;
+        }).join('');
+
+        document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2 text-center';
+        document.getElementById('rptKpiStrip').innerHTML = `
+          <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200"><div class="text-[11px] text-slate-500">วันที่มีข้อมูล</div><div class="text-lg font-bold text-slate-800">${sortedDays.length} วัน</div></div>
+          <div class="p-2.5 rounded-lg bg-sky-50 border border-sky-200"><div class="text-[11px] text-sky-700">ช่างที่มีบันทึก</div><div class="text-lg font-bold text-sky-800">${uniqueStaffCount} คน</div></div>
+          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">🟢 มา / 🔴 กลับ</div><div class="text-lg font-bold text-emerald-700">${totalIn} / ${totalOut}</div></div>
+          <div class="p-2.5 rounded-lg bg-teal-50 border border-teal-200"><div class="text-[11px] text-teal-700">⏱️ ชม.ปกติรวม</div><div class="text-lg font-bold text-teal-800">${fmtHoursDec(grandNormalMin)} ชม.</div></div>
+          <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300"><div class="text-[11px] text-orange-800 font-bold">🔥 OT รวมทั้งหมด</div><div class="text-lg font-extrabold text-orange-700">${fmtHoursDec(grandTotalOtMin)} ชม.</div><div class="text-[10px] text-orange-700">จ.–ส. ${fmtHoursDec(grandWeekdayOtMin)} · อา. ${fmtHoursDec(grandSundayOtMin)}</div></div>
+          <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200"><div class="text-[11px] text-rose-700">📝 ลา / อื่นๆ</div><div class="text-lg font-bold text-rose-800">${totalLeave} ครั้ง</div></div>
+        `;
+
+        const quickBtnCls = (p) => REPORT.preset === p
+          ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-600 text-white shadow-sm'
+          : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-orange-200 hover:bg-orange-100';
+
         bodyEl.innerHTML = `
+          <div class="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-950 mb-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 no-print">
+                <span class="font-bold text-orange-900 mr-1">🔥 ดูรายงาน OT แบบด่วน:</span>
+                <button type="button" onclick="setReportDatePreset('this_week')" class="${quickBtnCls('this_week')}">📅 รายสัปดาห์ (สัปดาห์นี้)</button>
+                <button type="button" onclick="setReportDatePreset('last_week')" class="${quickBtnCls('last_week')}">📅 สัปดาห์ที่แล้ว</button>
+                <button type="button" onclick="setReportDatePreset('month')" class="${quickBtnCls('month')}">🗓️ รายเดือน (เดือนนี้)</button>
+                <button type="button" onclick="setReportDatePreset('last_month')" class="${quickBtnCls('last_month')}">🗓️ เดือนที่แล้ว</button>
+                <button type="button" onclick="setReportDatePreset('all')" class="${quickBtnCls('all')}">🌐 ทั้งหมด</button>
+              </div>
+              <button type="button" onclick="exportOtSummaryCsv()" class="no-print px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm">📥 Export CSV สรุป OT รายคน</button>
+            </div>
+            <div class="text-[11px] text-orange-900 leading-relaxed">
+              <b>📐 กติกาคำนวณ OT (แบบ A — ยึดเวลาลงชื่อ มา/กลับ):</b>
+              วันจันทร์–เสาร์ นับ OT ทันทีหลังเวลาเลิกงานมาตรฐาน <b>${escapeHtml(cfg.workEnd)} น.</b> (ไม่มีเวลาพักก่อน OT) ·
+              วันหยุดประจำสัปดาห์คือ <b>วันอาทิตย์วันเดียว</b> นับเป็น OT ทั้งวัน ·
+              หักพักเที่ยง <b>${escapeHtml(cfg.lunchStart)}–${escapeHtml(cfg.lunchEnd)} น.</b> อัตโนมัติเฉพาะช่วงที่ทำงานคร่อมเวลาพัก
+            </div>
+          </div>
+
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🔥 1. ตารางสรุปชั่วโมงปกติ & OT รายบุคคล (${escapeHtml(periodLabels[REPORT.preset] || 'ข้อมูลทั้งหมด')})</h3>
+          <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200 mb-6">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2.5">ชื่อช่าง</th>
+                <th class="px-2 py-2.5 text-center w-24">วันมาทำงาน</th>
+                <th class="px-2 py-2.5 text-center w-14">วันลา</th>
+                <th class="px-2.5 py-2.5 text-right w-28">⏱️ ชม.ปกติ (จ.–ส.)</th>
+                <th class="px-2.5 py-2.5 text-right w-28 text-orange-800 bg-orange-50/70">🔥 OT วันปกติ<div class="text-[10px] font-normal">(หลัง ${escapeHtml(cfg.workEnd)} น.)</div></th>
+                <th class="px-2.5 py-2.5 text-right w-28 text-rose-800 bg-rose-50/70">☀️ OT วันอาทิตย์<div class="text-[10px] font-normal">(ทั้งวัน)</div></th>
+                <th class="px-3 py-2.5 text-right w-32 text-orange-900 bg-amber-100/80">🔥 รวม OT สุทธิ</th>
+                <th class="px-2.5 py-2.5 text-right w-28">รวมทั้งหมด<div class="text-[10px] font-normal">(ปกติ + OT)</div></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">${otSummaryRowsHtml || '<tr><td colspan="8" class="p-6 text-center text-slate-400">ยังไม่มีข้อมูลการลงเวลาในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+            ${summaryList.length ? `
+              <tfoot class="bg-slate-100 font-bold text-xs border-t-2 border-slate-300">
+                <tr>
+                  <td class="px-3 py-2.5 text-slate-800">รวมทั้งหมด (${summaryList.length} คน)</td>
+                  <td class="px-2 py-2.5 text-center">${summaryList.reduce((a, x) => a + x.weekdayDays + x.sundayDays, 0)} วัน</td>
+                  <td class="px-2 py-2.5 text-center">${summaryList.reduce((a, x) => a + x.leaveDays, 0)}</td>
+                  <td class="px-2.5 py-2.5 text-right text-teal-900">${fmtHoursThai(grandNormalMin)} (${fmtHoursDec(grandNormalMin)} ชม.)</td>
+                  <td class="px-2.5 py-2.5 text-right text-orange-800 bg-orange-50/70">${fmtHoursThai(grandWeekdayOtMin)} (${fmtHoursDec(grandWeekdayOtMin)} ชม.)</td>
+                  <td class="px-2.5 py-2.5 text-right text-rose-800 bg-rose-50/70">${fmtHoursThai(grandSundayOtMin)} (${fmtHoursDec(grandSundayOtMin)} ชม.)</td>
+                  <td class="px-3 py-2.5 text-right text-orange-900 bg-amber-100/90">🔥 ${fmtHoursThai(grandTotalOtMin)} (${fmtHoursDec(grandTotalOtMin)} ชม.)</td>
+                  <td class="px-2.5 py-2.5 text-right text-slate-900">${fmtHoursThai(grandNetMin)} (${fmtHoursDec(grandNetMin)} ชม.)</td>
+                </tr>
+              </tfoot>
+            ` : ''}
+          </table>
+
+          <h3 class="text-sm font-bold text-slate-800 mb-2">🕒 2. บันทึกเวลาเข้า–ออกงานและ OT แยกรายวัน</h3>
           <table class="report-table w-full text-sm text-left border border-slate-200">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
                 <th class="px-3 py-2.5 w-36">วันที่ / ยอดมาทำงาน</th>
-                <th class="px-3 py-2.5 w-40">ชื่อช่าง</th>
-                <th class="px-3 py-2.5 w-40">🟢 เวลาเข้า (มา)</th>
-                <th class="px-3 py-2.5 w-40">🔴 เวลาออก (กลับ)</th>
-                <th class="px-3 py-2.5 text-center w-36">ชม.สุทธิ (หักเที่ยง) / ลา</th>
+                <th class="px-3 py-2.5 w-36">ชื่อช่าง</th>
+                <th class="px-3 py-2.5 w-32">🟢 เวลาเข้า (มา)</th>
+                <th class="px-3 py-2.5 w-32">🔴 เวลาออก (กลับ)</th>
+                <th class="px-2.5 py-2.5 text-center w-32">⏱️ ชม.ปกติ / ลา</th>
+                <th class="px-2.5 py-2.5 text-center w-36 text-orange-900 bg-orange-50/70">🔥 OT (ล่วงเวลา)</th>
                 <th class="px-3 py-2.5">หมายเหตุ / รายละเอียด</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${rowsHtml || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ยังไม่มีข้อมูลการมาทำงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+            <tbody class="divide-y divide-slate-200">${rowsHtml || '<tr><td colspan="7" class="p-8 text-center text-slate-400">ยังไม่มีข้อมูลการมาทำงานในช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
 
+        REPORT.otSummaryCsvExport = {
+          filename: 'OT_Summary_By_Staff',
+          headers: ['ชื่อช่าง', 'วันทำงาน (จ.-ส.)', 'วันทำงาน (อาทิตย์)', 'วันลา', 'ชั่วโมงปกติ (ชม.)', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT สุทธิ (ชม.)', 'รวมชั่วโมงทั้งหมด (ชม.)', 'วันลืมลงกลับ'],
+          rows: otSummaryCsvRows
+        };
         REPORT.csvExport = {
-          filename: 'Attendance_ClockInOut',
-          headers: ['วันที่', 'ชื่อช่าง', 'เวลาเข้า (มา)', 'เวลาออก (กลับ)', 'ชั่วโมงสุทธิ/สถานะลา', 'หมายเหตุ'],
+          filename: 'Attendance_And_OT_Daily',
+          headers: ['วันที่', 'ชื่อช่าง', 'เวลาเข้า (มา)', 'เวลาออก (กลับ)', 'ชั่วโมงปกติ (ชม.) / ลา', `OT วันปกติ หลัง ${cfg.workEnd} (ชม.)`, 'OT วันอาทิตย์ (ชม.)', 'รวม OT (ชม.)', 'รวมชั่วโมงสุทธิ (ชม.)', 'หมายเหตุ'],
           rows: csvRows
         };
       }
