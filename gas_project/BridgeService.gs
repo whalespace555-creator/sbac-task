@@ -176,17 +176,49 @@ function testTechStockBridge(token) {
   };
 }
 
-/** RPC: ซิงค์รายชื่อช่างและสถานที่จาก Smart Task ไปยัง TECH-STOCK (Employees + Sites) */
+/** เตรียมข้อมูลพนักงานพร้อม SHA-256 Hash (ห้ามส่งรหัสจริงข้ามเน็ต) */
+function BridgeService_prepareStaffSyncRecord_(s) {
+  let rawPin = String(s.pin || '').trim();
+  let pinHash = '';
+  if (rawPin) {
+    if (isHashedCredential_(rawPin)) {
+      pinHash = rawPin;
+    } else {
+      // อัปเกรด PIN เดิมเป็น SHA-256 Hash ก่อนส่ง เพื่อให้ทั้ง 2 ระบบใช้ Hash เดียวกันเป๊ะ
+      pinHash = hashCredential_(rawPin);
+      try {
+        const ss = SpreadsheetApp.getActiveSpreadsheet();
+        const sh = ss.getSheetByName(SHEETS.STAFF);
+        if (sh) {
+          const d = sh.getDataRange().getValues();
+          for (let i = 1; i < d.length; i++) {
+            if (String(d[i][0]) === String(s.staff_id)) {
+              sh.getRange(i + 1, 4).setNumberFormat('@').setValue(pinHash);
+              break;
+            }
+          }
+        }
+      } catch (e) {}
+    }
+  }
+  return {
+    staff_id: String(s.staff_id || ''),
+    name: String(s.name || ''),
+    role: String(s.role || 'STAFF').toUpperCase(),
+    department: String(s.department || 'งานอาคารสถานที่'),
+    email: String(s.email || ''),
+    line_user_id: String(s.line_user_id || '').trim(),
+    is_active: isTrue_(s.is_active),
+    pin_hash: pinHash
+  };
+}
+
+/** RPC: ซิงค์รายชื่อช่าง, รหัส PIN (แบบ Hash), LINE ID และสถานที่จาก Smart Task ไปยัง TECH-STOCK */
 function syncStaffAndLocationsToTechStock(token) {
   requireAuth_(token, 'SUPERVISOR');
   const staff = getSheetObjects_(SHEETS.STAFF)
     .filter(s => isTrue_(s.is_active))
-    .map(s => ({
-      staff_id: String(s.staff_id || ''),
-      name: String(s.name || ''),
-      role: String(s.role || 'STAFF').toUpperCase(),
-      department: String(s.department || 'งานอาคารสถานที่')
-    }));
+    .map(BridgeService_prepareStaffSyncRecord_);
   const locations = getPresetLocations_();
   const res = BridgeService_callTechStock_('sync_master', {
     staff: staff,
@@ -196,8 +228,47 @@ function syncStaffAndLocationsToTechStock(token) {
     success: true,
     inserted: Number(res.inserted || 0),
     updated: Number(res.updated || 0),
+    usersSynced: Number(res.usersSynced || 0),
     sitesCount: Number(res.sitesCount || locations.length),
-    message: 'ซิงค์สำเร็จ! เพิ่มพนักงานใหม่ใน TECH-STOCK ' + (res.inserted || 0) + ' คน, อัปเดต ' + (res.updated || 0) + ' คน และซิงค์สถานที่ ' + (res.sitesCount || locations.length) + ' แห่ง'
+    message: 'ซิงค์สำเร็จ! เพิ่มพนักงาน ' + (res.inserted || 0) + ' คน, อัปเดต ' + (res.updated || 0) + ' คน, ซิงค์บัญชีรหัส PIN เดียวกัน ' + (res.usersSynced || 0) + ' บัญชี และสถานที่ ' + (res.sitesCount || locations.length) + ' แห่ง'
+  };
+}
+
+/** Auto-Sync อัตโนมัติหลังแก้ไขรหัสผ่านหรือพนักงาน 1 คนใน Smart Task (ไม่ขัดจังหวะถ้าสะพานปิดหรือออฟไลน์) */
+function BridgeService_autoSyncSingleStaff_(staffId) {
+  const cfg = BridgeService_getConfig_();
+  if (!cfg.enabled || !cfg.url || !cfg.secret) return { skipped: true };
+  const s = getSheetObjects_(SHEETS.STAFF).find(x => String(x.staff_id) === String(staffId));
+  if (!s) return { skipped: true };
+  const rec = BridgeService_prepareStaffSyncRecord_(s);
+  return BridgeService_callTechStock_('sync_master', { staff: [rec], locations: [] }, cfg);
+}
+
+/** RPC: สร้างลิงก์ 1-Click SSO (One-Time Token อายุ 60 วินาที) สำหรับเปิดข้ามไปเข้าสู่ระบบ TECH-STOCK ทันที */
+function createTechStockSsoUrl(token) {
+  const sessionUser = requireAuth_(token, 'SUPERVISOR');
+  const cfg = BridgeService_getConfig_();
+  if (!cfg.enabled || !cfg.url || !cfg.secret) {
+    throw new Error('ยังไม่ได้เปิดใช้งานและตั้งค่าสะพาน TECH-STOCK ในหน้าตั้งค่า');
+  }
+  const s = getSheetObjects_(SHEETS.STAFF).find(x => String(x.staff_id) === String(sessionUser.staff_id));
+  const rec = s ? BridgeService_prepareStaffSyncRecord_(s) : {
+    staff_id: String(sessionUser.staff_id),
+    name: String(sessionUser.name),
+    role: String(sessionUser.role || 'SUPERVISOR').toUpperCase(),
+    email: String(sessionUser.email || ''),
+    line_user_id: String(sessionUser.line_user_id || ''),
+    pin_hash: ''
+  };
+  const res = BridgeService_callTechStock_('issue_sso', rec, cfg);
+  if (!res || !res.ssoToken) {
+    throw new Error('ฝั่ง TECH-STOCK ไม่สามารถออกรหัส SSO Token ได้ กรุณาตรวจสอบว่าอัปเดต BridgeApi.gs รุ่นล่าสุดแล้ว');
+  }
+  const sep = cfg.url.indexOf('?') > -1 ? '&' : '?';
+  return {
+    success: true,
+    ssoUrl: cfg.url + sep + 'sso=' + encodeURIComponent(res.ssoToken),
+    expiresInSec: Number(res.expiresInSec || 60)
   };
 }
 

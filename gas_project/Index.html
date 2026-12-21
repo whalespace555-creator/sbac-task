@@ -140,7 +140,7 @@
           เข้าสู่ระบบ
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
-          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.1.0</span>
+          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.2.0</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -183,7 +183,7 @@
               <span id="navUserName">-</span>
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v4.1.0</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v4.2.0</span>
             </div>
           </div>
         </div>
@@ -196,6 +196,10 @@
           <button id="btnOpenProjects" onclick="openProjectsModal()"
             class="hidden px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold shadow transition">🏗️
             โครงการ</button>
+          <button id="btnOpenTechStock" onclick="openTechStockSso()"
+            class="hidden px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-semibold shadow transition"
+            title="เปิดระบบคลังอะไหล่และเครื่องมือ TECH-STOCK อัตโนมัติไม่ต้องกรอกรหัสซ้ำ (1-Click SSO)">📦
+            TECH-STOCK</button>
           <button onclick="openRoutineModal()"
             class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow transition">🔁
             งานประจำ</button>
@@ -1685,6 +1689,7 @@
         STATE.orgName = initInfo.orgName;
         STATE.otpEnabled = Boolean(initInfo.otpEnabled);
         STATE.projectsEnabled = Boolean(initInfo.projectsEnabled);
+        STATE.bridgeEnabled = Boolean(initInfo.bridgeEnabled);
         document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
         document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
         const subEl = document.getElementById('loginSubtitle');
@@ -1849,6 +1854,8 @@
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
       const prjBtn = document.getElementById('btnOpenProjects');
       if (prjBtn) prjBtn.classList.toggle('hidden', !(isManager && STATE.projectsEnabled && typeof openProjectsModal === 'function'));
+      const tsBtn = document.getElementById('btnOpenTechStock');
+      if (tsBtn) tsBtn.classList.toggle('hidden', !(isManager && STATE.bridgeEnabled));
       // Admin และหัวหน้างานมีสิทธิ์จัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้เท่ากัน (ยกเว้นการอนุมัติแผนงานล่วงหน้า)
       document.getElementById('btnOpenSettings').classList.toggle('hidden', !isManager);
       document.getElementById('btnShowHidden').classList.toggle('hidden', !isManager);
@@ -3763,6 +3770,26 @@
 
     function isPayTypeOtEligible(payType) {
       return Boolean((PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT).otEligible);
+    }
+
+    async function openTechStockSso() {
+      const popupWin = window.open('about:blank', '_blank');
+      try {
+        showLoader('กำลังออกรหัสเข้าสู่ระบบ TECH-STOCK (1-Click SSO)...');
+        const res = await callServer('createTechStockSsoUrl', STATE.token);
+        if (res && res.ssoUrl) {
+          if (popupWin) popupWin.location.href = res.ssoUrl;
+          else window.open(res.ssoUrl, '_blank');
+        } else {
+          if (popupWin) popupWin.close();
+          Swal.fire('เปิดไม่ได้', 'ไม่สามารถสร้างลิงก์ SSO ได้', 'warning');
+        }
+      } catch (err) {
+        if (popupWin) popupWin.close();
+        Swal.fire('เชื่อมต่อ TECH-STOCK ไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     async function testTechStockBridgeBtn() {
@@ -7219,7 +7246,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.1.0
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.2.0
           </div>
         </div>
       `;
