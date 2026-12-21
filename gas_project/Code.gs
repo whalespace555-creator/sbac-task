@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.2.0';
+const APP_VERSION = 'v4.3.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -1096,6 +1096,10 @@ function getDashboardData(token) {
       pay_type: normalizePayType_(s.pay_type)
     }));
 
+  const redFlags = (user.role === 'ADMIN' || user.role === 'SUPERVISOR')
+    ? buildRedFlagActionInbox_(settings, { mainTasks: mainTasks, subTasks: enrichedSubTasks, logs: logs })
+    : null;
+
   return {
     success: true,
     user: user,
@@ -1105,7 +1109,429 @@ function getDashboardData(token) {
     mainTasks: mainTasks,
     subTasks: enrichedSubTasks,
     staffList: staffList,
-    teams: getActiveTeamsList_()
+    teams: getActiveTeamsList_(),
+    redFlags: redFlags
+  };
+}
+
+// ============================================================================
+// 4B. RED FLAG ACTION INBOX ENGINE & SCHEDULED DIGEST (v4.3.0)
+// รวบรวมเฉพาะรายการที่รอ Admin/หัวหน้างานตัดสินใจ: โอนเงิน/ซื้ออะไหล่, รอตรวจรับ, OT, ติดปัญหา
+// ============================================================================
+function buildRedFlagActionInbox_(optSettings, optData) {
+  const settings = optSettings || getSettingsMap_();
+  let mainTasks = optData && optData.mainTasks;
+  if (!mainTasks) {
+    mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS).filter(m => isTrue_(m.is_active));
+  }
+  const activeMainMap = {};
+  mainTasks.forEach(m => { activeMainMap[String(m.main_task_id)] = m; });
+
+  let subTasks = optData && optData.subTasks;
+  if (!subTasks) {
+    subTasks = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => Boolean(activeMainMap[String(t.main_task_id)]));
+  }
+  const logs = (optData && optData.logs) || getSheetObjects_(SHEETS.TASK_LOGS);
+
+  const pendingReview = [];
+  const pendingDecision = [];
+  const pendingFinance = [];
+  const pendingOt = [];
+
+  // Map task-linked finance logs by task_id
+  const finLogsByTask = {};
+  const generalFinLogs = [];
+  const nowMs = Date.now();
+  const sevenDaysMs = 7 * 86400000;
+  const finStepNames = {
+    'ขอซื้ออะไหล่': 'APPROVAL',
+    'ขอซื้ออะไหล่/เติมน้ำมัน': 'APPROVAL',
+    'โอนเงินมาหน่อย': 'TRANSFER',
+    'อนุมัติให้ซื้อของ/เติมน้ำมัน': 'RESOLVED_APPROVAL',
+    'โอนเงินเรียบร้อย': 'RESOLVED_TRANSFER',
+    'รับของเรียบร้อย': 'RESOLVED_ALL',
+    'ไม่อนุมัติซื้ออะไหล่': 'RESOLVED_ALL'
+  };
+
+  function parseLogTimeMs_(tsRaw) {
+    if (!tsRaw) return 0;
+    if (tsRaw instanceof Date) return tsRaw.getTime();
+    const s = String(tsRaw).trim();
+    const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (dmy) {
+      let y = Number(dmy[3]);
+      if (y > 2400) y -= 543;
+      const iso = y + '-' + String(dmy[2]).padStart(2, '0') + '-' + String(dmy[1]).padStart(2, '0') + 'T' +
+        String(dmy[4] || '00').padStart(2, '0') + ':' + String(dmy[5] || '00').padStart(2, '0') + ':' + String(dmy[6] || '00').padStart(2, '0') + '+07:00';
+      const dt = new Date(iso);
+      return isNaN(dt.getTime()) ? 0 : dt.getTime();
+    }
+    const norm = s.replace(' ', 'T');
+    const d = new Date(norm.length === 19 && norm.indexOf('+') === -1 ? (norm + '+07:00') : norm);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  }
+
+  function firstPhotoUrl_(log) {
+    try {
+      const urls = log.image_urls ? JSON.parse(log.image_urls) : [];
+      if (Array.isArray(urls) && urls.length) return String(urls[0] || '');
+    } catch (e) {}
+    return '';
+  }
+
+  logs.forEach(l => {
+    const step = String(l.step_type || '').trim();
+    const finKind = finStepNames[step];
+    if (!finKind) return;
+    const tid = String(l.task_id || '').trim();
+    const tsMs = parseLogTimeMs_(l.timestamp);
+    const entry = {
+      log_id: String(l.log_id || ''),
+      task_id: tid,
+      step: step,
+      finKind: finKind,
+      note: String(l.note || '').trim(),
+      updated_by: String(l.updated_by || '').trim(),
+      timestamp: String(l.timestamp || ''),
+      tsMs: tsMs,
+      photo_url: firstPhotoUrl_(l)
+    };
+    if (tid === 'FINANCE' || tid === '' || String(l.main_task_id || '') === 'FINANCE') {
+      if (!tsMs || (nowMs - tsMs) <= sevenDaysMs) generalFinLogs.push(entry);
+    } else {
+      if (!finLogsByTask[tid]) finLogsByTask[tid] = [];
+      finLogsByTask[tid].push(entry);
+    }
+  });
+
+  // 1) Scan active SubTasks for Review, Decision, and Task-linked Finance
+  subTasks.forEach(t => {
+    if (isTrue_(t.is_hidden)) return;
+    const st = String(t.status || '').trim();
+    if (st === 'เสร็จสิ้น' || st === 'ยกเลิก' || st === 'รออนุมัติแผน') return;
+    const tid = String(t.task_id || '');
+    const mt = activeMainMap[String(t.main_task_id)] || {};
+    const baseItem = {
+      task_id: tid,
+      job_code: String(t.job_code || '').trim(),
+      description: String(t.description || '').trim(),
+      main_task_title: mt.title ? (mt.seq_no + '. ' + mt.title) : '',
+      assignee: String(t.assignee || '').trim(),
+      location: String(t.location || '').trim(),
+      priority: String(t.priority || 'ปกติ').trim(),
+      due_date: String(t.due_date || '').slice(0, 10),
+      updated_at: String(t.updated_at || t.created_at || ''),
+      status: st
+    };
+
+    if (st === 'รอตรวจรับ') {
+      pendingReview.push(baseItem);
+    } else if (st === 'รอตัดสินใจ' || st === 'ติดปัญหา') {
+      pendingDecision.push(baseItem);
+    }
+
+    // ตรวจสถานะเบิกเงิน/โอนเงินของใบงานนี้
+    const tFin = (finLogsByTask[tid] || []).slice().sort((a, b) => a.tsMs - b.tsMs);
+    const latestFin = tFin.length ? tFin[tFin.length - 1] : null;
+    if (latestFin && (latestFin.finKind === 'TRANSFER' || latestFin.finKind === 'APPROVAL')) {
+      pendingFinance.push({
+        kind: latestFin.finKind,
+        isGeneral: false,
+        log_id: latestFin.log_id,
+        task_id: tid,
+        job_code: baseItem.job_code,
+        title: baseItem.description,
+        requester: latestFin.updated_by || baseItem.assignee,
+        note: latestFin.note,
+        timestamp: latestFin.timestamp,
+        tsMs: latestFin.tsMs,
+        photo_url: latestFin.photo_url,
+        label: latestFin.finKind === 'TRANSFER' ? '💸 รอโอนเงิน' : '🛒 ขออนุมัติซื้อ/เติมน้ำมัน'
+      });
+    } else if (st === 'รออะไหล่' && (!latestFin || (latestFin.finKind !== 'RESOLVED_APPROVAL' && latestFin.finKind !== 'RESOLVED_TRANSFER' && latestFin.finKind !== 'RESOLVED_ALL'))) {
+      pendingFinance.push({
+        kind: 'APPROVAL',
+        isGeneral: false,
+        log_id: latestFin ? latestFin.log_id : '',
+        task_id: tid,
+        job_code: baseItem.job_code,
+        title: baseItem.description,
+        requester: baseItem.assignee || '-',
+        note: String(t.remarks || ''),
+        timestamp: baseItem.updated_at,
+        tsMs: parseLogTimeMs_(baseItem.updated_at),
+        photo_url: '',
+        label: '🛒 รออะไหล่ / อนุมัติซื้อ'
+      });
+    }
+  });
+
+  // 2) Scan Standalone / General Finance Requests (last 7 days, e.g. fuel transfer)
+  generalFinLogs.sort((a, b) => a.tsMs - b.tsMs);
+  const latestGenByRequester = {};
+  generalFinLogs.forEach(entry => {
+    if (entry.finKind === 'TRANSFER' || entry.finKind === 'APPROVAL') {
+      const reqKey = (entry.updated_by || 'ทั่วไป').toLowerCase();
+      latestGenByRequester[reqKey] = entry;
+    } else {
+      // RESOLVED_TRANSFER / RESOLVED_APPROVAL / RESOLVED_ALL -> match [แจ้งถึง: ชื่อ] หรือตัวคนส่งเอง
+      const mTarget = entry.note.match(/\[แจ้งถึง:\s*([^\]]+)\]/);
+      const targets = mTarget
+        ? mTarget[1].split(',').map(x => x.trim().toLowerCase()).filter(Boolean)
+        : [String(entry.updated_by || '').trim().toLowerCase()];
+      targets.forEach(tKey => {
+        const cur = latestGenByRequester[tKey];
+        if (!cur) return;
+        if (entry.finKind === 'RESOLVED_ALL' ||
+            (entry.finKind === 'RESOLVED_TRANSFER' && cur.finKind === 'TRANSFER') ||
+            (entry.finKind === 'RESOLVED_APPROVAL' && cur.finKind === 'APPROVAL') ||
+            (entry.finKind === 'RESOLVED_TRANSFER' && cur.finKind === 'APPROVAL')) {
+          delete latestGenByRequester[tKey];
+        }
+      });
+    }
+  });
+  Object.keys(latestGenByRequester).forEach(k => {
+    const e = latestGenByRequester[k];
+    pendingFinance.push({
+      kind: e.finKind,
+      isGeneral: true,
+      log_id: e.log_id,
+      task_id: 'FINANCE',
+      job_code: 'ทั่วไป/น้ำมัน',
+      title: e.note ? e.note.replace(/\[แจ้งถึง:[^\]]+\]/g, '').trim() : e.step,
+      requester: e.updated_by || '-',
+      note: e.note,
+      timestamp: e.timestamp,
+      tsMs: e.tsMs,
+      photo_url: e.photo_url,
+      label: e.finKind === 'TRANSFER' ? '💸 รอโอนเงิน (ทั่วไป/น้ำมัน)' : '🛒 ขออนุมัติซื้อ/เติมน้ำมัน'
+    });
+  });
+
+  // 3) Scan Pending OT Approvals in Attendance (last 31 days)
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (ss && ss.getSheetByName(SHEETS.ATTENDANCE)) {
+      const cutoff31 = nowMs - 31 * 86400000;
+      const attRows = getSheetObjects_(SHEETS.ATTENDANCE);
+      attRows.forEach(a => {
+        if (String(a.ot_status || '').trim().toUpperCase() !== 'PENDING') return;
+        const dIso = String(a.date_iso || a.timestamp || '').slice(0, 10);
+        const dMs = dIso ? parseLogTimeMs_(dIso + ' 00:00:00') : nowMs;
+        if (dMs && dMs < cutoff31) return;
+        pendingOt.push({
+          att_id: String(a.att_id || ''),
+          staff_name: String(a.staff_name || '').trim(),
+          date_iso: dIso,
+          time_str: String(a.timestamp || '').slice(11, 16) || String(a.effective_out_time || ''),
+          ot_reason: String(a.ot_reason || a.note || '').trim(),
+          gps_flag: String(a.gps_flag || '').trim()
+        });
+      });
+    }
+  } catch (e) {
+    Logger.log('buildRedFlagActionInbox_ att warn: ' + e.message);
+  }
+
+  pendingFinance.sort((a, b) => (b.tsMs || 0) - (a.tsMs || 0));
+  pendingReview.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  pendingDecision.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  pendingOt.sort((a, b) => String(b.date_iso || '').localeCompare(String(a.date_iso || '')));
+
+  const totalCount = pendingFinance.length + pendingReview.length + pendingOt.length + pendingDecision.length;
+  return {
+    totalCount: totalCount,
+    counts: {
+      finance: pendingFinance.length,
+      review: pendingReview.length,
+      ot: pendingOt.length,
+      decision: pendingDecision.length
+    },
+    pendingFinance: pendingFinance,
+    pendingReview: pendingReview,
+    pendingOt: pendingOt,
+    pendingDecision: pendingDecision,
+    generatedAt: Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm')
+  };
+}
+
+/** RPC: บันทึกว่า Admin/หัวหน้าจัดการรายการเบิกเงิน/โอนเงินเรียบร้อยจากหน้า Red Flag Modal */
+function acknowledgeFinanceRedFlag(token, payload) {
+  const user = requireAuth_(token, 'SUPERVISOR');
+  const p = payload || {};
+  const isGeneral = Boolean(p.isGeneral) || String(p.task_id || '') === 'FINANCE';
+  const actionStep = (p.action === 'APPROVE') ? 'อนุมัติให้ซื้อของ/เติมน้ำมัน' : 'โอนเงินเรียบร้อย';
+  const requester = String(p.requester || '').trim();
+  const noteText = String(p.note || (actionStep + ' (ยืนยันจากแถบ Red Flag หน้าเว็บ)')).trim();
+  const nowStr = formatDateTime_(new Date());
+  const tsCode = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd_HHmmss');
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+
+  if (isGeneral) {
+    const targetSuffix = requester ? (' [แจ้งถึง: ' + requester + ']') : '';
+    logSheet.appendRow([
+      'LOG-RF-' + tsCode, 'FINANCE', 'FINANCE', actionStep, actionStep,
+      noteText + targetSuffix, user.name, '[]', '[]', nowStr
+    ]);
+  } else {
+    const taskId = String(p.task_id || '').trim();
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const data = subSheet.getDataRange().getValues();
+    let rowIdx = -1;
+    let mainTaskId = '';
+    let curStatus = '';
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === taskId) {
+        rowIdx = i + 1;
+        mainTaskId = String(data[i][1] || '');
+        curStatus = String(data[i][6] || '');
+        break;
+      }
+    }
+    if (rowIdx === -1) throw new Error('ไม่พบใบงานที่ระบุ');
+    const nextStatus = (actionStep === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' && curStatus === 'รออะไหล่') ? 'กำลังดำเนินการ' : curStatus;
+    logSheet.appendRow([
+      'LOG-RF-' + tsCode, taskId, mainTaskId, actionStep, nextStatus,
+      noteText, user.name, '[]', '[]', nowStr
+    ]);
+    if (nextStatus !== curStatus) {
+      subSheet.getRange(rowIdx, 7).setValue(nextStatus);
+      subSheet.getRange(rowIdx, 12).setValue(nowStr);
+    }
+  }
+
+  // แจ้ง LINE กลับถึงผู้ขอเบิก/คนขับทราบด้วย (ถ้ามี LINE User ID)
+  try {
+    const s = getSettingsMap_();
+    const chTok = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+    if (chTok && requester) {
+      const reqStaff = getSheetObjects_(SHEETS.STAFF).find(x => isTrue_(x.is_active) && String(x.name || '').trim() === requester && x.line_user_id);
+      if (reqStaff) {
+        sendLinePush_(chTok, String(reqStaff.line_user_id).trim(), [{
+          type: 'text',
+          text: (actionStep === 'โอนเงินเรียบร้อย' ? '🏦 โอนเงินเรียบร้อยแล้วครับ!' : '✅ อนุมัติซื้ออะไหล่/เติมน้ำมันเรียบร้อยแล้วครับ!') +
+            '\n📝 รายละเอียด: ' + noteText +
+            '\n👤 ดำเนินการโดย: ' + user.name
+        }]);
+      }
+    }
+  } catch (e) {}
+
+  invalidateStaffWorkloadCache_();
+  return { success: true };
+}
+
+/**
+ * เตือนซ้ำ Red Flag อัตโนมัติวันละ 2 รอบ (ค่าเริ่มต้น 11:30 และ 16:30 น. Asia/Bangkok)
+ * - ยิงเฉพาะเมื่อมีเรื่องค้างจริง (totalCount > 0) เพื่อประหยัดโควตา LINE 100%
+ * - กันส่งซ้ำต่อรอบด้วย PropertiesService + LockService
+ */
+function maybeSendScheduledRedFlagDigest_(optSettings) {
+  const settings = optSettings || getSettingsMap_();
+  const enabledRaw = String(settings['REDFLAG_REMINDER_ENABLED'] || 'TRUE').trim().toUpperCase();
+  if (enabledRaw === 'FALSE' || enabledRaw === 'OFF' || enabledRaw === '0') {
+    return { skipped: true, reason: 'DISABLED' };
+  }
+  const chToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (!chToken) return { skipped: true, reason: 'NO_LINE_TOKEN' };
+
+  const rawTimes = String(settings['REDFLAG_REMINDER_TIMES'] || '11:30, 16:30');
+  const slots = [];
+  rawTimes.split(/[,;\s]+/).forEach(tok => {
+    const m = String(tok || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (m) {
+      const hh = Number(m[1]), mm = Number(m[2]);
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        slots.push(String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'));
+      }
+    }
+  });
+  if (!slots.length) return { skipped: true, reason: 'NO_SLOTS' };
+
+  const now = new Date();
+  const todayIso = Utilities.formatDate(now, 'Asia/Bangkok', 'yyyy-MM-dd');
+  const nowHm = Utilities.formatDate(now, 'Asia/Bangkok', 'HH:mm');
+  const nowMin = Number(nowHm.slice(0, 2)) * 60 + Number(nowHm.slice(3, 5));
+
+  let matchedSlot = '';
+  for (let i = 0; i < slots.length; i++) {
+    const sMin = Number(slots[i].slice(0, 2)) * 60 + Number(slots[i].slice(3, 5));
+    if (nowMin >= sMin && nowMin < sMin + 25) {
+      matchedSlot = slots[i];
+      break;
+    }
+  }
+  if (!matchedSlot) return { skipped: true, reason: 'OUTSIDE_WINDOW', nowHm: nowHm };
+
+  const props = PropertiesService.getScriptProperties();
+  const dedupeKey = 'LAST_REDFLAG_DIGEST_' + todayIso + '_' + matchedSlot;
+  if (props.getProperty(dedupeKey)) {
+    return { skipped: true, reason: 'ALREADY_SENT', slot: matchedSlot };
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) return { skipped: true, reason: 'LOCK_BUSY' };
+  try {
+    if (props.getProperty(dedupeKey)) {
+      return { skipped: true, reason: 'ALREADY_SENT', slot: matchedSlot };
+    }
+    const inbox = buildRedFlagActionInbox_(settings);
+    // บันทึกว่าตรวจรอบนี้แล้ว (แม้ไม่มีค้างก็ไม่ส่งให้เปลืองโควตา)
+    props.setProperty(dedupeKey, String(inbox.totalCount));
+    if (inbox.totalCount === 0) {
+      return { skipped: true, reason: 'ZERO_PENDING', slot: matchedSlot };
+    }
+    return dispatchRedFlagDigestToLine_(inbox, settings, true, matchedSlot);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function dispatchRedFlagDigestToLine_(inbox, settings, isScheduled, optSlot) {
+  const chToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  if (!chToken) return { sentCount: 0, reason: 'NO_LINE_TOKEN' };
+  const flex = (typeof buildRedFlagDigestFlex_ === 'function')
+    ? buildRedFlagDigestFlex_(inbox, settings, isScheduled, optSlot)
+    : { type: 'text', text: '🚩 มีรายการรอดำเนินการ ' + inbox.totalCount + ' รายการ' };
+
+  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
+  const targets = {};
+  activeStaff.forEach(st => {
+    const r = String(st.role || '').toUpperCase();
+    if (r === 'ADMIN' || r === 'SUPERVISOR') {
+      targets[String(st.line_user_id).trim()] = true;
+    }
+  });
+  const uids = Object.keys(targets).filter(Boolean);
+  let sentCount = 0;
+  uids.forEach(uid => {
+    try {
+      sendLinePush_(chToken, uid, [flex]);
+      sentCount++;
+    } catch (e) {
+      Logger.log('dispatchRedFlagDigestToLine_ warn: ' + e.message);
+    }
+  });
+  return { ok: true, sentCount: sentCount, totalItems: inbox.totalCount, slot: optSlot || 'MANUAL' };
+}
+
+/** RPC: ให้ Admin/หัวหน้ากดส่งสรุป Red Flag เข้า LINE ทันทีจากหน้าตั้งค่า */
+function sendRedFlagDigestNow(token) {
+  requireAuth_(token, 'SUPERVISOR');
+  const settings = getSettingsMap_();
+  const inbox = buildRedFlagActionInbox_(settings);
+  if (inbox.totalCount === 0) {
+    return { success: true, sentCount: 0, totalItems: 0, message: '✅ ขณะนี้ไม่มีรายการค้างรอตรวจรับ รอโอนเงิน หรือรออนุมัติ OT เลยครับ (จึงไม่ส่งข้อความให้เปลืองโควตา)' };
+  }
+  const res = dispatchRedFlagDigestToLine_(inbox, settings, false, 'MANUAL');
+  return {
+    success: true,
+    sentCount: res.sentCount,
+    totalItems: inbox.totalCount,
+    message: '🚩 ส่งการ์ดสรุป Red Flag (' + inbox.totalCount + ' รายการ) เข้า LINE หัวหน้า/Admin จำนวน ' + res.sentCount + ' คนเรียบร้อยแล้วครับ'
   };
 }
 
@@ -2431,6 +2857,7 @@ function saveSystemSettings(token, payload) {
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL',
     'WEB_LOGIN_ADMIN_ONLY', 'SECURITY_NOTIFY_ADMIN_LOGIN', 'SECURITY_ENABLE_LINE_OTP',
     'ENABLE_PROJECTS',
+    'REDFLAG_REMINDER_ENABLED', 'REDFLAG_REMINDER_TIMES',
     'TECHSTOCK_BRIDGE_ENABLED', 'TECHSTOCK_BRIDGE_URL', 'TECHSTOCK_BRIDGE_SECRET'
   ];
   allowedKeys.forEach(key => {

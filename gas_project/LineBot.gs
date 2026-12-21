@@ -264,6 +264,15 @@ function handleLineMessage_(channelToken, ev) {
     sendLineReply_(channelToken, replyToken, [{ type: 'text', text: prjMsg }]);
     return;
   }
+  if (lowerText === 'ค้างตรวจ' || lowerText === 'รอดำเนินการ' || lowerText === 'งานรอตรวจ' || lowerText === 'รอโอน' || lowerText === 'รายการค้าง' || lowerText === 'redflag') {
+    const r = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
+    if (r !== 'ADMIN' && r !== 'SUPERVISOR') {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ คำสั่ง Red Flag (รอดำเนินการ) สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
+      return;
+    }
+    replyRedFlagActionInbox_(channelToken, replyToken);
+    return;
+  }
   if (lowerText === 'ชื่อช่าง' || lowerText === 'ดูงานตามชื่อช่าง') { replyMenuStaffPicker_(channelToken, replyToken); return; }
 
   // คำสั่งคู่มือ
@@ -1232,6 +1241,12 @@ function handleLinePostback_(channelToken, ev) {
           text: '⚠️ ยังไม่ได้ตั้งค่า Photo Stamp LIFF ID ในหน้า "⚙️ ตั้งค่า & ทีมงาน" ครับ (หรือส่งภาพตรงเข้ามาในแชทนี้ได้เลย)'
         }]);
       }
+    } else if (queryType === 'RED_FLAG') {
+      if (!isSup) {
+        sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ เมนู Red Flag สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
+        return;
+      }
+      replyRedFlagActionInbox_(channelToken, replyToken);
     } else if (queryType === 'GROUP_ATT') {
       sendLineReply_(channelToken, replyToken, [buildAttendanceGroupFlex_(false)]);
     } else if (queryType === 'GROUP_FIN') {
@@ -1580,6 +1595,11 @@ function runPeriodicTaskAlerts() {
       subSheet.getRange(i + 1, 17).setValue(true);
     }
   }
+
+  // เตือนซ้ำรายการค้างรอหัวหน้าจัดการ (Red Flag Digest: ค่าเริ่มต้น 11:30 & 16:30 น. เฉพาะเมื่อมีรายการค้างจริง)
+  try {
+    if (typeof maybeSendScheduledRedFlagDigest_ === 'function') maybeSendScheduledRedFlagDigest_(settings);
+  } catch (e) {}
 
   // สรุปงานประจำวันส่งเข้า LINE หัวหน้างาน (ทำงานเฉพาะเมื่อตั้งเวลา ROUTINE_SUMMARY_TIME ใน Settings)
   try {
@@ -3447,6 +3467,9 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
     );
   } else {
     if (isSup) {
+      buttons.push(
+        { type: 'button', style: 'primary', color: '#b91c1c', height: 'md', margin: 'xs', action: { type: 'postback', label: '🚩 งานรอดำเนินการ (Red Flag)', displayText: '🚩 ตรวจรายการค้างรอหัวหน้าจัดการ', data: 'MENU_ACT|RED_FLAG' } }
+      );
       if (psUrl) {
         buttons.push(
           { type: 'button', style: 'primary', color: '#059669', height: 'md', margin: 'xs', action: { type: 'uri', label: '🆕 เปิดงานใหม่ (LIFF)', uri: psUrl + '?tab=NEW_JOB' } },
@@ -5010,4 +5033,243 @@ function buildWeeklyReportPlainText_(r, infographicUrl) {
     lines.push('', '📄 เปิดใบ Infographic เต็มแผ่น: ' + infographicUrl);
   }
   return lines.join('\n');
+}
+
+// ============================================================================
+// 16. RED FLAG ACTION INBOX (LINE REPLY + SCHEDULED DIGEST FLEX CARD v4.3.0)
+// ============================================================================
+function replyRedFlagActionInbox_(channelToken, replyToken) {
+  const settings = getSettingsMap_();
+  const inbox = buildRedFlagActionInbox_(settings);
+  if (inbox.totalCount === 0) {
+    sendLineReply_(channelToken, replyToken, [{
+      type: 'text',
+      text: '✅ เยี่ยมมาก! ขณะนี้ไม่มีรายการค้างรอตรวจรับ, รอโอนเงิน/อนุมัติซื้อ, รออนุมัติ OT หรือติดปัญหาในระบบเลยครับ 🎉'
+    }]);
+    return;
+  }
+  const flex = buildRedFlagDigestFlex_(inbox, settings, false, '');
+  sendLineReply_(channelToken, replyToken, [flex]);
+}
+
+function buildRedFlagDigestFlex_(inbox, optSettings, isScheduled, optSlot) {
+  const s = optSettings || getSettingsMap_();
+  const orgName = String(s['ORG_NAME'] || 'งานอาคารสถานที่').trim();
+  const webAppUrl = String(s['WEB_APP_URL'] || '').trim();
+  const psLiffId = String(s['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const liffBase = psLiffId ? ('https://liff.line.me/' + encodeURIComponent(psLiffId)) : '';
+  const c = inbox.counts || { finance: 0, review: 0, ot: 0, decision: 0 };
+
+  function cutTxt(str, maxLen) {
+    const t = String(str || '').trim();
+    if (!t) return '-';
+    return t.length > maxLen ? (t.slice(0, maxLen - 1) + '…') : t;
+  }
+
+  function mkKpiBox(emoji, label, num, bg, fg) {
+    return {
+      type: 'box',
+      layout: 'vertical',
+      flex: 1,
+      backgroundColor: bg,
+      cornerRadius: '8px',
+      paddingAll: '6px',
+      alignItems: 'center',
+      contents: [
+        { type: 'text', text: emoji + ' ' + String(num), weight: 'bold', size: 'md', color: fg },
+        { type: 'text', text: label, size: 'xxs', color: fg, wrap: true, align: 'center' }
+      ]
+    };
+  }
+
+  const bodyContents = [
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'xs',
+      contents: [
+        mkKpiBox('💸', 'โอน/ซื้อ', c.finance, c.finance > 0 ? '#fef3c7' : '#f1f5f9', c.finance > 0 ? '#92400e' : '#64748b'),
+        mkKpiBox('🔍', 'ตรวจรับ', c.review, c.review > 0 ? '#fce7f3' : '#f1f5f9', c.review > 0 ? '#9d174d' : '#64748b'),
+        mkKpiBox('⏰', 'รอ OT', c.ot, c.ot > 0 ? '#e0e7ff' : '#f1f5f9', c.ot > 0 ? '#3730a3' : '#64748b'),
+        mkKpiBox('🤔', 'ติดปัญหา', c.decision, c.decision > 0 ? '#fee2e2' : '#f1f5f9', c.decision > 0 ? '#991b1b' : '#64748b')
+      ]
+    }
+  ];
+
+  // 1) รอโอนเงิน / ขออนุมัติซื้อ
+  if (inbox.pendingFinance && inbox.pendingFinance.length) {
+    bodyContents.push(
+      { type: 'separator', margin: 'md', color: '#e2e8f0' },
+      { type: 'text', text: '💸 รอโอนเงิน / ขออนุมัติซื้อ (' + inbox.pendingFinance.length + ')', weight: 'bold', size: 'sm', color: '#b45309', margin: 'md' }
+    );
+    inbox.pendingFinance.slice(0, 3).forEach(item => {
+      const lineTitle = (item.kind === 'TRANSFER' ? '🔴 โอนเงิน: ' : '🟣 อนุมัติซื้อ: ') + cutTxt(item.requester + ' · ' + item.title, 54);
+      const rowBox = {
+        type: 'box',
+        layout: 'vertical',
+        margin: 'xs',
+        paddingAll: '8px',
+        backgroundColor: '#fffbeb',
+        cornerRadius: '8px',
+        contents: [
+          { type: 'text', text: lineTitle, size: 'xs', weight: 'bold', color: '#78350f', wrap: true }
+        ]
+      };
+      if (liffBase) {
+        const finTag = item.kind === 'TRANSFER' ? 'โอนเงินเรียบร้อย' : 'อนุมัติให้ซื้อของ/เติมน้ำมัน';
+        const btnColor = item.kind === 'TRANSFER' ? '#10b981' : '#5b21b6';
+        const btnLabel = item.kind === 'TRANSFER'
+          ? ('🏦 แนบสลิปโอน: ' + cutTxt(item.requester, 14))
+          : ('✅ อนุมัติ: ' + cutTxt(item.requester, 18));
+        let uri = liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent(finTag);
+        if (!item.isGeneral && item.task_id && item.task_id !== 'FINANCE') {
+          uri += '&taskId=' + encodeURIComponent(item.task_id);
+        } else if (item.requester) {
+          uri += '&target=' + encodeURIComponent(item.requester);
+        }
+        rowBox.contents.push({
+          type: 'button',
+          style: 'primary',
+          color: btnColor,
+          height: 'sm',
+          margin: 'xs',
+          action: { type: 'uri', label: cutTxt(btnLabel, 38), uri: uri }
+        });
+      }
+      bodyContents.push(rowBox);
+    });
+    if (inbox.pendingFinance.length > 3) {
+      bodyContents.push({ type: 'text', text: '…และอีก ' + (inbox.pendingFinance.length - 3) + ' รายการ (ดูครบในหน้าเว็บ)', size: 'xxs', color: '#64748b', margin: 'xs' });
+    }
+  }
+
+  // 2) รอตรวจรับงาน
+  if (inbox.pendingReview && inbox.pendingReview.length) {
+    bodyContents.push(
+      { type: 'separator', margin: 'md', color: '#e2e8f0' },
+      { type: 'text', text: '🔍 งานรอตรวจรับ (' + inbox.pendingReview.length + ')', weight: 'bold', size: 'sm', color: '#be185d', margin: 'md' }
+    );
+    inbox.pendingReview.slice(0, 3).forEach(t => {
+      const codePrefix = t.job_code ? ('[' + t.job_code + '] ') : '';
+      const rowBox = {
+        type: 'box',
+        layout: 'vertical',
+        margin: 'xs',
+        paddingAll: '8px',
+        backgroundColor: '#fdf2f8',
+        cornerRadius: '8px',
+        contents: [
+          { type: 'text', text: codePrefix + cutTxt(t.description, 48), size: 'xs', weight: 'bold', color: '#831843', wrap: true },
+          { type: 'text', text: '👷 ' + cutTxt(t.assignee || '-', 28) + (t.location ? (' · 📍 ' + cutTxt(t.location, 18)) : ''), size: 'xxs', color: '#64748b', margin: 'xs', wrap: true }
+        ]
+      };
+      if (liffBase) {
+        const uri = liffBase + '?tab=PROGRESS&taskId=' + encodeURIComponent(t.task_id) + '&status=' + encodeURIComponent('ปิดงาน');
+        rowBox.contents.push({
+          type: 'button',
+          style: 'primary',
+          color: '#15803d',
+          height: 'sm',
+          margin: 'xs',
+          action: { type: 'uri', label: cutTxt('✅ ตรวจรับ ' + (t.job_code || t.description), 36), uri: uri }
+        });
+      }
+      bodyContents.push(rowBox);
+    });
+    if (inbox.pendingReview.length > 3) {
+      bodyContents.push({ type: 'text', text: '…และอีก ' + (inbox.pendingReview.length - 3) + ' งาน (ดูครบในหน้าเว็บ)', size: 'xxs', color: '#64748b', margin: 'xs' });
+    }
+  }
+
+  // 3) รออนุมัติ OT
+  if (inbox.pendingOt && inbox.pendingOt.length) {
+    bodyContents.push(
+      { type: 'separator', margin: 'md', color: '#e2e8f0' },
+      { type: 'text', text: '⏰ รออนุมัติ OT (' + inbox.pendingOt.length + ')', weight: 'bold', size: 'sm', color: '#3730a3', margin: 'md' }
+    );
+    inbox.pendingOt.slice(0, 3).forEach(o => {
+      bodyContents.push({
+        type: 'text',
+        text: '• ' + cutTxt(o.staff_name, 18) + ' (' + o.date_iso + ' ' + (o.time_str || '') + ')' + (o.ot_reason ? (' — ' + cutTxt(o.ot_reason, 22)) : ''),
+        size: 'xs',
+        color: '#312e81',
+        wrap: true,
+        margin: 'xs'
+      });
+    });
+  }
+
+  // 4) ติดปัญหา / รอตัดสินใจ
+  if (inbox.pendingDecision && inbox.pendingDecision.length) {
+    bodyContents.push(
+      { type: 'separator', margin: 'md', color: '#e2e8f0' },
+      { type: 'text', text: '🤔 ติดปัญหา / รอตัดสินใจ (' + inbox.pendingDecision.length + ')', weight: 'bold', size: 'sm', color: '#991b1b', margin: 'md' }
+    );
+    inbox.pendingDecision.slice(0, 3).forEach(t => {
+      bodyContents.push({
+        type: 'text',
+        text: '• ' + (t.job_code ? '[' + t.job_code + '] ' : '') + cutTxt(t.description, 44) + ' (' + cutTxt(t.assignee || '-', 16) + ')',
+        size: 'xs',
+        color: '#7f1d1d',
+        wrap: true,
+        margin: 'xs'
+      });
+    });
+  }
+
+  const footerContents = [];
+  if (webAppUrl && webAppUrl.indexOf('https://') === 0) {
+    footerContents.push({
+      type: 'button',
+      style: 'primary',
+      color: '#1e3a8a',
+      height: 'sm',
+      action: { type: 'uri', label: '🌐 เปิดหน้าเว็บจัดการทั้งหมด', uri: webAppUrl }
+    });
+  }
+  footerContents.push({
+    type: 'text',
+    text: 'อัปเดต ' + (inbox.generatedAt || '') + ' น. • พิมพ์ "ค้างตรวจ" เพื่อเช็กใหม่ได้ฟรีทุกเมื่อ',
+    size: 'xxs',
+    color: '#64748b',
+    align: 'center',
+    wrap: true,
+    margin: 'xs'
+  });
+
+  const titleTxt = isScheduled
+    ? ('⏰ เตือนซ้ำรายการค้าง (' + (optSlot || '') + ' น.)')
+    : '🚩 งานรอหัวหน้าดำเนินการ (Red Flag)';
+
+  return {
+    type: 'flex',
+    altText: '🚩 มีรายการรอหัวหน้าดำเนินการ ' + inbox.totalCount + ' รายการ (โอน/ซื้อ ' + c.finance + ' · ตรวจรับ ' + c.review + ' · OT ' + c.ot + ')',
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#b91c1c',
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: titleTxt, color: '#ffffff', weight: 'bold', size: 'md', wrap: true },
+          { type: 'text', text: orgName + ' · รวมค้างทั้งหมด ' + inbox.totalCount + ' รายการ', color: '#fecaca', size: 'xs', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        paddingAll: '14px',
+        contents: bodyContents
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '12px',
+        contents: footerContents
+      }
+    }
+  };
 }
