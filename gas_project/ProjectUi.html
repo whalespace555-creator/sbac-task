@@ -1,0 +1,697 @@
+<!-- ========================================================================= -->
+<!-- PROJECT MANAGEMENT PLUGIN UI (v4.0.0) — Injected only when ENABLE_PROJECTS -->
+<!-- ========================================================================= -->
+<div id="projectModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-[1px] z-50 hidden flex items-center justify-center p-2 sm:p-4">
+  <div class="bg-white w-full max-w-6xl max-h-[92vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+    <!-- Modal Header -->
+    <div class="bg-indigo-900 text-white px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl">🏗️</span>
+        <div>
+          <h2 class="font-bold text-base sm:text-lg leading-tight">ระบบบริหารโครงการ (Project Management)</h2>
+          <p class="text-[11px] text-indigo-200">รองรับหลายขั้นตอน · ทำขนานกันได้ (depends_on) · เปลี่ยนทีมช่างตามขั้น · ถ่วงน้ำหนัก %</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="loadProjectsBundle(true)" class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold">🔄 รีเฟรช</button>
+        <button type="button" onclick="closeModal('projectModal')" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/25 text-lg leading-none">×</button>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="border-b border-slate-200 bg-slate-50 px-4 flex flex-wrap gap-1 shrink-0">
+      <button type="button" id="prjTabBtnList" onclick="switchProjectTab('list')" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-700 text-indigo-800">📋 โครงการทั้งหมด</button>
+      <button type="button" id="prjTabBtnCreate" onclick="switchProjectTab('create')" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500">➕ สร้างโครงการใหม่</button>
+      <button type="button" id="prjTabBtnTpl" onclick="switchProjectTab('templates')" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500">🧩 แม่แบบขั้นตอน</button>
+      <button type="button" id="prjTabBtnGantt" onclick="switchProjectTab('gantt')" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500">📊 Timeline (Gantt) & รายงาน</button>
+    </div>
+
+    <!-- Body -->
+    <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+      <!-- TAB 1: PROJECTS LIST -->
+      <div id="prjPanelList" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5" id="prjStatusFilterPills">
+            <button type="button" onclick="setProjectFilter('ALL')" data-pf="ALL" class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-700 text-white">ทั้งหมด</button>
+            <button type="button" onclick="setProjectFilter('ACTIVE')" data-pf="ACTIVE" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">🔵 กำลังดำเนินการ</button>
+            <button type="button" onclick="setProjectFilter('DONE')" data-pf="DONE" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">✅ เสร็จสิ้น</button>
+            <button type="button" onclick="setProjectFilter('PAUSED')" data-pf="PAUSED" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">⏸️ หยุดชั่วคราว</button>
+          </div>
+          <button type="button" onclick="switchProjectTab('create')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">➕ เริ่มโครงการใหม่</button>
+        </div>
+        <div id="prjCardsContainer" class="space-y-3"></div>
+      </div>
+
+      <!-- TAB 2: CREATE PROJECT -->
+      <div id="prjPanelCreate" class="hidden space-y-4">
+        <div class="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">🧩 เลือกแม่แบบขั้นตอน (ไม่บังคับ)</label>
+            <select id="prjCreateTplSelect" onchange="applyTemplateToCreateForm()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              <option value="">-- กำหนดขั้นตอนเอง (ไม่ใช้แม่แบบ) --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">รหัสโครงการ</label>
+            <input id="prjCreateCode" type="text" placeholder="เช่น P01 (เว้นว่าง = อัตโนมัติ)" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white uppercase font-mono">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">📅 วันที่เริ่มโครงการ</label>
+            <input id="prjCreateStart" type="date" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อโครงการ <span class="text-rose-500">*</span></label>
+            <input id="prjCreateName" type="text" placeholder="เช่น ติดตั้งโซลาร์เซลล์อาคาร 1" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">📍 สถานที่</label>
+            <input id="prjCreateLocation" list="prjLocationDatalist" type="text" placeholder="เลือกหรือพิมพ์สถานที่" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+            <datalist id="prjLocationDatalist"></datalist>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเหตุ</label>
+            <input id="prjCreateRemarks" type="text" placeholder="รายละเอียดเพิ่มเติม..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-sm text-slate-800">📑 ตารางขั้นตอนโครงการ <span class="text-xs font-normal text-slate-500">(ช่อง "รอขั้นที่" เว้นว่าง = เริ่มทันที · ใส่เช่น <code>1</code> หรือ <code>2,3</code> เพื่อทำขนาน/รอหลายขั้น)</span></h3>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="prjCreateWeightBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">รวมน้ำหนัก: 100%</span>
+              <button type="button" onclick="balanceStepsWeight('create')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold">⚖️ เกลี่ยน้ำหนักเท่ากัน</button>
+              <button type="button" onclick="addStepRow('create')" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-semibold">+ เพิ่มขั้นตอน</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 text-slate-600">
+                <tr>
+                  <th class="px-2 py-2 w-12 text-center">ขั้นที่</th>
+                  <th class="px-2 py-2 min-w-[180px]">ชื่อขั้นตอน *</th>
+                  <th class="px-2 py-2 w-20 text-center">จำนวนวัน</th>
+                  <th class="px-2 py-2 w-24 text-center">น้ำหนัก %</th>
+                  <th class="px-2 py-2 w-28 text-center">รอขั้นที่ (ขนานได้)</th>
+                  <th class="px-2 py-2 min-w-[200px]">ทีมช่างผู้รับผิดชอบ</th>
+                  <th class="px-2 py-2 w-12 text-center">ลบ</th>
+                </tr>
+              </thead>
+              <tbody id="prjCreateStepsBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="resetCreateProjectForm()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold">ล้างฟอร์ม</button>
+          <button type="button" onclick="submitCreateProject()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow">🚀 สร้างและเริ่มโครงการทันที</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: TEMPLATES -->
+      <div id="prjPanelTemplates" class="hidden space-y-4">
+        <div class="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+          <input type="hidden" id="prjTplEditId">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อแม่แบบขั้นตอน <span class="text-rose-500">*</span></label>
+              <input id="prjTplName" type="text" placeholder="เช่น มาตรฐานติดตั้งระบบไฟฟ้า/แอร์" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">คำอธิบายสั้นๆ</label>
+              <input id="prjTplDesc" type="text" placeholder="ใช้สำหรับโครงการติดตั้งใหม่..." class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="prjTplWeightBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">รวมน้ำหนัก: 100%</span>
+            <div class="flex gap-2">
+              <button type="button" onclick="balanceStepsWeight('tpl')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold">⚖️ เกลี่ยน้ำหนักเท่ากัน</button>
+              <button type="button" onclick="addStepRow('tpl')" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-semibold">+ เพิ่มขั้นตอน</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 text-slate-600">
+                <tr>
+                  <th class="px-2 py-2 w-12 text-center">ขั้นที่</th>
+                  <th class="px-2 py-2 min-w-[180px]">ชื่อขั้นตอน *</th>
+                  <th class="px-2 py-2 w-20 text-center">จำนวนวัน</th>
+                  <th class="px-2 py-2 w-24 text-center">น้ำหนัก %</th>
+                  <th class="px-2 py-2 w-28 text-center">รอขั้นที่</th>
+                  <th class="px-2 py-2 min-w-[200px]">ทีมช่างเริ่มต้น</th>
+                  <th class="px-2 py-2 w-12 text-center">ลบ</th>
+                </tr>
+              </thead>
+              <tbody id="prjTplStepsBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" onclick="resetProjectTemplateForm()" class="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">ล้างฟอร์ม</button>
+            <button type="button" onclick="submitProjectTemplate()" class="px-4 py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold">💾 บันทึกแม่แบบ</button>
+          </div>
+        </div>
+
+        <div id="prjTemplatesList" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+
+      <!-- TAB 4: GANTT TIMELINE & REPORT -->
+      <div id="prjPanelGantt" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-semibold text-slate-700">เลือกโครงการ:</label>
+            <select id="prjGanttSelect" onchange="renderProjectGantt()" class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white min-w-[240px]"></select>
+          </div>
+          <button type="button" onclick="exportProjectsCsv()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">📥 ส่งออกรายงานโครงการ (CSV/Excel)</button>
+        </div>
+        <div id="prjGanttChartBox" class="p-4 rounded-xl border border-slate-200 bg-white overflow-x-auto"></div>
+        <div class="overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-600">
+              <tr>
+                <th class="px-3 py-2">รหัส</th>
+                <th class="px-3 py-2">ชื่อโครงการ</th>
+                <th class="px-3 py-2">ความก้าวหน้า</th>
+                <th class="px-3 py-2">วันเริ่ม – กำหนดจบ</th>
+                <th class="px-3 py-2">สถานะแผน</th>
+                <th class="px-3 py-2">ต้นทุนวัสดุ (TECH-STOCK)</th>
+                <th class="px-3 py-2">ขั้นปัจจุบัน</th>
+              </tr>
+            </thead>
+            <tbody id="prjReportSummaryBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const PRJ_STATE = {
+    loaded: false,
+    projects: [],
+    templates: [],
+    bridgeCosts: {},
+    staffList: [],
+    teams: [],
+    presetLocations: [],
+    filter: 'ALL',
+    createSteps: [],
+    tplSteps: []
+  };
+
+  async function openProjectsModal() {
+    openModal('projectModal');
+    switchProjectTab('list');
+    await loadProjectsBundle(!PRJ_STATE.loaded);
+  }
+
+  async function loadProjectsBundle(forceFetch) {
+    if (PRJ_STATE.loaded && !forceFetch) {
+      renderProjectViews();
+      return;
+    }
+    try {
+      showLoader('กำลังโหลดข้อมูลโครงการ...');
+      const res = await callServer('getProjectsBundle', STATE.token);
+      PRJ_STATE.projects = res.projects || [];
+      PRJ_STATE.templates = res.templates || [];
+      PRJ_STATE.bridgeCosts = res.bridgeCosts || {};
+      PRJ_STATE.staffList = res.staffList || [];
+      PRJ_STATE.teams = res.teams || [];
+      PRJ_STATE.presetLocations = res.presetLocations || [];
+      PRJ_STATE.loaded = true;
+      if (!PRJ_STATE.createSteps.length) resetCreateProjectForm();
+      if (!PRJ_STATE.tplSteps.length) resetProjectTemplateForm();
+      renderProjectViews();
+    } catch (err) {
+      Swal.fire('ไม่สามารถเปิดระบบโครงการได้', err.message, 'warning');
+    } finally {
+      hideLoader();
+    }
+  }
+
+  function switchProjectTab(tab) {
+    const map = { list: 'prjPanelList', create: 'prjPanelCreate', templates: 'prjPanelTemplates', gantt: 'prjPanelGantt' };
+    const btns = { list: 'prjTabBtnList', create: 'prjTabBtnCreate', templates: 'prjTabBtnTpl', gantt: 'prjTabBtnGantt' };
+    Object.keys(map).forEach(k => {
+      document.getElementById(map[k]).classList.toggle('hidden', k !== tab);
+      document.getElementById(btns[k]).className = k === tab
+        ? 'px-4 py-2.5 text-sm font-semibold border-b-2 border-indigo-700 text-indigo-800'
+        : 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500';
+    });
+    if (tab === 'gantt') renderProjectGantt();
+  }
+
+  function setProjectFilter(f) {
+    PRJ_STATE.filter = f;
+    document.querySelectorAll('#prjStatusFilterPills button').forEach(b => {
+      const act = b.getAttribute('data-pf') === f;
+      b.className = act
+        ? 'px-3 py-1 rounded-full text-xs font-bold bg-indigo-700 text-white'
+        : 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700';
+    });
+    renderProjectsList();
+  }
+
+  function renderProjectViews() {
+    const locDl = document.getElementById('prjLocationDatalist');
+    if (locDl) locDl.innerHTML = PRJ_STATE.presetLocations.map(l => `<option value="${escapeAttr(l)}">`).join('');
+    const tplSel = document.getElementById('prjCreateTplSelect');
+    if (tplSel) {
+      const cur = tplSel.value;
+      tplSel.innerHTML = '<option value="">-- กำหนดขั้นตอนเอง (ไม่ใช้แม่แบบ) --</option>' +
+        PRJ_STATE.templates.map(t => `<option value="${escapeAttr(t.template_id)}">${escapeHtml(t.name)} (${(t.steps || []).length} ขั้น)</option>`).join('');
+      tplSel.value = cur;
+    }
+    const gSel = document.getElementById('prjGanttSelect');
+    if (gSel) {
+      const prev = gSel.value;
+      gSel.innerHTML = PRJ_STATE.projects.length
+        ? PRJ_STATE.projects.map(p => `<option value="${escapeAttr(p.project_id)}">${escapeHtml(p.project_code)} — ${escapeHtml(p.name)} (${p.progress_pct}%)</option>`).join('')
+        : '<option value="">ยังไม่มีโครงการ</option>';
+      if (prev && PRJ_STATE.projects.some(p => p.project_id === prev)) gSel.value = prev;
+    }
+    renderProjectsList();
+    renderTemplatesList();
+    renderProjectGantt();
+  }
+
+  function renderProjectsList() {
+    const box = document.getElementById('prjCardsContainer');
+    const list = PRJ_STATE.projects.filter(p => {
+      if (PRJ_STATE.filter === 'ACTIVE') return p.status === 'กำลังดำเนินการ';
+      if (PRJ_STATE.filter === 'DONE') return p.status === 'เสร็จสิ้น';
+      if (PRJ_STATE.filter === 'PAUSED') return p.status === 'หยุดชั่วคราว';
+      return true;
+    });
+    if (!list.length) {
+      box.innerHTML = '<div class="p-8 text-center text-sm text-slate-400 border border-dashed border-slate-300 rounded-xl">ยังไม่มีโครงการในหมวดนี้ — กดปุ่ม "➕ เริ่มโครงการใหม่" เพื่อสร้างโครงการแรก</div>';
+      return;
+    }
+    box.innerHTML = list.map(p => {
+      const costInfo = PRJ_STATE.bridgeCosts[p.project_id] || PRJ_STATE.bridgeCosts[p.project_code];
+      const costBadge = costInfo && costInfo.totalCost > 0
+        ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-bold">📦 วัสดุ TECH-STOCK: ฿${Number(costInfo.totalCost).toLocaleString()} (${costInfo.itemCount || 0} รายการ)</span>`
+        : '';
+      const delayBadge = p.status === 'เสร็จสิ้น'
+        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">✅ เสร็จสมบูรณ์</span>'
+        : (p.delay_days > 0
+          ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold">🔴 ล่าช้า ${p.delay_days} วัน</span>`
+          : '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">🟢 ตามแผน</span>');
+      const stepsHtml = (p.steps || []).map(st => {
+        const stCls = st.step_status === 'ผ่านแล้ว' ? 'bg-emerald-100 text-emerald-800'
+          : (st.step_status === 'ข้าม' ? 'bg-slate-200 text-slate-600'
+            : (st.step_status === 'รอตรวจรับ' ? 'bg-amber-100 text-amber-800'
+              : (st.step_status === 'กำลังทำ' ? 'bg-blue-100 text-blue-800'
+                : (st.step_status === 'รอเลือกทีมช่าง' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500'))));
+        const canEditPending = (st.step_status === 'รอคิว' || st.step_status === 'รอเลือกทีมช่าง') && p.status !== 'ยกเลิก' && p.status !== 'เสร็จสิ้น';
+        const canSkip = st.step_status !== 'ผ่านแล้ว' && st.step_status !== 'ข้าม' && p.status === 'กำลังดำเนินการ';
+        return `<tr class="hover:bg-slate-50">
+          <td class="px-2.5 py-1.5 font-bold text-center text-slate-600">${st.step_no}</td>
+          <td class="px-2.5 py-1.5 font-medium text-slate-800">${escapeHtml(st.title)}${st.depends_on ? ` <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">รอขั้น ${escapeHtml(st.depends_on)}</span>` : ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-teal-50 text-teal-700">เริ่มได้ทันที</span>'}</td>
+          <td class="px-2.5 py-1.5 text-center font-mono">${st.weight_pct}%</td>
+          <td class="px-2.5 py-1.5 text-xs text-slate-600">${escapeHtml(st.assignees || '⚠️ ยังไม่ระบุทีม')}</td>
+          <td class="px-2.5 py-1.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stCls}">${escapeHtml(st.step_status)}</span></td>
+          <td class="px-2.5 py-1.5 text-right whitespace-nowrap space-x-1">
+            ${canEditPending ? `<button type="button" onclick="editPendingStepPopup('${escapeAttr(p.project_id)}','${escapeAttr(st.step_id)}')" class="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold">✏️ ทีม/แผน</button>` : ''}
+            ${canSkip ? `<button type="button" onclick="confirmSkipProjectStep('${escapeAttr(p.project_id)}','${escapeAttr(st.step_id)}','${escapeAttr(st.title)}')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px]">ข้าม</button>` : ''}
+          </td>
+        </tr>`;
+      }).join('');
+      return `
+        <div class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="p-3.5 sm:p-4 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-indigo-700 text-white text-xs font-mono font-bold">${escapeHtml(p.project_code)}</span>
+                <h3 class="font-bold text-sm sm:text-base text-slate-900">${escapeHtml(p.name)}</h3>
+                ${delayBadge}
+                ${costBadge}
+              </div>
+              <div class="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                <span>📍 ${escapeHtml(p.location || '-')}</span>
+                <span>📅 ${escapeHtml(p.start_date)} → ${escapeHtml(p.baseline_end_date)}</span>
+                <span>👤 เจ้าของ: ${escapeHtml(p.owner_name || '-')}</span>
+                <span class="text-indigo-700 font-semibold">${escapeHtml(p.current_steps_summary || p.status)}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="text-right min-w-[110px]">
+                <div class="text-sm font-extrabold text-indigo-800">${p.progress_pct}%</div>
+                <div class="w-28 h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div class="h-full bg-indigo-600 rounded-full transition-all" style="width:${Math.min(100, p.progress_pct)}%"></div>
+                </div>
+              </div>
+              ${p.status === 'กำลังดำเนินการ' ? `<button type="button" onclick="changeProjectStatusBtn('${escapeAttr(p.project_id)}','หยุดชั่วคราว')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold">⏸️ พัก</button>` : ''}
+              ${p.status === 'หยุดชั่วคราว' ? `<button type="button" onclick="changeProjectStatusBtn('${escapeAttr(p.project_id)}','กำลังดำเนินการ')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold">▶️ ทำต่อ</button>` : ''}
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-50 text-slate-500 text-[11px]">
+                <tr>
+                  <th class="px-2.5 py-1.5 text-center w-10">#</th>
+                  <th class="px-2.5 py-1.5">ขั้นตอน</th>
+                  <th class="px-2.5 py-1.5 text-center w-16">น้ำหนัก</th>
+                  <th class="px-2.5 py-1.5">ทีมช่าง</th>
+                  <th class="px-2.5 py-1.5">สถานะ</th>
+                  <th class="px-2.5 py-1.5 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">${stepsHtml}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function renderStepBuilderRows(mode) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    const tbody = document.getElementById(mode === 'create' ? 'prjCreateStepsBody' : 'prjTplStepsBody');
+    const badge = document.getElementById(mode === 'create' ? 'prjCreateWeightBadge' : 'prjTplWeightBadge');
+    const staffOpts = PRJ_STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+    const teamOpts = PRJ_STATE.teams.map(t => `<option value="${escapeAttr((t.members || []).join(', '))}">🤝 ${escapeHtml(t.name)}</option>`).join('');
+    tbody.innerHTML = arr.map((st, idx) => `
+      <tr>
+        <td class="px-2 py-1.5 text-center font-bold text-slate-600">${idx + 1}</td>
+        <td class="px-2 py-1.5"><input type="text" value="${escapeAttr(st.title || '')}" oninput="updateStepField('${mode}',${idx},'title',this.value)" placeholder="เช่น สำรวจหน้างาน / เดินท่อ" class="w-full rounded border border-slate-300 px-2 py-1 text-xs"></td>
+        <td class="px-2 py-1.5"><input type="number" min="1" value="${st.planned_days || 1}" oninput="updateStepField('${mode}',${idx},'planned_days',this.value)" class="w-full rounded border border-slate-300 px-2 py-1 text-xs text-center"></td>
+        <td class="px-2 py-1.5"><input type="number" min="0" max="100" step="0.5" value="${st.weight_pct}" oninput="updateStepField('${mode}',${idx},'weight_pct',this.value)" class="w-full rounded border border-slate-300 px-2 py-1 text-xs text-center font-bold"></td>
+        <td class="px-2 py-1.5"><input type="text" value="${escapeAttr(st.depends_on || '')}" oninput="updateStepField('${mode}',${idx},'depends_on',this.value)" placeholder="${idx === 0 ? 'ว่าง=เริ่มทันที' : String(idx)}" class="w-full rounded border border-slate-300 px-2 py-1 text-xs text-center font-mono"></td>
+        <td class="px-2 py-1.5">
+          <div class="flex gap-1">
+            <input type="text" value="${escapeAttr(st.assignees || '')}" oninput="updateStepField('${mode}',${idx},'assignees',this.value)" placeholder="พิมพ์ชื่อหรือเลือกด้านขวา" class="flex-1 min-w-[110px] rounded border border-slate-300 px-2 py-1 text-xs">
+            <select onchange="appendAssigneeToStep('${mode}',${idx},this.value);this.value='';" class="w-24 rounded border border-slate-300 px-1 py-1 text-[11px] bg-slate-50">
+              <option value="">+ เลือก</option>
+              ${teamOpts ? `<optgroup label="ทีมประจำ">${teamOpts}</optgroup>` : ''}
+              <optgroup label="รายบุคคล">${staffOpts}</optgroup>
+            </select>
+          </div>
+        </td>
+        <td class="px-2 py-1.5 text-center"><button type="button" onclick="removeStepRow('${mode}',${idx})" class="text-rose-600 hover:underline font-bold">✕</button></td>
+      </tr>
+    `).join('');
+    updateStepsWeightBadge(mode);
+  }
+
+  function updateStepsWeightBadge(mode) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    const badge = document.getElementById(mode === 'create' ? 'prjCreateWeightBadge' : 'prjTplWeightBadge');
+    const sum = Math.round(arr.reduce((acc, x) => acc + (Number(x.weight_pct) || 0), 0) * 100) / 100;
+    const ok = Math.abs(sum - 100) <= 0.05;
+    badge.textContent = `รวมน้ำหนัก: ${sum}% ${ok ? '✅' : '(ต้องครบ 100%)'}`;
+    badge.className = ok
+      ? 'px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800'
+      : 'px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700';
+  }
+
+  function updateStepField(mode, idx, field, val) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    if (!arr[idx]) return;
+    arr[idx][field] = (field === 'weight_pct' || field === 'planned_days') ? Number(val || 0) : val;
+    if (field === 'weight_pct') updateStepsWeightBadge(mode);
+  }
+
+  function appendAssigneeToStep(mode, idx, val) {
+    if (!val) return;
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    const cur = String(arr[idx].assignees || '').split(',').map(x => x.trim()).filter(Boolean);
+    val.split(',').map(x => x.trim()).filter(Boolean).forEach(n => { if (cur.indexOf(n) === -1) cur.push(n); });
+    arr[idx].assignees = cur.join(', ');
+    renderStepBuilderRows(mode);
+  }
+
+  function addStepRow(mode) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    const prevNo = arr.length;
+    arr.push({ title: '', planned_days: 2, weight_pct: 0, depends_on: prevNo > 0 ? String(prevNo) : '', assignees: '' });
+    renderStepBuilderRows(mode);
+  }
+
+  function removeStepRow(mode, idx) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    if (arr.length <= 1) return;
+    arr.splice(idx, 1);
+    renderStepBuilderRows(mode);
+  }
+
+  function balanceStepsWeight(mode) {
+    const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
+    if (!arr.length) return;
+    const base = Math.floor((100 / arr.length) * 10) / 10;
+    let rem = Math.round((100 - base * arr.length) * 10) / 10;
+    arr.forEach((s, i) => {
+      s.weight_pct = i === arr.length - 1 ? Math.round((base + rem) * 10) / 10 : base;
+    });
+    renderStepBuilderRows(mode);
+  }
+
+  function resetCreateProjectForm() {
+    document.getElementById('prjCreateTplSelect').value = '';
+    document.getElementById('prjCreateCode').value = '';
+    document.getElementById('prjCreateName').value = '';
+    document.getElementById('prjCreateLocation').value = '';
+    document.getElementById('prjCreateRemarks').value = '';
+    document.getElementById('prjCreateStart').value = toIsoDateLocal(new Date());
+    PRJ_STATE.createSteps = [
+      { title: 'สำรวจและเตรียมหน้างาน', planned_days: 1, weight_pct: 20, depends_on: '', assignees: '' },
+      { title: 'ดำเนินการติดตั้งหลัก', planned_days: 3, weight_pct: 60, depends_on: '1', assignees: '' },
+      { title: 'ทดสอบระบบและเก็บงานส่งมอบ', planned_days: 1, weight_pct: 20, depends_on: '2', assignees: '' }
+    ];
+    renderStepBuilderRows('create');
+  }
+
+  function applyTemplateToCreateForm() {
+    const tid = document.getElementById('prjCreateTplSelect').value;
+    if (!tid) return;
+    const tpl = PRJ_STATE.templates.find(t => t.template_id === tid);
+    if (!tpl || !tpl.steps || !tpl.steps.length) return;
+    PRJ_STATE.createSteps = tpl.steps.map(s => ({
+      title: s.title || '',
+      planned_days: s.planned_days || 1,
+      weight_pct: Number(s.weight_pct || 0),
+      depends_on: s.depends_on || '',
+      assignees: s.assignees || ''
+    }));
+    renderStepBuilderRows('create');
+  }
+
+  async function submitCreateProject() {
+    const name = (document.getElementById('prjCreateName').value || '').trim();
+    if (!name) { Swal.fire('กรุณากรอกชื่อโครงการ', '', 'warning'); return; }
+    try {
+      showLoader('กำลังสร้างโครงการและปล่อยขั้นตอนเริ่มต้น...');
+      const res = await callServer('createAndStartProject', STATE.token, {
+        template_id: document.getElementById('prjCreateTplSelect').value,
+        project_code: document.getElementById('prjCreateCode').value.trim(),
+        name: name,
+        location: document.getElementById('prjCreateLocation').value.trim(),
+        start_date: document.getElementById('prjCreateStart').value,
+        remarks: document.getElementById('prjCreateRemarks').value.trim(),
+        steps: PRJ_STATE.createSteps
+      });
+      resetCreateProjectForm();
+      await loadProjectsBundle(true);
+      await loadDashboard();
+      switchProjectTab('list');
+      Swal.fire('🚀 เริ่มโครงการสำเร็จ!', `สร้างโครงการ ${res.project_code} และปล่อยใบงานเริ่มต้นแล้ว ${(res.released || []).length} ขั้นตอน`, 'success');
+    } catch (err) {
+      Swal.fire('สร้างโครงการไม่สำเร็จ', err.message, 'error');
+    } finally {
+      hideLoader();
+    }
+  }
+
+  function resetProjectTemplateForm() {
+    document.getElementById('prjTplEditId').value = '';
+    document.getElementById('prjTplName').value = '';
+    document.getElementById('prjTplDesc').value = '';
+    PRJ_STATE.tplSteps = [
+      { title: 'ขั้นที่ 1: สำรวจและวางแผน', planned_days: 1, weight_pct: 20, depends_on: '', assignees: '' },
+      { title: 'ขั้นที่ 2: ดำเนินการหลัก', planned_days: 3, weight_pct: 50, depends_on: '1', assignees: '' },
+      { title: 'ขั้นที่ 3: ทดสอบและส่งมอบ', planned_days: 1, weight_pct: 30, depends_on: '2', assignees: '' }
+    ];
+    renderStepBuilderRows('tpl');
+  }
+
+  function editProjectTemplate(tid) {
+    const t = PRJ_STATE.templates.find(x => x.template_id === tid);
+    if (!t) return;
+    document.getElementById('prjTplEditId').value = t.template_id;
+    document.getElementById('prjTplName').value = t.name;
+    document.getElementById('prjTplDesc').value = t.description || '';
+    PRJ_STATE.tplSteps = (t.steps || []).map(s => ({ ...s }));
+    renderStepBuilderRows('tpl');
+  }
+
+  async function submitProjectTemplate() {
+    const name = (document.getElementById('prjTplName').value || '').trim();
+    if (!name) { Swal.fire('กรุณากรอกชื่อแม่แบบ', '', 'warning'); return; }
+    try {
+      showLoader('กำลังบันทึกแม่แบบโครงการ...');
+      await callServer('saveProjectTemplate', STATE.token, {
+        template_id: document.getElementById('prjTplEditId').value,
+        name: name,
+        description: document.getElementById('prjTplDesc').value.trim(),
+        steps: PRJ_STATE.tplSteps
+      });
+      resetProjectTemplateForm();
+      await loadProjectsBundle(true);
+      Swal.fire({ icon: 'success', title: 'บันทึกแม่แบบเรียบร้อย', timer: 1300, showConfirmButton: false });
+    } catch (err) {
+      Swal.fire('บันทึกไม่สำเร็จ', err.message, 'error');
+    } finally {
+      hideLoader();
+    }
+  }
+
+  async function deleteProjectTemplateBtn(tid, name) {
+    const cf = await Swal.fire({ title: `ลบแม่แบบ "${name}"?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#e11d48', confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' });
+    if (!cf.isConfirmed) return;
+    try {
+      showLoader('กำลังลบแม่แบบ...');
+      await callServer('deleteProjectTemplate', STATE.token, tid);
+      await loadProjectsBundle(true);
+    } catch (err) { Swal.fire('ผิดพลาด', err.message, 'error'); } finally { hideLoader(); }
+  }
+
+  function renderTemplatesList() {
+    const box = document.getElementById('prjTemplatesList');
+    if (!PRJ_STATE.templates.length) {
+      box.innerHTML = '<div class="col-span-full p-6 text-center text-xs text-slate-400 border border-dashed rounded-xl">ยังไม่มีแม่แบบโครงการ</div>';
+      return;
+    }
+    box.innerHTML = PRJ_STATE.templates.map(t => `
+      <div class="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-bold text-sm text-indigo-900">🧩 ${escapeHtml(t.name)}</div>
+            <div class="text-xs text-slate-500">${escapeHtml(t.description || '-')}</div>
+          </div>
+          <div class="flex gap-1 shrink-0">
+            <button type="button" onclick="editProjectTemplate('${escapeAttr(t.template_id)}')" class="px-2 py-1 rounded bg-blue-50 text-blue-700 text-xs font-semibold">แก้ไข</button>
+            <button type="button" onclick="deleteProjectTemplateBtn('${escapeAttr(t.template_id)}','${escapeAttr(t.name)}')" class="px-2 py-1 rounded bg-rose-50 text-rose-600 text-xs font-semibold">ลบ</button>
+          </div>
+        </div>
+        <div class="text-[11px] text-slate-600 space-y-0.5">
+          ${(t.steps || []).map(s => `<div>${s.step_no}. ${escapeHtml(s.title)} <b>(${s.weight_pct}% · ${s.planned_days} วัน)</b>${s.depends_on ? ` · รอขั้น ${escapeHtml(s.depends_on)}` : ''}</div>`).join('')}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function editPendingStepPopup(projectId, stepId) {
+    const p = PRJ_STATE.projects.find(x => x.project_id === projectId);
+    const st = p && (p.steps || []).find(x => x.step_id === stepId);
+    if (!st) return;
+    const { isConfirmed, value } = await Swal.fire({
+      title: `✏️ แก้ไขขั้นที่ ${st.step_no}: ${escapeHtml(st.title)}`,
+      html: `<div class="text-left space-y-2.5">
+        <div><label class="text-xs font-semibold">ชื่อขั้นตอน</label><input id="swStTitle" value="${escapeAttr(st.title)}" class="w-full mt-1 rounded-lg border px-3 py-1.5 text-sm"></div>
+        <div><label class="text-xs font-semibold">จำนวนวันตามแผน</label><input id="swStDays" type="number" min="1" value="${st.planned_days}" class="w-full mt-1 rounded-lg border px-3 py-1.5 text-sm"></div>
+        <div><label class="text-xs font-semibold">ทีมช่างผู้รับผิดชอบ (คั่นด้วยลูกน้ำ ,)</label><input id="swStAsg" value="${escapeAttr(st.assignees)}" placeholder="เช่น ประไท, เค" class="w-full mt-1 rounded-lg border px-3 py-1.5 text-sm"></div>
+      </div>`,
+      showCancelButton: true,
+      confirmButtonText: '💾 บันทึก (และปล่อยงานถ้าพร้อม)',
+      cancelButtonText: 'ยกเลิก',
+      preConfirm: () => ({
+        step_id: stepId,
+        title: document.getElementById('swStTitle').value.trim(),
+        planned_days: Number(document.getElementById('swStDays').value || 1),
+        assignees: document.getElementById('swStAsg').value.trim()
+      })
+    });
+    if (!isConfirmed || !value) return;
+    try {
+      showLoader('กำลังอัปเดตขั้นตอน...');
+      await callServer('updatePendingProjectStep', STATE.token, value);
+      await loadProjectsBundle(true);
+      await loadDashboard();
+    } catch (err) { Swal.fire('ไม่สำเร็จ', err.message, 'error'); } finally { hideLoader(); }
+  }
+
+  async function confirmSkipProjectStep(projectId, stepId, title) {
+    const cf = await Swal.fire({ title: `ข้ามขั้นตอน "${title}"?`, text: 'น้ำหนัก % จะถูกนับรวมและระบบจะปล่อยขั้นถัดไปที่รอขั้นนี้ทันที', icon: 'warning', showCancelButton: true, confirmButtonText: 'ยืนยันข้ามขั้น', cancelButtonText: 'ยกเลิก' });
+    if (!cf.isConfirmed) return;
+    try {
+      showLoader('กำลังข้ามขั้นตอน...');
+      await callServer('skipProjectStep', STATE.token, projectId, stepId);
+      await loadProjectsBundle(true);
+      await loadDashboard();
+    } catch (err) { Swal.fire('ไม่สำเร็จ', err.message, 'error'); } finally { hideLoader(); }
+  }
+
+  async function changeProjectStatusBtn(projectId, newStatus) {
+    try {
+      showLoader('กำลังอัปเดตสถานะโครงการ...');
+      await callServer('updateProjectStatus', STATE.token, projectId, newStatus);
+      await loadProjectsBundle(true);
+    } catch (err) { Swal.fire('ไม่สำเร็จ', err.message, 'error'); } finally { hideLoader(); }
+  }
+
+  function renderProjectGantt() {
+    const gBox = document.getElementById('prjGanttChartBox');
+    const sumBody = document.getElementById('prjReportSummaryBody');
+    sumBody.innerHTML = PRJ_STATE.projects.map(p => {
+      const c = PRJ_STATE.bridgeCosts[p.project_id] || PRJ_STATE.bridgeCosts[p.project_code];
+      return `<tr>
+        <td class="px-3 py-2 font-mono font-bold text-indigo-800">${escapeHtml(p.project_code)}</td>
+        <td class="px-3 py-2 font-medium">${escapeHtml(p.name)}</td>
+        <td class="px-3 py-2 font-bold">${p.progress_pct}%</td>
+        <td class="px-3 py-2 font-mono text-[11px]">${escapeHtml(p.start_date)} – ${escapeHtml(p.baseline_end_date)}</td>
+        <td class="px-3 py-2">${p.status === 'เสร็จสิ้น' ? '✅ เสร็จ' : (p.delay_days > 0 ? `🔴 ล่าช้า ${p.delay_days} วัน` : '🟢 ตามแผน')}</td>
+        <td class="px-3 py-2 font-mono">${c && c.totalCost > 0 ? '฿' + Number(c.totalCost).toLocaleString() : '-'}</td>
+        <td class="px-3 py-2 text-slate-600">${escapeHtml(p.current_steps_summary || p.status)}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">ยังไม่มีข้อมูลโครงการ</td></tr>';
+
+    const pid = document.getElementById('prjGanttSelect').value;
+    const proj = PRJ_STATE.projects.find(p => p.project_id === pid) || PRJ_STATE.projects[0];
+    if (!proj || !(proj.steps || []).length) {
+      gBox.innerHTML = '<div class="text-center text-sm text-slate-400 py-6">ยังไม่มีโครงการสำหรับแสดง Gantt Timeline</div>';
+      return;
+    }
+    const toMs = iso => Date.parse((iso || proj.start_date || '2026-01-01') + 'T00:00:00Z');
+    const minMs = Math.min(toMs(proj.start_date), ...proj.steps.map(s => toMs(s.planned_start)));
+    const maxMs = Math.max(toMs(proj.baseline_end_date), ...proj.steps.map(s => toMs(s.planned_end)), minMs + 86400000);
+    const spanMs = Math.max(86400000, maxMs - minMs);
+
+    gBox.innerHTML = `
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="font-bold text-sm text-indigo-900">📊 Timeline: ${escapeHtml(proj.project_code)} — ${escapeHtml(proj.name)} (${proj.progress_pct}%)</div>
+        <div class="text-xs text-slate-500">แผนตั้งต้น: ${escapeHtml(proj.start_date)} → ${escapeHtml(proj.baseline_end_date)}</div>
+      </div>
+      <div class="space-y-2">
+        ${proj.steps.map(s => {
+          const leftPct = Math.max(0, ((toMs(s.planned_start) - minMs) / spanMs) * 100);
+          const widthPct = Math.max(6, ((toMs(s.planned_end) - toMs(s.planned_start)) / spanMs) * 100);
+          const barColor = s.step_status === 'ผ่านแล้ว' ? 'bg-emerald-500'
+            : (s.step_status === 'รอตรวจรับ' ? 'bg-amber-500'
+              : (s.step_status === 'กำลังทำ' ? 'bg-blue-600' : 'bg-slate-400'));
+          return `<div class="grid grid-cols-12 items-center gap-2 text-xs">
+            <div class="col-span-4 sm:col-span-3 truncate font-medium text-slate-700" title="${escapeAttr(s.title)}">${s.step_no}. ${escapeHtml(s.title)} (${s.weight_pct}%)</div>
+            <div class="col-span-8 sm:col-span-9 bg-slate-100 h-6 rounded-lg relative overflow-hidden">
+              <div class="${barColor} h-full rounded-lg text-[10px] text-white font-bold flex items-center px-2 whitespace-nowrap overflow-hidden" style="margin-left:${leftPct.toFixed(1)}%;width:${Math.min(100 - leftPct, widthPct).toFixed(1)}%">
+                ${escapeHtml(s.planned_start.slice(5))}→${escapeHtml(s.planned_end.slice(5))} (${escapeHtml(s.step_status)})
+              </div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function exportProjectsCsv() {
+    const rows = [['รหัสโครงการ', 'ชื่อโครงการ', 'สถานที่', 'วันเริ่ม', 'กำหนดจบตามแผน', 'สถานะ', 'ความก้าวหน้า(%)', 'ล่าช้า(วัน)', 'ต้นทุนวัสดุ(บาท)', 'สรุปขั้นปัจจุบัน']];
+    PRJ_STATE.projects.forEach(p => {
+      const c = PRJ_STATE.bridgeCosts[p.project_id] || PRJ_STATE.bridgeCosts[p.project_code];
+      rows.push([p.project_code, p.name, p.location, p.start_date, p.baseline_end_date, p.status, p.progress_pct, p.delay_days, c ? c.totalCost : 0, p.current_steps_summary]);
+    });
+    const csv = '\uFEFF' + rows.map(r => r.map(x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Projects_Report_' + toIsoDateLocal(new Date()) + '.csv';
+    a.click();
+  }
+</script>

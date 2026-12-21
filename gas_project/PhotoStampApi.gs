@@ -1127,6 +1127,7 @@ function psHandleComplete_(body, settings, actor) {
       subSheet.getRange(rowIdx, 7, 1, 2).setValues([[newStatus, newProgress]]);
       subSheet.getRange(rowIdx, 12).setValue(nowStr);
       invalidateStaffWorkloadCache_();
+      notifyProjectSubTaskHook_(taskId, newStatus, actor.staffName);
 
       const finTags = ['ขอซื้ออะไหล่', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินมาหน่อย', 'โอนเงินเรียบร้อย', 'รับของเรียบร้อย'];
       const isFinAction = (mode === 'FINANCE' || finTags.indexOf(statusTag) > -1);

@@ -119,7 +119,7 @@
       <div class="bg-blue-900 text-white px-6 py-6 text-center">
         <div class="w-14 h-14 bg-white/15 rounded-2xl mx-auto flex items-center justify-center text-3xl mb-3">🏗️</div>
         <h1 id="loginOrgName" class="text-xl font-bold">ระบบบันทึกและติดตามงานอาคารสถานที่</h1>
-        <p class="text-blue-200 text-sm mt-1">เข้าสู่ระบบด้วยรายชื่อและรหัส PIN</p>
+        <p class="text-blue-200 text-sm mt-1" id="loginSubtitle">เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN</p>
       </div>
       <form id="loginForm" class="p-6 space-y-4">
         <div>
@@ -130,18 +130,39 @@
           </select>
         </div>
         <div>
-          <label class="block text-sm font-semibold text-slate-700 mb-1">รหัส PIN</label>
-          <input id="loginPinInput" type="password" inputmode="numeric" maxlength="10" required
-            placeholder="กรอกรหัส PIN"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center text-xl tracking-[0.4em] font-bold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none">
+          <label class="block text-sm font-semibold text-slate-700 mb-1">รหัสผ่าน / PIN</label>
+          <input id="loginPinInput" type="password" maxlength="32" required autocomplete="current-password"
+            placeholder="กรอกรหัสผ่าน หรือ PIN"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-center text-lg tracking-widest font-bold focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none">
         </div>
         <button type="submit"
           class="w-full bg-blue-800 hover:bg-blue-900 text-white font-semibold py-3 rounded-xl shadow transition">
           เข้าสู่ระบบ
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
-          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v3.6.2</span>
+          <span class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.1.0</span>
         </p>
+      </form>
+      <form id="loginOtpForm" class="hidden p-6 space-y-4">
+        <div class="p-3.5 rounded-xl bg-teal-50 border border-teal-200 text-center space-y-1">
+          <div class="text-sm font-bold text-teal-900">🔐 ยืนยันตัวตน 2 ชั้น (LINE OTP)</div>
+          <p id="loginOtpInfoText" class="text-xs text-teal-800">ระบบส่งรหัส OTP 6 หลักไปที่แชท LINE ของคุณแล้ว</p>
+          <p id="loginOtpTimerText" class="text-xs font-mono font-bold text-rose-600">เหลือเวลา 03:00</p>
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-1">กรอกรหัส OTP 6 หลักจาก LINE</label>
+          <input id="loginOtpInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required
+            placeholder="000000"
+            class="w-full rounded-xl border border-teal-400 px-3.5 py-3 text-center text-2xl tracking-[0.5em] font-mono font-bold focus:ring-2 focus:ring-teal-600 outline-none">
+        </div>
+        <button type="submit"
+          class="w-full bg-teal-700 hover:bg-teal-800 text-white font-semibold py-3 rounded-xl shadow transition">
+          ✅ ยืนยันรหัส OTP เข้าสู่ระบบ
+        </button>
+        <button type="button" onclick="cancelLoginOtpStep()"
+          class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 rounded-xl text-sm transition">
+          ← ย้อนกลับไปหน้ากรอกรหัส
+        </button>
       </form>
     </div>
   </div>
@@ -162,7 +183,7 @@
               <span id="navUserName">-</span>
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v3.6.2</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100" title="เวอร์ชันระบบ">v4.1.0</span>
             </div>
           </div>
         </div>
@@ -172,6 +193,9 @@
           <button id="btnAddMainTask" onclick="openMainTaskModal()"
             class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold shadow transition">+
             เพิ่มงานหลัก</button>
+          <button id="btnOpenProjects" onclick="openProjectsModal()"
+            class="hidden px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold shadow transition">🏗️
+            โครงการ</button>
           <button onclick="openRoutineModal()"
             class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold shadow transition">🔁
             งานประจำ</button>
@@ -1198,6 +1222,69 @@
               ทดสอบเชื่อมต่อ Gemini OCR</button>
           </div>
 
+          <div class="p-4 rounded-xl border border-amber-300 bg-amber-50/50 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm text-amber-950">🔒 ความปลอดภัยในการเข้าสู่ระบบ (Security Upgrade v3.7.0)</div>
+              <span id="secLegacyPinBadge" class="hidden px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold"></span>
+            </div>
+            <div class="space-y-2 text-xs text-slate-700">
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="setSecAdminOnly" type="checkbox" class="w-4 h-4 mt-0.5 accent-amber-700">
+                <span><b>จำกัดหน้าเว็บเฉพาะ Admin และหัวหน้างาน</b> — ซ่อนรายชื่อช่าง/แม่บ้านออกจากหน้า Login เว็บแอป (ช่างใช้งานผ่าน LINE OA & Photo Stamp ตามปกติ)</span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="setSecNotifyLogin" type="checkbox" checked class="w-4 h-4 mt-0.5 accent-amber-700">
+                <span><b>แจ้งเตือนเข้า LINE เมื่อ Admin / หัวหน้างานล็อกอิน</b> — ส่งการ์ดแจ้งเวลาเข้าใช้งานพร้อมปุ่ม <b>"🚫 ไม่ใช่ฉัน — เตะออกทันที"</b></span>
+              </label>
+              <label class="flex items-start gap-2 cursor-pointer">
+                <input id="setSecLineOtp" type="checkbox" class="w-4 h-4 mt-0.5 accent-teal-700">
+                <span><b>เปิดยืนยันตัวตน 2 ชั้นด้วย LINE OTP (2FA)</b> — ส่งรหัส OTP 6 หลัก (อายุ 3 นาที) เข้า LINE ส่วนตัวก่อนเข้าหน้าเว็บ (ผู้ที่ยังไม่ผูก LINE User ID จะข้ามขั้นตอนนี้ชั่วคราว)</span>
+              </label>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/80">
+              <span class="text-[11px] text-amber-900">🛡️ ระบบป้องกันการเดารหัส (กรอกผิด 5 ครั้ง ล็อก 15 นาที + แจ้งเตือน LINE) และเข้ารหัสรหัสผ่าน SHA-256 ทำงานอัตโนมัติ</span>
+              <button type="button" id="btnHashLegacyPins" onclick="triggerHashAllLegacyPins()"
+                class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                🔐 เข้ารหัส PIN เดิมทั้งหมดทันที
+              </button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm text-indigo-950">🧩 โมดูลเสริม & การเชื่อมต่อ (Plugins & Bridge)</div>
+              <span id="projectPluginStatusBadge" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">ตรวจสอบ...</span>
+            </div>
+            <label class="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+              <input id="setEnableProjects" type="checkbox" class="w-4 h-4 mt-0.5 accent-indigo-700">
+              <span><b>🏗️ เปิดใช้งานระบบบริหารโครงการ (Project Management v4.0)</b> — รองรับหลายขั้นตอน, งานทำขนานกัน (depends_on), เปลี่ยนทีมช่างตามขั้น และคำนวณน้ำหนัก % (หลังเปิดให้กดรีเฟรชหน้าเว็บ 1 ครั้ง)</span>
+            </label>
+            <div id="techStockBridgeSettingsBox" class="pt-2.5 border-t border-indigo-200/80 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-teal-900 cursor-pointer">
+                  <input id="setBridgeEnabled" type="checkbox" class="w-4 h-4 accent-teal-700">
+                  🌉 เชื่อมต่อระบบคลังอะไหล่ & เครื่องมือ (TECH-STOCK Bridge)
+                </label>
+                <div class="flex gap-1.5">
+                  <button type="button" onclick="testTechStockBridgeBtn()" class="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold">🧪 ทดสอบสะพาน</button>
+                  <button type="button" onclick="syncStaffToTechStockBtn()" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold">🔄 ซิงค์ช่าง & สถานที่ไป TECH-STOCK</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-[11px] text-slate-600 mb-1">TECH-STOCK Web App URL (/exec)</label>
+                  <input id="setBridgeUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+                    class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-mono">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-600 mb-1">รหัสลับสะพาน (Shared Secret — ตั้งให้ตรงกันทั้ง 2 ฝั่ง)</label>
+                  <input id="setBridgeSecret" type="password" placeholder="เช่น BRIDGE-SECRET-2026"
+                    class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white font-mono">
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="flex justify-end">
             <button type="submit"
               class="px-5 py-2.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-semibold">💾
@@ -1596,8 +1683,16 @@
         showLoader('กำลังเชื่อมต่อระบบ...');
         const initInfo = await callServer('getPublicInitInfo');
         STATE.orgName = initInfo.orgName;
+        STATE.otpEnabled = Boolean(initInfo.otpEnabled);
+        STATE.projectsEnabled = Boolean(initInfo.projectsEnabled);
         document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
         document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
+        const subEl = document.getElementById('loginSubtitle');
+        if (subEl) {
+          subEl.textContent = initInfo.webLoginAdminOnly
+            ? (initInfo.otpEnabled ? 'สำหรับ Admin / หัวหน้างาน (รองรับยืนยันตัวตน LINE OTP)' : 'สำหรับ Admin และหัวหน้างาน — เข้าสู่ระบบด้วยรหัสผ่าน / PIN')
+            : (initInfo.otpEnabled ? 'เข้าสู่ระบบด้วยรหัสผ่าน / PIN + ยืนยัน LINE OTP' : 'เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN');
+        }
 
         const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
         const sel = document.getElementById('loginStaffSelect');
@@ -1622,7 +1717,49 @@
       }
     });
 
+    let _loginOtpChallengeId = '';
+    let _loginOtpInterval = null;
+
+    function clearLoginOtpTimer() {
+      if (_loginOtpInterval) { clearInterval(_loginOtpInterval); _loginOtpInterval = null; }
+    }
+
+    function cancelLoginOtpStep() {
+      clearLoginOtpTimer();
+      _loginOtpChallengeId = '';
+      document.getElementById('loginOtpForm').classList.add('hidden');
+      document.getElementById('loginForm').classList.remove('hidden');
+      document.getElementById('loginOtpInput').value = '';
+      document.getElementById('loginPinInput').value = '';
+    }
+
+    function startLoginOtpStep(res) {
+      clearLoginOtpTimer();
+      _loginOtpChallengeId = res.challengeId || '';
+      document.getElementById('loginForm').classList.add('hidden');
+      document.getElementById('loginOtpForm').classList.remove('hidden');
+      document.getElementById('loginOtpInfoText').textContent = res.message || 'ส่งรหัส OTP 6 หลักไปที่ LINE ของคุณแล้ว';
+      const otpInput = document.getElementById('loginOtpInput');
+      otpInput.value = '';
+      setTimeout(() => otpInput.focus(), 80);
+
+      let rem = Number(res.expiresInSec || 180);
+      const timerEl = document.getElementById('loginOtpTimerText');
+      const renderTick = () => {
+        const m = String(Math.floor(Math.max(0, rem) / 60)).padStart(2, '0');
+        const s = String(Math.max(0, rem) % 60).padStart(2, '0');
+        timerEl.textContent = rem > 0 ? `เหลือเวลา ${m}:${s}` : 'รหัส OTP หมดอายุแล้ว กรุณาย้อนกลับเพื่อขอใหม่';
+      };
+      renderTick();
+      _loginOtpInterval = setInterval(() => {
+        rem--;
+        renderTick();
+        if (rem <= 0) clearLoginOtpTimer();
+      }, 1000);
+    }
+
     function showLoginView() {
+      cancelLoginOtpStep();
       document.getElementById('loginView').classList.remove('hidden');
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('loginPinInput').value = '';
@@ -1635,13 +1772,47 @@
       if (!staffId || !pin) return;
 
       try {
-        showLoader('กำลังตรวจสอบรหัส PIN...');
+        showLoader('กำลังตรวจสอบรหัสผ่าน / PIN...');
         const res = await callServer('loginWithPin', staffId, pin);
         if (!res.success) {
-          Swal.fire('เข้าสู่ระบบไม่สำเร็จ', res.message, 'warning');
+          Swal.fire(res.locked ? '🔒 บัญชีถูกล็อกชั่วคราว' : 'เข้าสู่ระบบไม่สำเร็จ', res.message, res.locked ? 'error' : 'warning');
           document.getElementById('loginPinInput').value = '';
           return;
         }
+        if (res.requireOtp && res.challengeId) {
+          startLoginOtpStep(res);
+          return;
+        }
+        STATE.token = res.token;
+        STATE.user = res.user;
+        sessionStorage.setItem('SBAC_TOKEN', res.token);
+        await enterApp();
+        if (res.otpNotice) {
+          Swal.fire({ icon: 'info', title: 'คำแนะนำด้านความปลอดภัย', text: res.otpNotice, timer: 4500 });
+        }
+      } catch (err) {
+        Swal.fire('ข้อผิดพลาด', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    });
+
+    document.getElementById('loginOtpForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const otpCode = (document.getElementById('loginOtpInput').value || '').trim();
+      if (!_loginOtpChallengeId || !otpCode) return;
+
+      try {
+        showLoader('กำลังตรวจสอบรหัส LINE OTP...');
+        const res = await callServer('verifyLoginOtp', _loginOtpChallengeId, otpCode);
+        if (!res.success) {
+          Swal.fire('รหัส OTP ไม่ถูกต้อง', res.message, 'warning');
+          if (res.expired) cancelLoginOtpStep();
+          else document.getElementById('loginOtpInput').value = '';
+          return;
+        }
+        clearLoginOtpTimer();
+        _loginOtpChallengeId = '';
         STATE.token = res.token;
         STATE.user = res.user;
         sessionStorage.setItem('SBAC_TOKEN', res.token);
@@ -1676,6 +1847,8 @@
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
+      const prjBtn = document.getElementById('btnOpenProjects');
+      if (prjBtn) prjBtn.classList.toggle('hidden', !(isManager && STATE.projectsEnabled && typeof openProjectsModal === 'function'));
       // Admin และหัวหน้างานมีสิทธิ์จัดการเมนู "ตั้งค่า & ทีมงาน" และปุ่มดูงานที่ซ่อนได้เท่ากัน (ยกเว้นการอนุมัติแผนงานล่วงหน้า)
       document.getElementById('btnOpenSettings').classList.toggle('hidden', !isManager);
       document.getElementById('btnShowHidden').classList.toggle('hidden', !isManager);
@@ -2922,6 +3095,49 @@
         document.getElementById('setGeminiEnabled').checked = String(s.GEMINI_OCR_ENABLED).toUpperCase() === 'TRUE';
         document.getElementById('setGeminiApiKey').value = s.GEMINI_API_KEY || '';
         document.getElementById('setGeminiModel').value = s.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+        if (document.getElementById('setSecAdminOnly')) {
+          document.getElementById('setSecAdminOnly').checked = String(s.WEB_LOGIN_ADMIN_ONLY || 'FALSE').toUpperCase() === 'TRUE';
+        }
+        if (document.getElementById('setSecNotifyLogin')) {
+          const nFlag = String(s.SECURITY_NOTIFY_ADMIN_LOGIN || 'TRUE').toUpperCase();
+          document.getElementById('setSecNotifyLogin').checked = (nFlag !== 'FALSE' && nFlag !== 'OFF' && nFlag !== '0');
+        }
+        if (document.getElementById('setSecLineOtp')) {
+          document.getElementById('setSecLineOtp').checked = String(s.SECURITY_ENABLE_LINE_OTP || 'FALSE').toUpperCase() === 'TRUE';
+        }
+        const legacyBadge = document.getElementById('secLegacyPinBadge');
+        const legacyCount = Number(bundle.legacyPlainPinCount || 0);
+        if (legacyBadge) {
+          if (legacyCount > 0) {
+            legacyBadge.textContent = `พบ ${legacyCount} บัญชีที่ยังใช้ PIN เดิม (ยังไม่เข้ารหัส)`;
+            legacyBadge.classList.remove('hidden');
+          } else {
+            legacyBadge.textContent = '✅ ทุกบัญชีเข้ารหัส SHA-256 แล้ว';
+            legacyBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold';
+          }
+        }
+        const btnHash = document.getElementById('btnHashLegacyPins');
+        if (btnHash) {
+          btnHash.classList.toggle('hidden', !(STATE.user && STATE.user.role === 'ADMIN'));
+        }
+        if (document.getElementById('setEnableProjects')) {
+          document.getElementById('setEnableProjects').checked = String(s.ENABLE_PROJECTS || 'FALSE').toUpperCase() === 'TRUE';
+        }
+        const prjBadge = document.getElementById('projectPluginStatusBadge');
+        if (prjBadge) {
+          if (bundle.projectPluginInstalled) {
+            prjBadge.textContent = '✅ ติดตั้งไฟล์ปลั๊กอินโครงการแล้ว';
+            prjBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold';
+          } else {
+            prjBadge.textContent = '⚪ ยังไม่ได้วางไฟล์ ProjectService.gs / ProjectUi.html';
+            prjBadge.className = 'px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold';
+          }
+        }
+        if (document.getElementById('setBridgeEnabled')) {
+          document.getElementById('setBridgeEnabled').checked = String(s.TECHSTOCK_BRIDGE_ENABLED || 'FALSE').toUpperCase() === 'TRUE';
+        }
+        if (document.getElementById('setBridgeUrl')) document.getElementById('setBridgeUrl').value = s.TECHSTOCK_BRIDGE_URL || '';
+        if (document.getElementById('setBridgeSecret')) document.getElementById('setBridgeSecret').value = s.TECHSTOCK_BRIDGE_SECRET || '';
 
         STATE.defaultPresetLocations = bundle.defaultPresetLocations || [];
         const activeLocs = bundle.presetLocations || STATE.presetLocations || [];
@@ -3236,7 +3452,14 @@
           WORKPLACE_RADIUS_M: (document.getElementById('setWorkplaceRadiusM') && document.getElementById('setWorkplaceRadiusM').value.trim()) || '500',
           GEMINI_OCR_ENABLED: document.getElementById('setGeminiEnabled').checked ? 'TRUE' : 'FALSE',
           GEMINI_API_KEY: document.getElementById('setGeminiApiKey').value.trim(),
-          GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite'
+          GEMINI_MODEL: document.getElementById('setGeminiModel').value.trim() || 'gemini-3.5-flash-lite',
+          WEB_LOGIN_ADMIN_ONLY: (document.getElementById('setSecAdminOnly') && document.getElementById('setSecAdminOnly').checked) ? 'TRUE' : 'FALSE',
+          SECURITY_NOTIFY_ADMIN_LOGIN: (document.getElementById('setSecNotifyLogin') && document.getElementById('setSecNotifyLogin').checked) ? 'TRUE' : 'FALSE',
+          SECURITY_ENABLE_LINE_OTP: (document.getElementById('setSecLineOtp') && document.getElementById('setSecLineOtp').checked) ? 'TRUE' : 'FALSE',
+          ENABLE_PROJECTS: (document.getElementById('setEnableProjects') && document.getElementById('setEnableProjects').checked) ? 'TRUE' : 'FALSE',
+          TECHSTOCK_BRIDGE_ENABLED: (document.getElementById('setBridgeEnabled') && document.getElementById('setBridgeEnabled').checked) ? 'TRUE' : 'FALSE',
+          TECHSTOCK_BRIDGE_URL: (document.getElementById('setBridgeUrl') && document.getElementById('setBridgeUrl').value.trim()) || '',
+          TECHSTOCK_BRIDGE_SECRET: (document.getElementById('setBridgeSecret') && document.getElementById('setBridgeSecret').value.trim()) || ''
         });
         if (newOrgName) {
           STATE.orgName = newOrgName;
@@ -3542,6 +3765,83 @@
       return Boolean((PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT).otEligible);
     }
 
+    async function testTechStockBridgeBtn() {
+      try {
+        showLoader('กำลังทดสอบเชื่อมต่อสะพาน TECH-STOCK...');
+        const res = await callServer('testTechStockBridge', STATE.token);
+        Swal.fire('🌉 เชื่อมต่อสำเร็จ!', res.message, 'success');
+      } catch (err) {
+        Swal.fire('เชื่อมต่อไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function syncStaffToTechStockBtn() {
+      const cf = await Swal.fire({
+        title: 'ซิงค์รายชื่อช่าง & สถานที่ไป TECH-STOCK?',
+        text: 'ระบบจะส่งรายชื่อทีมงานที่ใช้งานอยู่และรายชื่อสถานที่ของหน่วยงานไปอัปเดตในชีต Employees ของ TECH-STOCK ทันที',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#0284c7',
+        confirmButtonText: '🔄 ซิงค์ทันที',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังซิงค์ข้อมูลไปยัง TECH-STOCK...');
+        const res = await callServer('syncStaffAndLocationsToTechStock', STATE.token);
+        Swal.fire('✅ ซิงค์สำเร็จ!', res.message, 'success');
+      } catch (err) {
+        Swal.fire('ซิงค์ไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function triggerHashAllLegacyPins() {
+      const cf = await Swal.fire({
+        title: 'เข้ารหัส PIN เดิมทั้งหมดทันที?',
+        text: 'ระบบจะแปลงรหัส PIN เดิมในชีต Staff ทุกแถวเป็นรหัสลับ SHA-256 (ผู้ใช้งานยังคงล็อกอินด้วยรหัสเดิมได้ตามปกติ 100%)',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#b45309',
+        confirmButtonText: '🔐 เข้ารหัสทันที',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังเข้ารหัส PIN ในฐานข้อมูล...');
+        const res = await callServer('hashAllLegacyPins', STATE.token);
+        const bundle = await callServer('getAdminSettingsBundle', STATE.token);
+        renderAdminStaffTable(bundle.staffList || []);
+        const legacyBadge = document.getElementById('secLegacyPinBadge');
+        if (legacyBadge) {
+          legacyBadge.textContent = '✅ ทุกบัญชีเข้ารหัส SHA-256 แล้ว';
+          legacyBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold';
+        }
+        Swal.fire('เข้ารหัสเรียบร้อย!', `อัปเกรดเป็น SHA-256 จำนวน ${res.upgradedCount} บัญชีแล้วครับ`, 'success');
+      } catch (err) {
+        Swal.fire('ไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function unlockStaffBtn(staffId, staffName) {
+      try {
+        showLoader('กำลังปลดล็อกบัญชี...');
+        await callServer('unlockStaffAccount', STATE.token, staffId);
+        const bundle = await callServer('getAdminSettingsBundle', STATE.token);
+        renderAdminStaffTable(bundle.staffList || []);
+        Swal.fire({ icon: 'success', title: `ปลดล็อก "${staffName}" เรียบร้อย`, timer: 1300, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ปลดล็อกไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
     function renderPayTypeBadge(payType) {
       const meta = PAY_TYPE_META[normalizeStaffPayType(payType)] || PAY_TYPE_META.MONTHLY_OT;
       return `<span class="inline-block px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap ${meta.cls}">${escapeHtml(meta.label)}</span>`;
@@ -3583,13 +3883,15 @@
               : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>'));
         return `
         <tr class="hover:bg-slate-50/80 transition-colors">
-          <td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">${escapeHtml(s.name)}</td>
+          <td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">${escapeHtml(s.name)}${s.is_locked ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">🔒 ล็อก</span>' : ''}</td>
           <td class="px-3 py-2.5 whitespace-nowrap">${roleBadge}</td>
           <td class="px-3 py-2.5 whitespace-nowrap">${renderPayTypeBadge(s.pay_type)}</td>
-          <td class="px-3 py-2.5 font-mono text-slate-600 whitespace-nowrap">${escapeHtml(s.pin)}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap">${s.pin_hashed ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[11px] font-semibold" title="เข้ารหัส SHA-256 แล้ว">🔐 ••••••</span>' : (s.has_pin ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-700 text-[11px] font-semibold" title="PIN เดิม (จะเข้ารหัสอัตโนมัติเมื่อล็อกอิน)">🔑 ••••</span>' : '<span class="text-xs text-slate-400">-</span>')}</td>
           <td class="px-3 py-2.5 font-mono text-xs text-emerald-700 whitespace-nowrap" title="${escapeAttr(s.line_user_id || '')}">${escapeHtml(s.line_user_id ? String(s.line_user_id).slice(0, 12) + '…' : '-')}</td>
           <td class="px-3 py-2.5 whitespace-nowrap text-xs font-medium ${isActive ? 'text-emerald-700' : 'text-slate-400'}">${isActive ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
           <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1.5">
+            ${s.is_locked && STATE.user && STATE.user.role === 'ADMIN'
+          ? `<button type="button" onclick="unlockStaffBtn('${escapeAttr(s.staff_id)}','${escapeAttr(s.name)}')" class="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-semibold transition">🔓 ปลดล็อก</button>` : ''}
             <button type="button" onclick="openStaffEditorModal('${escapeAttr(s.staff_id)}')"
               class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">✏️ แก้ไข</button>
             ${STATE.user && String(STATE.user.staff_id) !== String(s.staff_id)
@@ -3638,10 +3940,11 @@
 
       const curName = s ? (s.name || '') : '';
       const curRole = s ? (s.role || 'STAFF') : 'STAFF';
-      const curPin = s ? (s.pin || '') : '';
       const curLineUid = s ? (s.line_user_id || '') : '';
       const curPayType = s ? normalizeStaffPayType(s.pay_type) : 'MONTHLY_OT';
       const curActive = s ? (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') : true;
+      const curIsHashed = Boolean(s && s.pin_hashed);
+      const actorIsAdmin = Boolean(STATE.user && STATE.user.role === 'ADMIN');
 
       const { isConfirmed, value } = await Swal.fire({
         title: isEdit ? `✏️ แก้ไขข้อมูล: ${escapeHtml(curName)}` : '➕ เพิ่มพนักงานใหม่',
@@ -3660,13 +3963,15 @@
                   <option value="STAFF" ${curRole === 'STAFF' ? 'selected' : ''}>👷 ผู้ปฏิบัติงาน / ช่าง</option>
                   <option value="HOUSEKEEPER" ${curRole === 'HOUSEKEEPER' ? 'selected' : ''}>🧹 แม่บ้าน (งานประจำ)</option>
                   <option value="SUPERVISOR" ${curRole === 'SUPERVISOR' ? 'selected' : ''}>👑 หัวหน้างาน</option>
-                  <option value="ADMIN" ${curRole === 'ADMIN' ? 'selected' : ''}>🛡️ Admin (ผู้ดูแลระบบ)</option>
+                  ${actorIsAdmin || curRole === 'ADMIN' ? `<option value="ADMIN" ${curRole === 'ADMIN' ? 'selected' : ''}>🛡️ Admin (ผู้ดูแลระบบ)</option>` : ''}
                 </select>
               </div>
               <div>
-                <label for="swalSfPin" class="block text-xs font-semibold text-slate-600 mb-1">รหัส PIN (4–10 หลัก) <span class="text-rose-500">*</span></label>
-                <input id="swalSfPin" type="text" maxlength="10" value="${escapeAttr(curPin)}" placeholder="เช่น 1234"
+                <label for="swalSfPin" class="block text-xs font-semibold text-slate-600 mb-1">${isEdit ? 'ตั้งรหัสผ่าน / PIN ใหม่ (เว้นว่าง = ใช้เดิม)' : 'รหัสผ่าน / PIN (4–32 ตัว) <span class="text-rose-500">*</span>'}</label>
+                <input id="swalSfPin" type="password" maxlength="32" value="" autocomplete="new-password"
+                  placeholder="${isEdit ? 'เว้นว่างหากไม่เปลี่ยนรหัส' : 'เช่น Abc@2026 หรือ 4829'}"
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                ${isEdit ? `<p class="text-[10px] mt-0.5 ${curIsHashed ? 'text-emerald-700' : 'text-amber-700'}">${curIsHashed ? '🔐 รหัสปัจจุบันเข้ารหัส SHA-256 แล้ว' : '🔑 รหัสเดิมยังไม่เข้ารหัส (พิมพ์ใหม่เพื่อเข้ารหัสทันที)'}</p>` : ''}
               </div>
               <div>
                 <label for="swalSfPayType" class="block text-xs font-semibold text-slate-600 mb-1">💼 ประเภทการจ้าง / สิทธิ์ OT</label>
@@ -3710,8 +4015,12 @@
             Swal.showValidationMessage('กรุณากรอกชื่อ-สกุล / ชื่อช่าง');
             return false;
           }
-          if (pin.length < 4 || pin.length > 10) {
-            Swal.showValidationMessage('กรุณากรอกรหัส PIN ความยาว 4–10 หลัก');
+          if (!isEdit && (pin.length < 4 || pin.length > 32)) {
+            Swal.showValidationMessage('กรุณากรอกรหัสผ่าน / PIN ความยาว 4–32 ตัวอักษร');
+            return false;
+          }
+          if (isEdit && pin && (pin.length < 4 || pin.length > 32)) {
+            Swal.showValidationMessage('หากต้องการเปลี่ยนรหัส กรุณากรอกความยาว 4–32 ตัวอักษร (หรือเว้นว่างเพื่อใช้รหัสเดิม)');
             return false;
           }
           return {
@@ -6910,7 +7219,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v3.6.2
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.1.0
           </div>
         </div>
       `;
@@ -6993,6 +7302,7 @@
       return escapeHtml(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
   </script>
+  <?!= projectUiHtml ?>
 </body>
 
 </html>

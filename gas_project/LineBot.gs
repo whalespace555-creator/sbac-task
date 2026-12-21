@@ -19,6 +19,10 @@ function doPost(e) {
     if (body && body.psAction) {
       return handlePhotoStampPost_(body);
     }
+    // รองรับคำขอจากสะพานเชื่อม TECH-STOCK (Bridge API v4.1.0)
+    if (body && body.bridgeAction && typeof BridgeService_handleIncomingPost_ === 'function') {
+      return BridgeService_handleIncomingPost_(body);
+    }
     const events = body.events || [];
     if (!events.length) return ContentService.createTextOutput('OK');
 
@@ -248,6 +252,18 @@ function handleLineMessage_(channelToken, ev) {
   if (lowerText === 'รอตรวจรับ' || lowerText === 'งานรอตรวจรับ') { replyMenuQuery_(channelToken, replyToken, 'REVIEW', senderStaff, isGroup); return; }
   if (lowerText === 'งานติดขัด') { replyMenuQuery_(channelToken, replyToken, 'BLOCKED', senderStaff, isGroup); return; }
   if (lowerText === 'สรุปวันนี้' || lowerText === 'สรุปภาพรวม') { replyMenuQuery_(channelToken, replyToken, 'SUMMARY', senderStaff, isGroup); return; }
+  if (lowerText === 'โครงการ' || lowerText === 'สรุปโครงการ') {
+    const r = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
+    if (r !== 'ADMIN' && r !== 'SUPERVISOR') {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ คำสั่ง "โครงการ" สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
+      return;
+    }
+    const prjMsg = (typeof ProjectService_getLineSummaryText_ === 'function')
+      ? ProjectService_getLineSummaryText_()
+      : '🏗️ หน่วยงานนี้ยังไม่ได้ติดตั้งโมดูลโครงการครับ';
+    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: prjMsg }]);
+    return;
+  }
   if (lowerText === 'ชื่อช่าง' || lowerText === 'ดูงานตามชื่อช่าง') { replyMenuStaffPicker_(channelToken, replyToken); return; }
 
   // คำสั่งคู่มือ
@@ -919,6 +935,7 @@ function handleLinePostback_(channelToken, ev) {
       sendLinePushParallel_(channelToken, pushItems, { sentCount: 0, targetCount: 0, errors: [] });
     } else {
       const isClosedBySupervisor = (newStatus === 'เสร็จสิ้น');
+      notifyProjectSubTaskHook_(taskId, newStatus, draft.senderName);
       const isCancelledBySupervisor = (newStatus === 'ยกเลิก');
       const eventTitle = isClosedBySupervisor
         ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย'
@@ -1135,6 +1152,15 @@ function handleLinePostback_(channelToken, ev) {
       }]);
       return;
     }
+  }
+
+  // 4.5.7 เตะเซสชันเว็บแอปออกจากระบบทันที (Security Alert Card: REVOKE_SESS|<token>)
+  if (action === 'REVOKE_SESS') {
+    const targetToken = parts[1] || '';
+    const actorStaff = findStaffByLineId_(userId);
+    const res = revokeSessionByLine_(targetToken, actorStaff);
+    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: (res && res.message) || 'ดำเนินการเรียบร้อยครับ' }]);
+    return;
   }
 
   // 4.5.6 หัวหน้างาน / Admin อนุมัติหรือปฏิเสธคำขอ OT จากการ์ดแจ้งเตือน LINE

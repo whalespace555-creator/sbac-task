@@ -17,10 +17,13 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v3.6.2';
+const APP_VERSION = 'v4.1.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
-const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง
+const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_LOCK_SECONDS = 900; // ล็อก 15 นาทีเมื่อเดาผิด 5 ครั้ง
+const LOGIN_OTP_TTL_SECONDS = 180; // รหัส LINE OTP อายุ 3 นาที
 const PRESET_LOCATIONS = [
   'อาคาร 1',
   'อาคาร 2',
@@ -115,11 +118,35 @@ function doGet(e) {
 
   const settings = getSettingsMap_();
   const appTitle = String(settings['ORG_NAME'] || 'ระบบบันทึกและติดตามงาน').trim() || 'ระบบบันทึกและติดตามงาน';
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
+  const indexTpl = HtmlService.createTemplateFromFile('Index');
+  indexTpl.projectUiHtml = renderOptionalProjectUiHtml_(settings);
+  return indexTpl.evaluate()
     .setTitle(appTitle)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/** โหลด ProjectUi.html แบบปลั๊กอิน (เฉพาะเมื่อเปิด ENABLE_PROJECTS และมีไฟล์ติดตั้งอยู่เท่านั้น) */
+function renderOptionalProjectUiHtml_(settings) {
+  try {
+    const enabled = String((settings || {})['ENABLE_PROJECTS'] || 'FALSE').trim().toUpperCase() === 'TRUE';
+    if (!enabled || typeof ProjectService_isInstalled_ !== 'function') return '';
+    return HtmlService.createHtmlOutputFromFile('ProjectUi').getContent();
+  } catch (e) {
+    return '';
+  }
+}
+
+/** จุดเชื่อมกลางไปยังปลั๊กอินโครงการ (ปลอดภัย 100% แม้ไม่ได้ติดตั้ง ProjectService.gs) */
+function notifyProjectSubTaskHook_(taskId, newStatus, actorName) {
+  try {
+    if (typeof ProjectService_onSubTaskStatusHook_ === 'function') {
+      return ProjectService_onSubTaskStatusHook_(taskId, newStatus, actorName);
+    }
+  } catch (e) {
+    Logger.log('notifyProjectSubTaskHook_ warn: ' + e.message);
+  }
+  return { handled: false };
 }
 
 // ============================================================================
@@ -490,12 +517,244 @@ function precreateAllMainTaskFolders() {
 }
 
 // ============================================================================
-// 3. AUTHENTICATION (PIN LOGIN & ROLE SESSION)
+// 3. AUTHENTICATION (HASHED PASSWORD/PIN, LOCKOUT, LINE OTP 2FA & ROLE SESSION)
 // ============================================================================
+function safeStringEq_(a, b) {
+  const s1 = String(a || '');
+  const s2 = String(b || '');
+  const len = Math.max(s1.length, s2.length);
+  let diff = s1.length ^ s2.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (s1.charCodeAt(i) || 0) ^ (s2.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function isHashedCredential_(storedVal) {
+  return /^sha256\$[a-f0-9]{8,32}\$[a-f0-9]{64}$/i.test(String(storedVal || '').trim());
+}
+
+function computeSha256Hex_(inputStr) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(inputStr || ''), Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + ((b < 0 ? b + 256 : b)).toString(16)).slice(-2)).join('');
+}
+
+function hashCredential_(rawSecret, optSalt) {
+  const secret = String(rawSecret || '').trim();
+  const salt = optSalt
+    ? String(optSalt).trim().toLowerCase()
+    : String(Utilities.getUuid()).replace(/-/g, '').slice(0, 16).toLowerCase();
+  const digest = computeSha256Hex_(salt + ':' + secret);
+  return 'sha256$' + salt + '$' + digest;
+}
+
+function verifyCredential_(storedVal, inputSecret) {
+  const stored = String(storedVal || '').trim();
+  const input = String(inputSecret || '').trim();
+  if (!stored || !input) return false;
+  if (isHashedCredential_(stored)) {
+    const parts = stored.split('$');
+    const recomputed = hashCredential_(input, parts[1]);
+    return safeStringEq_(stored.toLowerCase(), recomputed.toLowerCase());
+  }
+  return safeStringEq_(stored, input);
+}
+
+function upgradeStaffCredentialToHash_(staffId, rawSecret) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.STAFF);
+    if (!sheet) return false;
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(staffId)) {
+        const cur = String(data[i][3] || '').trim();
+        if (!isHashedCredential_(cur)) {
+          sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(hashCredential_(rawSecret));
+          invalidateStaffWorkloadCache_();
+          return true;
+        }
+        return false;
+      }
+    }
+  } catch (e) {
+    Logger.log('upgradeStaffCredentialToHash_ warn: ' + e.message);
+  }
+  return false;
+}
+
+function getLoginFailState_(staffId) {
+  try {
+    const raw = CacheService.getScriptCache().get('LOGIN_FAIL_' + String(staffId));
+    if (!raw) return { count: 0, lockedUntilMs: 0 };
+    const obj = JSON.parse(raw);
+    return { count: Number(obj.count || 0), lockedUntilMs: Number(obj.lockedUntilMs || 0) };
+  } catch (e) {
+    return { count: 0, lockedUntilMs: 0 };
+  }
+}
+
+function setLoginFailState_(staffId, state) {
+  try {
+    CacheService.getScriptCache().put('LOGIN_FAIL_' + String(staffId), JSON.stringify(state), LOGIN_LOCK_SECONDS);
+  } catch (e) {}
+}
+
+function clearLoginFailState_(staffId) {
+  try {
+    CacheService.getScriptCache().remove('LOGIN_FAIL_' + String(staffId));
+  } catch (e) {}
+}
+
+function notifySecurityLockoutLine_(targetUser, settings) {
+  try {
+    const s = settings || getSettingsMap_();
+    const chToken = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+    if (!chToken) return;
+    const orgName = s['ORG_NAME'] || 'งานอาคารสถานที่';
+    const timeStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm:ss');
+    const recipients = {};
+    if (targetUser && targetUser.line_user_id) recipients[String(targetUser.line_user_id).trim()] = true;
+    getSheetObjects_(SHEETS.STAFF).forEach(st => {
+      if (isTrue_(st.is_active) && String(st.role || '').toUpperCase() === 'ADMIN' && st.line_user_id) {
+        recipients[String(st.line_user_id).trim()] = true;
+      }
+    });
+    const uids = Object.keys(recipients).filter(Boolean);
+    if (!uids.length) return;
+    const msgText = '🚨 แจ้งเตือนความปลอดภัย (' + orgName + ')\n' +
+      'มีการกรอกรหัสผ่าน/PIN ผิดครบ ' + LOGIN_MAX_ATTEMPTS + ' ครั้งติดกัน\n' +
+      '👤 บัญชีเป้าหมาย: ' + (targetUser ? targetUser.name : '-') + '\n' +
+      '🕒 เวลา: ' + timeStr + ' น.\n' +
+      '🔒 ระบบล็อกบัญชีนี้ชั่วคราว 15 นาทีโดยอัตโนมัติครับ';
+    uids.forEach(uid => {
+      try { sendLinePush_(chToken, uid, [{ type: 'text', text: msgText }]); } catch (e) {}
+    });
+  } catch (e) {
+    Logger.log('notifySecurityLockoutLine_ warn: ' + e.message);
+  }
+}
+
+function notifyAdminLoginLine_(sessionUser, token, settings) {
+  try {
+    const s = settings || getSettingsMap_();
+    const notifyFlag = String(s['SECURITY_NOTIFY_ADMIN_LOGIN'] || 'TRUE').toUpperCase();
+    if (notifyFlag === 'FALSE' || notifyFlag === 'OFF' || notifyFlag === '0') return;
+    const role = String(sessionUser.role || '').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'SUPERVISOR') return;
+    const chToken = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+    const uid = String(sessionUser.line_user_id || '').trim();
+    if (!chToken || !uid) return;
+    const orgName = s['ORG_NAME'] || 'งานอาคารสถานที่';
+    const timeStr = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm:ss');
+    const roleLabel = role === 'ADMIN' ? '🛡️ Admin' : '👑 หัวหน้างาน';
+    const flexMsg = {
+      type: 'flex',
+      altText: '🔐 แจ้งเตือนการเข้าสู่ระบบเว็บแอป: ' + sessionUser.name,
+      contents: {
+        type: 'bubble',
+        size: 'kilo',
+        header: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#1e3a8a',
+          paddingAll: '14px',
+          contents: [
+            { type: 'text', text: '🔐 แจ้งเตือนเข้าสู่ระบบเว็บแอป', color: '#ffffff', weight: 'bold', size: 'md' },
+            { type: 'text', text: orgName, color: '#bfdbfe', size: 'xs', margin: 'xs' }
+          ]
+        },
+        body: {
+          type: 'box',
+          layout: 'vertical',
+          spacing: 'sm',
+          paddingAll: '14px',
+          contents: [
+            { type: 'text', text: '👤 ผู้ใช้งาน: ' + sessionUser.name + ' (' + roleLabel + ')', size: 'sm', weight: 'bold', wrap: true },
+            { type: 'text', text: '🕒 เวลาเข้าใช้งาน: ' + timeStr + ' น.', size: 'xs', color: '#475569' },
+            { type: 'text', text: 'หากเป็นคุณเองสามารถเพิกเฉยได้ แต่หากไม่ใช่คุณให้กดปุ่มด้านล่างเพื่อเตะออกจากระบบทันที', size: 'xs', color: '#64748b', wrap: true, margin: 'sm' }
+          ]
+        },
+        footer: {
+          type: 'box',
+          layout: 'vertical',
+          paddingAll: '12px',
+          contents: [
+            {
+              type: 'button',
+              style: 'primary',
+              color: '#dc2626',
+              height: 'sm',
+              action: {
+                type: 'postback',
+                label: '🚫 ไม่ใช่ฉัน — เตะออกทันที',
+                displayText: '🚫 สั่งเตะเซสชันเว็บแอปออกจากระบบ',
+                data: 'REVOKE_SESS|' + token
+              }
+            }
+          ]
+        }
+      }
+    };
+    sendLinePush_(chToken, uid, [flexMsg]);
+  } catch (e) {
+    Logger.log('notifyAdminLoginLine_ warn: ' + e.message);
+  }
+}
+
+function sendLoginOtpLine_(user, otpCode, settings) {
+  const s = settings || getSettingsMap_();
+  const chToken = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+  const uid = String(user.line_user_id || '').trim();
+  if (!chToken || !uid) return false;
+  const orgName = s['ORG_NAME'] || 'งานอาคารสถานที่';
+  const flexMsg = {
+    type: 'flex',
+    altText: '🔐 รหัส OTP เข้าเว็บแอป: ' + otpCode + ' (อายุ 3 นาที)',
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#0f766e',
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: '🔐 รหัสยืนยันตัวตน (LINE OTP)', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: orgName, color: '#ccfbf1', size: 'xs', margin: 'xs' }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        paddingAll: '16px',
+        alignItems: 'center',
+        contents: [
+          { type: 'text', text: 'สวัสดีคุณ ' + user.name, size: 'sm', color: '#334155' },
+          { type: 'text', text: String(otpCode), size: '3xl', weight: 'bold', color: '#0f172a', margin: 'md' },
+          { type: 'text', text: '⏱️ ใช้ได้ภายใน 3 นาที • ห้ามบอกรหัสนี้กับผู้อื่น', size: 'xs', color: '#b91c1c', wrap: true, align: 'center', margin: 'sm' }
+        ]
+      }
+    }
+  };
+  sendLinePush_(chToken, uid, [flexMsg]);
+  return true;
+}
+
 function getPublicInitInfo() {
   const settings = getSettingsMap_();
+  const adminOnly = String(settings['WEB_LOGIN_ADMIN_ONLY'] || 'FALSE').toUpperCase() === 'TRUE';
+  const otpEnabled = String(settings['SECURITY_ENABLE_LINE_OTP'] || 'FALSE').toUpperCase() === 'TRUE';
   const staff = getSheetObjects_(SHEETS.STAFF)
-    .filter(s => isTrue_(s.is_active))
+    .filter(s => {
+      if (!isTrue_(s.is_active)) return false;
+      if (adminOnly) {
+        const r = String(s.role || '').toUpperCase();
+        return r === 'ADMIN' || r === 'SUPERVISOR';
+      }
+      return true;
+    })
     .map(s => ({
       staff_id: s.staff_id,
       name: s.name,
@@ -505,11 +764,40 @@ function getPublicInitInfo() {
 
   return {
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
+    webLoginAdminOnly: adminOnly,
+    otpEnabled: otpEnabled,
+    projectsEnabled: (String(settings['ENABLE_PROJECTS'] || 'FALSE').toUpperCase() === 'TRUE') && (typeof ProjectService_isInstalled_ === 'function'),
     staffList: staff
   };
 }
 
+function issueWebSession_(user, settings) {
+  const token = Utilities.getUuid();
+  const sessionUser = {
+    staff_id: user.staff_id,
+    name: user.name,
+    role: String(user.role).toUpperCase(),
+    department: user.department || '',
+    email: user.email || '',
+    line_user_id: String(user.line_user_id || '').trim(),
+    issued_at_ms: Date.now()
+  };
+  CacheService.getScriptCache().put('SESSION_' + token, JSON.stringify(sessionUser), SESSION_TTL_SECONDS);
+  notifyAdminLoginLine_(sessionUser, token, settings);
+  return {
+    token: token,
+    user: {
+      staff_id: sessionUser.staff_id,
+      name: sessionUser.name,
+      role: sessionUser.role,
+      department: sessionUser.department,
+      email: sessionUser.email
+    }
+  };
+}
+
 function loginWithPin(staffId, pin) {
+  const settings = getSettingsMap_();
   const staffList = getSheetObjects_(SHEETS.STAFF);
   const user = staffList.find(s =>
     String(s.staff_id) === String(staffId) && isTrue_(s.is_active)
@@ -519,25 +807,137 @@ function loginWithPin(staffId, pin) {
     return { success: false, message: 'ไม่พบรายชื่อผู้ใช้งานนี้ในระบบ' };
   }
 
-  if (String(user.pin).trim() !== String(pin).trim()) {
-    return { success: false, message: 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
+  const role = String(user.role || 'STAFF').toUpperCase();
+  const adminOnly = String(settings['WEB_LOGIN_ADMIN_ONLY'] || 'FALSE').toUpperCase() === 'TRUE';
+  if (adminOnly && role !== 'ADMIN' && role !== 'SUPERVISOR') {
+    return { success: false, message: 'หน้าเว็บแอปสงวนสิทธิ์เฉพาะ Admin และหัวหน้างาน — ช่าง/แม่บ้านกรุณาใช้งานผ่าน LINE OA ครับ' };
   }
 
-  const token = Utilities.getUuid();
-  const sessionUser = {
-    staff_id: user.staff_id,
-    name: user.name,
-    role: String(user.role).toUpperCase(), // 'ADMIN' or 'STAFF'
-    department: user.department || '',
-    email: user.email || ''
-  };
+  // 1) ตรวจสถานะล็อกชั่วคราว (Brute-Force Lockout)
+  const failState = getLoginFailState_(user.staff_id);
+  const nowMs = Date.now();
+  if (failState.lockedUntilMs && failState.lockedUntilMs > nowMs) {
+    const waitMin = Math.max(1, Math.ceil((failState.lockedUntilMs - nowMs) / 60000));
+    return {
+      success: false,
+      locked: true,
+      message: 'บัญชีนี้ถูกล็อกชั่วคราวเนื่องจากกรอกรหัสผิดหลายครั้ง กรุณารออีกประมาณ ' + waitMin + ' นาที หรือแจ้ง Admin ปลดล็อก'
+    };
+  }
 
-  CacheService.getScriptCache().put('SESSION_' + token, JSON.stringify(sessionUser), SESSION_TTL_SECONDS);
+  // 2) ตรวจรหัสผ่าน / PIN (รองรับทั้ง SHA-256 Hash และ PIN เดิม)
+  if (!verifyCredential_(user.pin, pin)) {
+    const nextCount = (failState.lockedUntilMs && failState.lockedUntilMs <= nowMs) ? 1 : (failState.count + 1);
+    if (nextCount >= LOGIN_MAX_ATTEMPTS) {
+      setLoginFailState_(user.staff_id, { count: nextCount, lockedUntilMs: nowMs + LOGIN_LOCK_SECONDS * 1000 });
+      notifySecurityLockoutLine_(user, settings);
+      return {
+        success: false,
+        locked: true,
+        message: 'กรอกรหัสผิดครบ ' + LOGIN_MAX_ATTEMPTS + ' ครั้ง ระบบล็อกบัญชีนี้ 15 นาทีและแจ้งเตือน Admin ทาง LINE แล้ว'
+      };
+    }
+    setLoginFailState_(user.staff_id, { count: nextCount, lockedUntilMs: 0 });
+    return {
+      success: false,
+      message: 'รหัสผ่าน / PIN ไม่ถูกต้อง (เหลือสิทธิ์ลองอีก ' + (LOGIN_MAX_ATTEMPTS - nextCount) + ' ครั้ง)'
+    };
+  }
 
+  // 3) รหัสถูกต้อง: ล้างตัวนับความผิดพลาด + อัปเกรด PIN เดิมเป็น SHA-256 Hash อัตโนมัติ
+  clearLoginFailState_(user.staff_id);
+  if (!isHashedCredential_(user.pin)) {
+    upgradeStaffCredentialToHash_(user.staff_id, pin);
+  }
+
+  // 4) ตรวจ LINE OTP 2FA (หากเปิดใช้งานในหน้าตั้งค่า และผู้ใช้ผูก LINE User ID ไว้)
+  const otpEnabled = String(settings['SECURITY_ENABLE_LINE_OTP'] || 'FALSE').toUpperCase() === 'TRUE';
+  const chToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
+  const lineUid = String(user.line_user_id || '').trim();
+
+  if (otpEnabled && chToken && lineUid) {
+    const otpNum = Math.floor(100000 + Math.random() * 900000);
+    const otpCode = String(otpNum);
+    const challengeId = Utilities.getUuid();
+    const challengePayload = {
+      staff_id: user.staff_id,
+      name: user.name,
+      role: role,
+      department: user.department || '',
+      email: user.email || '',
+      line_user_id: lineUid,
+      otpHash: hashCredential_(otpCode),
+      attempts: 0,
+      expiresAtMs: nowMs + LOGIN_OTP_TTL_SECONDS * 1000
+    };
+    CacheService.getScriptCache().put('OTP_CHALLENGE_' + challengeId, JSON.stringify(challengePayload), LOGIN_OTP_TTL_SECONDS);
+    try {
+      sendLoginOtpLine_(user, otpCode, settings);
+      return {
+        success: true,
+        requireOtp: true,
+        challengeId: challengeId,
+        userName: user.name,
+        expiresInSec: LOGIN_OTP_TTL_SECONDS,
+        message: 'ส่งรหัส OTP 6 หลักไปที่ LINE ของคุณ ' + user.name + ' แล้ว (ใช้ได้ภายใน 3 นาที)'
+      };
+    } catch (err) {
+      Logger.log('sendLoginOtpLine_ err: ' + err.message);
+      // ถ้าส่ง LINE OTP ไม่สำเร็จ (เช่น โควตาหมด) แจ้งชัดเจน ไม่ค้างเงียบ
+      return {
+        success: false,
+        message: 'ส่งรหัส LINE OTP ไม่สำเร็จ (' + err.message + ') กรุณาตรวจสอบการเชื่อมต่อ LINE OA หรือติดต่อ Admin'
+      };
+    }
+  }
+
+  const sess = issueWebSession_(user, settings);
   return {
     success: true,
-    token: token,
-    user: sessionUser
+    token: sess.token,
+    user: sess.user,
+    otpNotice: (otpEnabled && !lineUid) ? 'บัญชีนี้ยังไม่ได้ผูก LINE User ID จึงข้ามขั้นตอน LINE OTP — แนะนำให้ผูก LINE User ID ในหน้าจัดการทีมงาน' : ''
+  };
+}
+
+function verifyLoginOtp(challengeId, otpCode) {
+  const cid = String(challengeId || '').trim();
+  const code = String(otpCode || '').replace(/\s+/g, '').trim();
+  if (!cid || !code) {
+    return { success: false, message: 'กรุณากรอกรหัส OTP 6 หลัก' };
+  }
+  const cache = CacheService.getScriptCache();
+  const key = 'OTP_CHALLENGE_' + cid;
+  const raw = cache.get(key);
+  if (!raw) {
+    return { success: false, expired: true, message: 'รหัส OTP หมดอายุหรือไม่พบรายการ กรุณาเข้าสู่ระบบใหม่อีกครั้ง' };
+  }
+  let ch;
+  try { ch = JSON.parse(raw); } catch (e) { return { success: false, expired: true, message: 'ข้อมูล OTP ไม่ถูกต้อง กรุณาลองใหม่' }; }
+
+  if (ch.expiresAtMs && Date.now() > Number(ch.expiresAtMs)) {
+    cache.remove(key);
+    return { success: false, expired: true, message: 'รหัส OTP หมดอายุแล้ว (เกิน 3 นาที) กรุณาเข้าสู่ระบบใหม่' };
+  }
+
+  if (!verifyCredential_(ch.otpHash, code)) {
+    ch.attempts = Number(ch.attempts || 0) + 1;
+    if (ch.attempts >= 5) {
+      cache.remove(key);
+      return { success: false, expired: true, message: 'กรอกรหัส OTP ผิดครบ 5 ครั้ง ระบบยกเลิกรหัสนี้แล้ว กรุณาล็อกอินใหม่' };
+    }
+    const remSec = Math.max(10, Math.ceil((Number(ch.expiresAtMs || Date.now()) - Date.now()) / 1000));
+    cache.put(key, JSON.stringify(ch), Math.min(LOGIN_OTP_TTL_SECONDS, remSec));
+    return { success: false, message: 'รหัส OTP ไม่ถูกต้อง (เหลือสิทธิ์ลองอีก ' + (5 - ch.attempts) + ' ครั้ง)' };
+  }
+
+  cache.remove(key);
+  const settings = getSettingsMap_();
+  const sess = issueWebSession_(ch, settings);
+  return {
+    success: true,
+    token: sess.token,
+    user: sess.user
   };
 }
 
@@ -556,13 +956,70 @@ function logoutSession(token) {
 
 function getSessionUser_(token) {
   if (!token) return null;
-  const raw = CacheService.getScriptCache().get('SESSION_' + token);
+  const cache = CacheService.getScriptCache();
+  const key = 'SESSION_' + token;
+  const raw = cache.get(key);
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const user = JSON.parse(raw);
+    // Sliding session refresh: ต่ออายุอัตโนมัติอีก 6 ชม. เมื่อใช้งานเกิน 1 ชม. แล้ว (เพื่อให้ทำงานได้ยาวทั้งวัน)
+    const nowMs = Date.now();
+    if (!user.issued_at_ms || (nowMs - Number(user.issued_at_ms)) > 3600000) {
+      user.issued_at_ms = nowMs;
+      cache.put(key, JSON.stringify(user), SESSION_TTL_SECONDS);
+    }
+    return user;
   } catch (e) {
     return null;
   }
+}
+
+function revokeSessionByLine_(targetToken, actorStaff) {
+  const tk = String(targetToken || '').trim();
+  if (!tk) return { ok: false, message: 'ไม่พบรหัสเซสชัน' };
+  const cache = CacheService.getScriptCache();
+  const key = 'SESSION_' + tk;
+  const raw = cache.get(key);
+  if (!raw) {
+    return { ok: false, message: 'เซสชันนี้ถูกออกจากระบบไปก่อนหน้านี้แล้ว หรือหมดอายุแล้วครับ' };
+  }
+  let sessUser = null;
+  try { sessUser = JSON.parse(raw); } catch (e) {}
+  const actorRole = actorStaff ? String(actorStaff.role || '').toUpperCase() : '';
+  const isOwner = Boolean(actorStaff && sessUser && String(actorStaff.staff_id) === String(sessUser.staff_id));
+  if (actorRole !== 'ADMIN' && !isOwner) {
+    return { ok: false, message: '⛔ คุณไม่มีสิทธิ์ตัดการเชื่อมต่อเซสชันของผู้อื่นครับ' };
+  }
+  cache.remove(key);
+  return {
+    ok: true,
+    targetName: sessUser ? sessUser.name : '-',
+    message: '🔒 ตัดการเชื่อมต่อเซสชันของ ' + (sessUser ? sessUser.name : '-') + ' ออกจากระบบเรียบร้อยแล้วครับ!\n💡 แนะนำให้เปลี่ยนรหัสผ่าน/PIN ทันทีเพื่อความปลอดภัยครับ'
+  };
+}
+
+function hashAllLegacyPins(token) {
+  requireAuth_(token, 'ADMIN');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.STAFF);
+  if (!sheet) return { success: true, upgradedCount: 0 };
+  const data = sheet.getDataRange().getValues();
+  let upgradedCount = 0;
+  for (let i = 1; i < data.length; i++) {
+    const rawPin = String(data[i][3] || '').trim();
+    if (rawPin && !isHashedCredential_(rawPin)) {
+      sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(hashCredential_(rawPin));
+      upgradedCount++;
+    }
+  }
+  if (upgradedCount > 0) invalidateStaffWorkloadCache_();
+  return { success: true, upgradedCount: upgradedCount };
+}
+
+function unlockStaffAccount(token, staffId) {
+  requireAuth_(token, 'ADMIN');
+  clearLoginFailState_(staffId);
+  return { success: true };
 }
 
 function requireAuth_(token, minRole) {
@@ -1473,6 +1930,7 @@ function addTaskProgress(token, payload) {
     subSheet.getRange(rowIdx, 8).setValue(progress);
     subSheet.getRange(rowIdx, 12).setValue(now);
     invalidateStaffWorkloadCache_();
+    notifyProjectSubTaskHook_(payload.task_id, statusAfter, user.name);
 
     // ส่งแจ้งเตือน Email / LINE OA ตามกฎการส่งแบบเจาะจงผู้รับ
     const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
@@ -1615,9 +2073,33 @@ function formatFolderName_(seqNo, title) {
 function getAdminSettingsBundle(token) {
   requireAuth_(token, 'SUPERVISOR');
   const settings = getSettingsMap_();
+  let legacyPlainPinCount = 0;
+  const safeStaffList = getSheetObjects_(SHEETS.STAFF).map(s => {
+    const rawPin = String(s.pin || '').trim();
+    const isHashed = isHashedCredential_(rawPin);
+    if (rawPin && !isHashed) legacyPlainPinCount++;
+    const failSt = getLoginFailState_(s.staff_id);
+    const isLocked = Boolean(failSt.lockedUntilMs && failSt.lockedUntilMs > Date.now());
+    return {
+      staff_id: s.staff_id,
+      name: s.name,
+      role: s.role,
+      pin: '', // ไม่ส่งรหัสผ่านหรือ Hash กลับไปยังฝั่ง Browser
+      has_pin: Boolean(rawPin),
+      pin_hashed: isHashed,
+      is_locked: isLocked,
+      department: s.department,
+      email: s.email,
+      is_active: s.is_active,
+      line_user_id: s.line_user_id,
+      pay_type: s.pay_type
+    };
+  });
   return {
     success: true,
-    staffList: getSheetObjects_(SHEETS.STAFF),
+    staffList: safeStaffList,
+    legacyPlainPinCount: legacyPlainPinCount,
+    projectPluginInstalled: typeof ProjectService_isInstalled_ === 'function',
     teams: getAllTeamsList_(),
     settings: settings,
     presetLocations: getPresetLocations_(settings),
@@ -1852,6 +2334,9 @@ function deleteStaffMember(token, staffId) {
   }
 
   if (targetRow === -1) throw new Error('ไม่พบรายชื่อที่ต้องการลบ');
+  if (targetRole === 'ADMIN' && String(user.role || '').toUpperCase() !== 'ADMIN') {
+    throw new Error('FORBIDDEN: เฉพาะ Admin เท่านั้นที่สามารถลบบัญชีระดับ Admin ได้');
+  }
   if (targetRole === 'ADMIN' && activeAdminCount <= 1) {
     throw new Error('ไม่สามารถลบ Admin คนสุดท้ายในระบบได้');
   }
@@ -1862,7 +2347,8 @@ function deleteStaffMember(token, staffId) {
 }
 
 function saveStaffMember(token, payload) {
-  requireAuth_(token, 'SUPERVISOR');
+  const actor = requireAuth_(token, 'SUPERVISOR');
+  const actorIsAdmin = String(actor.role || '').toUpperCase() === 'ADMIN';
   const sheet = ensureStaffPayTypeColumn_();
   const data = sheet.getDataRange().getValues();
 
@@ -1871,14 +2357,26 @@ function saveStaffMember(token, payload) {
   const role = String(payload.role || 'STAFF').toUpperCase();
   const payType = normalizePayType_(payload.pay_type);
   if (!name) throw new Error('กรุณาระบุชื่อผู้ใช้งาน');
-  if (!pin || pin.length < 4) throw new Error('กรุณากำหนดรหัส PIN อย่างน้อย 4 หลัก');
+  if (role === 'ADMIN' && !actorIsAdmin) {
+    throw new Error('FORBIDDEN: เฉพาะ Admin เท่านั้นที่สามารถกำหนดหรือแก้ไขบัญชีระดับ Admin ได้');
+  }
 
   if (payload.staff_id) {
+    if (pin && (pin.length < 4 || pin.length > 32)) {
+      throw new Error('กรุณากำหนดรหัสผ่าน / PIN ความยาว 4–32 ตัวอักษร');
+    }
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(payload.staff_id)) {
+        const existingRole = String(data[i][2] || '').toUpperCase();
+        if (existingRole === 'ADMIN' && !actorIsAdmin) {
+          throw new Error('FORBIDDEN: เฉพาะ Admin เท่านั้นที่สามารถแก้ไขข้อมูลบัญชีระดับ Admin ได้');
+        }
         sheet.getRange(i + 1, 2).setValue(name);
         sheet.getRange(i + 1, 3).setValue(role);
-        sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(pin);
+        if (pin) {
+          sheet.getRange(i + 1, 4).setNumberFormat('@').setValue(hashCredential_(pin));
+          clearLoginFailState_(payload.staff_id);
+        }
         sheet.getRange(i + 1, 5).setValue(payload.department || 'งานอาคารสถานที่');
         sheet.getRange(i + 1, 6).setValue(payload.email || '');
         const isAct = payload.is_active !== false;
@@ -1893,6 +2391,11 @@ function saveStaffMember(token, payload) {
     }
   }
 
+  if (!pin || pin.length < 4 || pin.length > 32) {
+    throw new Error('กรุณากำหนดรหัสผ่าน / PIN ความยาว 4–32 ตัวอักษร');
+  }
+  const hashedPin = hashCredential_(pin);
+
   let maxNum = 0;
   for (let i = 1; i < data.length; i++) {
     const m = String(data[i][0] || '').match(/(\d+)$/);
@@ -1902,10 +2405,10 @@ function saveStaffMember(token, payload) {
   const newRow = sheet.getLastRow() + 1;
   const newLineUid = String(payload.line_user_id || '').trim();
   sheet.getRange(newRow, 1, 1, 9).setValues([[
-    newId, name, role, pin, payload.department || 'งานอาคารสถานที่',
+    newId, name, role, hashedPin, payload.department || 'งานอาคารสถานที่',
     payload.email || '', true, newLineUid, payType
   ]]);
-  sheet.getRange(newRow, 4).setNumberFormat('@').setValue(pin);
+  sheet.getRange(newRow, 4).setNumberFormat('@').setValue(hashedPin);
   sheet.getRange(newRow, 8).setNumberFormat('@').setValue(newLineUid);
   invalidateStaffWorkloadCache_();
   if (newLineUid) { try { syncUserRichMenu_(newLineUid, role); } catch (e) {} }
@@ -1922,7 +2425,10 @@ function saveSystemSettings(token, payload) {
     'WEEKLY_REPORT_ENABLED', 'WEEKLY_REPORT_DAY', 'WEEKLY_REPORT_TIME', 'WEEKLY_REPORT_RECIPIENTS',
     'WORK_START_TIME', 'WORK_END_TIME', 'LUNCH_START_TIME', 'LUNCH_END_TIME',
     'WORKPLACE_LAT', 'WORKPLACE_LNG', 'WORKPLACE_RADIUS_M',
-    'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL'
+    'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL',
+    'WEB_LOGIN_ADMIN_ONLY', 'SECURITY_NOTIFY_ADMIN_LOGIN', 'SECURITY_ENABLE_LINE_OTP',
+    'ENABLE_PROJECTS',
+    'TECHSTOCK_BRIDGE_ENABLED', 'TECHSTOCK_BRIDGE_URL', 'TECHSTOCK_BRIDGE_SECRET'
   ];
   allowedKeys.forEach(key => {
     if (payload[key] !== undefined) {
