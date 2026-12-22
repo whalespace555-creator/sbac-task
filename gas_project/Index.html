@@ -3789,10 +3789,14 @@
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, iconY, circleR, 0, Math.PI * 2);
-      ctx.fillStyle = cfg.darkText ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.16)';
+      ctx.fillStyle = cfg.lightCircle
+        ? 'rgba(255, 245, 245, 0.88)'
+        : (cfg.darkText ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.16)');
       ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = cfg.darkText ? 'rgba(180, 83, 9, 0.28)' : 'rgba(255, 255, 255, 0.30)';
+      ctx.lineWidth = cfg.lightCircle ? 6 : 4;
+      ctx.strokeStyle = cfg.lightCircle
+        ? 'rgba(255, 255, 255, 0.95)'
+        : (cfg.darkText ? 'rgba(180, 83, 9, 0.28)' : 'rgba(255, 255, 255, 0.30)');
       ctx.stroke();
 
       const em = renderTightEmojiCanvas_(cfg.icon);
@@ -3838,7 +3842,7 @@
         const hkRow = [
           { x: 0, w: 833, icon: '🔁', title: 'ส่งงานประจำวัน', sub: 'เช็คลิสต์ห้อง • ถ่ายภาพส่ง', c1: '#0d9488', c2: '#0f766e', badge: '🧹 เมนูแม่บ้าน' },
           { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0284c7', c2: '#0369a1', badge: '🧹 เมนูแม่บ้าน' },
-          { x: 1666, w: 834, icon: '🚨', title: 'แจ้งซ่อม/พบปัญหา', sub: 'ถ่ายภาพจุดชำรุดแจ้งช่าง', c1: '#dc2626', c2: '#991b1b', badge: '🧹 เมนูแม่บ้าน' }
+          { x: 1666, w: 834, icon: '🚨', title: 'แจ้งซ่อม/พบปัญหา', sub: 'ถ่ายภาพจุดชำรุดแจ้งช่าง', c1: '#dc2626', c2: '#991b1b', badge: '🧹 เมนูแม่บ้าน', lightCircle: true }
         ];
         hkRow.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
         return canvas.toDataURL('image/jpeg', 0.85);
@@ -3853,7 +3857,7 @@
         const staffRow2 = [
           { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
           { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
-          { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
+          { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง', lightCircle: true }
         ];
         staffRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
         staffRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
@@ -3862,7 +3866,7 @@
 
       // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.4.3): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่าง (สั่งงาน & หน้างาน)
       const supRow1 = [
-        { x: 0, w: 833, icon: '🚩', title: 'รออนุมัติ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag' },
+        { x: 0, w: 833, icon: '🚩', title: 'รออนุมัติ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag', lightCircle: true },
         { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 หัวหน้างาน' },
         { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'อนุมัติซื้อ • แนบสลิปโอน', c1: '#fef08a', c2: '#facc15', darkText: true }
       ];
