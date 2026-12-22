@@ -1026,6 +1026,18 @@
               <div style="font-size:14.5px;font-weight:800;color:#c2410c;">🔥 ทำ OT จริง (ขออนุมัติ OT)</div>
               <div style="font-size:12px;color:#7c2d12;margin-top:2px;">บันทึกเวลาจริง + แนบเหตุผลและพิกัด GPS ส่งให้หัวหน้า/Admin อนุมัติ</div>
             </button>
+            <div id="attOtReasonBox" class="hidden"
+              style="margin-top:4px;padding:12px;border-radius:12px;background:#ffffff;border:2px solid #ea580c;">
+              <label for="attOtReasonInline" style="display:block;font-size:13.5px;font-weight:800;color:#9a3412;margin-bottom:6px;">
+                🔥 ระบุงานที่ทำ OT / เหตุผล (บังคับกรอก) <span style="color:#dc2626;">*</span>
+              </label>
+              <input id="attOtReasonInline" type="text" class="input" maxlength="500"
+                placeholder="เช่น ซ่อมท่อน้ำแตกอาคาร 2, เดินสายไฟห้องประชุม..."
+                oninput="syncOtReasonFromInline()">
+              <div id="attOtStepHint" style="font-size:12px;color:#9a3412;margin-top:7px;line-height:1.45;background:#fff7ed;padding:7px 10px;border-radius:8px;">
+                <b>ขั้นตอนส่ง OT:</b> 1) พิมพ์งานที่ทำ OT ด้านบน → 2) ถ่ายรูปเลิกงานด้านล่าง → 3) กดปุ่มส่งคำขอ OT ด้านล่างสุด
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1131,7 +1143,7 @@
       <div id="noteCardWrap" class="card">
         <h2 class="card-title"><span id="noteTitle">💬 หมายเหตุ / รายละเอียดเพิ่มเติม (ไม่บังคับ)</span></h2>
         <textarea id="noteInput" class="textarea" maxlength="500"
-          placeholder="พิมพ์รายละเอียดเพิ่มเติม (ถ้ามี)..."></textarea>
+          placeholder="พิมพ์รายละเอียดเพิ่มเติม (ถ้ามี)..." oninput="syncOtReasonFromNote()"></textarea>
       </div>
 
       <!-- PHOTOS + LIVE STAMPED PREVIEW -->
@@ -2081,6 +2093,35 @@
       renderAttOtChoiceUI();
       syncNotePromptTitle();
       updateSendButtonState();
+      if (type === "OT_CLAIM") {
+        setTimeout(() => {
+          const inp = document.getElementById("attOtReasonInline");
+          if (inp) {
+            inp.scrollIntoView({ behavior: "smooth", block: "center" });
+            inp.focus();
+          }
+        }, 80);
+      }
+    }
+
+    function syncOtReasonFromInline() {
+      const inlineEl = document.getElementById("attOtReasonInline");
+      const noteEl = document.getElementById("noteInput");
+      if (inlineEl && noteEl) {
+        noteEl.value = inlineEl.value;
+        inlineEl.style.borderColor = "";
+      }
+      showFormAlert("");
+      updateSendButtonState();
+    }
+
+    function syncOtReasonFromNote() {
+      const inlineEl = document.getElementById("attOtReasonInline");
+      const noteEl = document.getElementById("noteInput");
+      if (inlineEl && noteEl && STATE.mode === "ATTENDANCE" && STATE.otClaimType === "OT_CLAIM") {
+        inlineEl.value = noteEl.value;
+      }
+      updateSendButtonState();
     }
 
     function syncNotePromptTitle() {
@@ -2128,6 +2169,15 @@
       btnNorm.style.background = selNorm ? "#f0fdfa" : "#ffffff";
       btnOt.style.borderColor = selOt ? "#ea580c" : "#cbd5e1";
       btnOt.style.background = selOt ? "#ffedd5" : "#ffffff";
+      const reasonBox = document.getElementById("attOtReasonBox");
+      if (reasonBox) {
+        reasonBox.classList.toggle("hidden", !selOt);
+        const inlineEl = document.getElementById("attOtReasonInline");
+        const noteEl = document.getElementById("noteInput");
+        if (selOt && inlineEl && noteEl && !inlineEl.value && noteEl.value) {
+          inlineEl.value = noteEl.value;
+        }
+      }
     }
 
     function setProgressStatusFilter(onlyMatched) {
@@ -2721,6 +2771,28 @@
         btn.textContent = isAdminOnly()
           ? `🚀 สร้างและมอบหมายงานทันที (${cnt} คน)`
           : `📤 ส่งแผนงานขออนุมัติ Admin (${cnt} คน)`;
+      } else if (STATE.mode === "ATTENDANCE" && isAttendanceClockOutInOtWindow()) {
+        const otReasonVal = ((document.getElementById("attOtReasonInline") && document.getElementById("attOtReasonInline").value) || (document.getElementById("noteInput") && document.getElementById("noteInput").value) || "").trim();
+        if (!STATE.otClaimType) {
+          btn.style.background = "";
+          btn.textContent = "☝️ เลือก เลิกงานปกติ หรือ ทำ OT จริง ด้านบน";
+        } else if (STATE.otClaimType === "OT_CLAIM") {
+          if (STATE.photos.length === 0) {
+            btn.style.background = "";
+            btn.textContent = otReasonVal ? "📷 ถ่ายรูปเลิกงานด้านบนก่อนส่ง OT" : "✍️ พิมพ์งาน OT และ 📷 ถ่ายรูปก่อนส่ง";
+          } else if (!otReasonVal) {
+            btn.style.background = "#d97706";
+            btn.textContent = "✍️ กรุณาระบุงานที่ทำ OT ก่อนส่ง";
+          } else {
+            btn.style.background = "#ea580c";
+            btn.textContent = `🔥 ส่งคำขออนุมัติ OT (${STATE.photos.length} รูป)`;
+          }
+        } else {
+          btn.style.background = STATE.photos.length > 0 ? "#0f766e" : "";
+          btn.textContent = STATE.photos.length > 0
+            ? `🏠 บันทึกเลิกงานปกติ (${STATE.photos.length} รูป)`
+            : "📷 ถ่ายรูปเลิกงานก่อนส่ง";
+        }
       } else {
         btn.style.background = "";
         if (STATE.demoMode) {
@@ -3063,12 +3135,18 @@
       }
       if (STATE.mode === "ATTENDANCE" && isAttendanceClockOutInOtWindow()) {
         if (!STATE.otClaimType) {
-          showFormAlert("กรุณาเลือกยืนยันก่อนว่า เลิกงานปกติ (ลืมกดกลับ) หรือ ทำ OT จริง ครับ");
+          showFormAlert("กรุณาเลือกยืนยันก่อนว่า เลิกงานปกติ (ลืมกดกลับ) หรือ ทำ OT จริง ครับ", document.getElementById("attOtChoiceCard"));
           return;
         }
-        if (STATE.otClaimType === "OT_CLAIM" && !(document.getElementById("noteInput").value || "").trim()) {
-          showFormAlert("กรุณาระบุงานที่ทำ OT หรือเหตุผลสั้น ๆ ในช่องหมายเหตุก่อนส่งขออนุมัติครับ");
+        const otReasonInline = document.getElementById("attOtReasonInline");
+        const noteEl = document.getElementById("noteInput");
+        const combinedReason = ((otReasonInline && otReasonInline.value) || (noteEl && noteEl.value) || "").trim();
+        if (STATE.otClaimType === "OT_CLAIM" && !combinedReason) {
+          showFormAlert("กรุณาระบุงานที่ทำ OT หรือเหตุผลสั้น ๆ ก่อนส่งขออนุมัติครับ", otReasonInline || noteEl);
           return;
+        }
+        if (combinedReason && noteEl && !noteEl.value.trim()) {
+          noteEl.value = combinedReason;
         }
       }
       if (STATE.mode === "ROUTINE" && STATE.selectedStatus === "แจ้งผิดปกติ" && !(document.getElementById("noteInput").value || "").trim()) {
@@ -3518,6 +3596,7 @@
       STATE.plJobCodeTouched = false;
       STATE.plAssignees = [];
       document.getElementById("noteInput").value = "";
+      if (document.getElementById("attOtReasonInline")) document.getElementById("attOtReasonInline").value = "";
       document.getElementById("njDescription").value = "";
       if (document.getElementById("plDescription")) document.getElementById("plDescription").value = "";
       if (document.getElementById("plRemarks")) document.getElementById("plRemarks").value = "";
@@ -3549,12 +3628,20 @@
       document.getElementById("screenError").classList.remove("hidden");
     }
 
-    function showFormAlert(msg) {
+    function showFormAlert(msg, focusEl) {
       const el = document.getElementById("formAlertBanner");
       if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
       el.textContent = msg;
       el.classList.remove("hidden");
-      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (focusEl) {
+        try {
+          focusEl.style.borderColor = "#dc2626";
+          focusEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (typeof focusEl.focus === "function") focusEl.focus();
+        } catch (e) {}
+      } else {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     }
 
     function closeLiffApp() {
