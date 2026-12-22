@@ -1783,8 +1783,8 @@
     // -----------------------------------------------------------------------
     let PRELOADED_INIT_INFO = null;
     try {
-      const rawInit = (document.getElementById('preloadedInitJson') || {}).textContent || '';
-      if (rawInit && !rawInit.includes('<?')) PRELOADED_INIT_INFO = JSON.parse(rawInit);
+      const rawInit = ((document.getElementById('preloadedInitJson') || {}).textContent || '').trim();
+      if (rawInit.startsWith('{')) PRELOADED_INIT_INFO = JSON.parse(rawInit);
     } catch (e) { PRELOADED_INIT_INFO = null; }
     let _searchDebounceTimer = null;
 
