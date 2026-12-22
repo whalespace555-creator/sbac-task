@@ -5,10 +5,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ระบบบันทึกและติดตามงานอาคารสถานที่</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body {
@@ -141,7 +143,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.4.3</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.5.0</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -186,7 +188,7 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v4.4.3</span>
+                title="เวอร์ชันระบบ">v4.5.0</span>
             </div>
           </div>
         </div>
@@ -382,7 +384,7 @@
       <!-- SEARCH, DATE RANGE, LOCATION & VIEW SWITCHER BAR -->
       <section class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-          <input id="filterSearch" oninput="renderDashboardViews()" type="text"
+          <input id="filterSearch" oninput="onSearchFilterInput()" type="text"
             placeholder="🔍 ค้นหางาน / รายละเอียด / สถานที่..."
             class="lg:col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
           <select id="filterMainTask" onchange="renderDashboardViews()"
@@ -1688,6 +1690,7 @@
   <!-- ===================================================================== -->
   <!-- JAVASCRIPT APPLICATION LOGIC                                          -->
   <!-- ===================================================================== -->
+  <script id="preloadedInitJson" type="application/json"><?!= typeof publicInitJson !== 'undefined' ? publicInitJson : 'null' ?></script>
   <script>
     const STATE = {
       token: sessionStorage.getItem('SBAC_TOKEN') || '',
@@ -1776,38 +1779,68 @@
     }
 
     // -----------------------------------------------------------------------
-    // BOOTSTRAP & AUTHENTICATION
+    // BOOTSTRAP & AUTHENTICATION (v4.5.0 Speed Boost: Preloaded Init + 1-RPC Resume)
     // -----------------------------------------------------------------------
+    let PRELOADED_INIT_INFO = null;
+    try {
+      const rawInit = (document.getElementById('preloadedInitJson') || {}).textContent || '';
+      if (rawInit && !rawInit.includes('<?')) PRELOADED_INIT_INFO = JSON.parse(rawInit);
+    } catch (e) { PRELOADED_INIT_INFO = null; }
+    let _searchDebounceTimer = null;
+
+    function onSearchFilterInput() {
+      if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
+      _searchDebounceTimer = setTimeout(() => {
+        renderDashboardViews();
+      }, 150);
+    }
+
+    function applyPublicInitInfo_(initInfo) {
+      if (!initInfo) return;
+      STATE.orgName = initInfo.orgName;
+      STATE.otpEnabled = Boolean(initInfo.otpEnabled);
+      STATE.projectsEnabled = Boolean(initInfo.projectsEnabled);
+      STATE.bridgeEnabled = Boolean(initInfo.bridgeEnabled);
+      document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
+      document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
+      const subEl = document.getElementById('loginSubtitle');
+      if (subEl) {
+        subEl.textContent = initInfo.webLoginAdminOnly
+          ? (initInfo.otpEnabled ? 'สำหรับ Admin / หัวหน้างาน (รองรับยืนยันตัวตน LINE OTP)' : 'สำหรับ Admin และหัวหน้างาน — เข้าสู่ระบบด้วยรหัสผ่าน / PIN')
+          : (initInfo.otpEnabled ? 'เข้าสู่ระบบด้วยรหัสผ่าน / PIN + ยืนยัน LINE OTP' : 'เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN');
+      }
+      const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
+      const sel = document.getElementById('loginStaffSelect');
+      sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
+        (initInfo.staffList || []).map(s =>
+          `<option value="${escapeAttr(s.staff_id)}">${escapeHtml(s.name)} (${roleName(s.role)})</option>`
+        ).join('');
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
       try {
-        showLoader('กำลังเชื่อมต่อระบบ...');
-        const initInfo = await callServer('getPublicInitInfo');
-        STATE.orgName = initInfo.orgName;
-        STATE.otpEnabled = Boolean(initInfo.otpEnabled);
-        STATE.projectsEnabled = Boolean(initInfo.projectsEnabled);
-        STATE.bridgeEnabled = Boolean(initInfo.bridgeEnabled);
-        document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
-        document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
-        const subEl = document.getElementById('loginSubtitle');
-        if (subEl) {
-          subEl.textContent = initInfo.webLoginAdminOnly
-            ? (initInfo.otpEnabled ? 'สำหรับ Admin / หัวหน้างาน (รองรับยืนยันตัวตน LINE OTP)' : 'สำหรับ Admin และหัวหน้างาน — เข้าสู่ระบบด้วยรหัสผ่าน / PIN')
-            : (initInfo.otpEnabled ? 'เข้าสู่ระบบด้วยรหัสผ่าน / PIN + ยืนยัน LINE OTP' : 'เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN');
+        if (PRELOADED_INIT_INFO && Array.isArray(PRELOADED_INIT_INFO.staffList)) {
+          // แสดงรายชื่อผู้ใช้งานทันทีใน 0.0 วินาทีโดยไม่ต้องยิง RPC รอบแรก!
+          applyPublicInitInfo_(PRELOADED_INIT_INFO);
+        } else {
+          showLoader('กำลังเชื่อมต่อระบบ...');
+          const initInfo = await callServer('getPublicInitInfo');
+          applyPublicInitInfo_(initInfo);
         }
 
-        const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
-        const sel = document.getElementById('loginStaffSelect');
-        sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
-          initInfo.staffList.map(s =>
-            `<option value="${escapeAttr(s.staff_id)}">${escapeHtml(s.name)} (${roleName(s.role)})</option>`
-          ).join('');
-
         if (STATE.token) {
-          const check = await callServer('verifySession', STATE.token);
-          if (check.valid) {
-            STATE.user = check.user;
-            await enterApp();
-            return;
+          // ยุบ verifySession + getDashboardData เหลือเพียง 1 RPC รอบเดียว!
+          showLoader('กำลังโหลดข้อมูลงาน...');
+          try {
+            const data = await callServer('getDashboardData', STATE.token);
+            if (data && data.user) {
+              STATE.user = data.user;
+              await enterApp(data);
+              return;
+            }
+          } catch (resumeErr) {
+            sessionStorage.removeItem('SBAC_TOKEN');
+            STATE.token = '';
           }
         }
         showLoginView();
@@ -1937,7 +1970,7 @@
       return STATE.user && (STATE.user.role === 'ADMIN' || STATE.user.role === 'SUPERVISOR');
     }
 
-    async function enterApp() {
+    async function enterApp(preloadedDashData) {
       document.getElementById('loginView').classList.add('hidden');
       document.getElementById('appView').classList.remove('hidden');
 
@@ -1968,40 +2001,49 @@
       document.getElementById('optStepVerify').disabled = !isManager;
       document.getElementById('optStatusDone').disabled = !isManager;
 
-      await loadDashboard();
+      if (preloadedDashData) {
+        applyDashboardPayload_(preloadedDashData);
+      } else {
+        await loadDashboard();
+      }
     }
 
     // -----------------------------------------------------------------------
     // LOAD DASHBOARD DATA & RENDER
     // -----------------------------------------------------------------------
+    function applyDashboardPayload_(data) {
+      REPORT._cachedAtMs = 0; // ล้างแคชรายงานหน้าเว็บทุกครั้งที่ข้อมูล Dashboard อัปเดตใหม่
+      STATE.orgName = data.orgName;
+      STATE.mainTasks = data.mainTasks || [];
+      STATE.subTasks = data.subTasks || [];
+      STATE.staffList = data.staffList || [];
+      STATE.teams = data.teams || [];
+      STATE.presetLocations = data.presetLocations || [
+        'อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ',
+        'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'
+      ];
+
+      document.getElementById('navOrgName').textContent = data.orgName;
+      document.getElementById('loginOrgName').textContent = data.orgName;
+      document.title = data.orgName || 'ระบบบันทึกและติดตามงาน';
+      if (data.rootFolderUrl) {
+        const link = document.getElementById('rootDriveLink');
+        link.href = data.rootFolderUrl;
+        link.classList.remove('hidden');
+      }
+
+      populateFilterDropdowns();
+      STATE.redFlags = data.redFlags || null;
+      renderRedFlagStickyBar();
+      renderKPIs();
+      renderDashboardViews();
+    }
+
     async function loadDashboard() {
       try {
         showLoader('กำลังโหลดข้อมูลงาน...');
         const data = await callServer('getDashboardData', STATE.token);
-        STATE.orgName = data.orgName;
-        STATE.mainTasks = data.mainTasks || [];
-        STATE.subTasks = data.subTasks || [];
-        STATE.staffList = data.staffList || [];
-        STATE.teams = data.teams || [];
-        STATE.presetLocations = data.presetLocations || [
-          'อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ',
-          'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'
-        ];
-
-        document.getElementById('navOrgName').textContent = data.orgName;
-        document.getElementById('loginOrgName').textContent = data.orgName;
-        document.title = data.orgName || 'ระบบบันทึกและติดตามงาน';
-        if (data.rootFolderUrl) {
-          const link = document.getElementById('rootDriveLink');
-          link.href = data.rootFolderUrl;
-          link.classList.remove('hidden');
-        }
-
-        populateFilterDropdowns();
-        STATE.redFlags = data.redFlags || null;
-        renderRedFlagStickyBar();
-        renderKPIs();
-        renderDashboardViews();
+        applyDashboardPayload_(data);
       } catch (err) {
         Swal.fire('โหลดข้อมูลไม่สำเร็จ', err.message, 'error');
       } finally {
@@ -3899,7 +3941,7 @@
         return canvas.toDataURL('image/jpeg', 0.85);
       }
 
-      // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.4.3): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่าง (สั่งงาน & หน้างาน)
+      // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.5.0): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่าง (สั่งงาน & หน้างาน)
       const supRow1 = [
         { x: 0, w: 833, icon: '🚩', title: 'รออนุมัติ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag', lightCircle: true },
         { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 หัวหน้างาน' },
@@ -4801,20 +4843,24 @@
       csvExport: { filename: 'report.csv', headers: [], rows: [] }
     };
 
-    async function openReportCenter(initialTab) {
+    async function openReportCenter(initialTab, forceRefresh) {
       try {
-        showLoader('กำลังเตรียมข้อมูลรายงาน ชม.ทำงานจริง และภาพหลักฐาน...');
-        const data = await callServer('getReportData', STATE.token);
-        STATE.mainTasks = data.mainTasks || STATE.mainTasks;
-        STATE.subTasks = data.subTasks || STATE.subTasks;
-        STATE.staffList = data.staffList || STATE.staffList;
-        REPORT.logs = data.logs || [];
-        REPORT.attendance = data.attendance || [];
-        REPORT.routineTemplates = data.routineTemplates || [];
-        REPORT.routineLogs = data.routineLogs || [];
-        REPORT.workHoursConfig = data.workHoursConfig || { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' };
-        REPORT.workplaceGeo = data.workplaceGeo || { lat: null, lng: null, radiusM: 500 };
-        REPORT.loaded = true;
+        const cacheFresh = !forceRefresh && REPORT.loaded && REPORT._cachedAtMs && (Date.now() - REPORT._cachedAtMs < 60000);
+        if (!cacheFresh) {
+          showLoader('กำลังเตรียมข้อมูลรายงาน ชม.ทำงานจริง และภาพหลักฐาน...');
+          const data = await callServer('getReportData', STATE.token);
+          STATE.mainTasks = data.mainTasks || STATE.mainTasks;
+          STATE.subTasks = data.subTasks || STATE.subTasks;
+          STATE.staffList = data.staffList || STATE.staffList;
+          REPORT.logs = data.logs || [];
+          REPORT.attendance = data.attendance || [];
+          REPORT.routineTemplates = data.routineTemplates || [];
+          REPORT.routineLogs = data.routineLogs || [];
+          REPORT.workHoursConfig = data.workHoursConfig || { workStart: '08:00', workEnd: '17:00', lunchStart: '12:00', lunchEnd: '13:00' };
+          REPORT.workplaceGeo = data.workplaceGeo || { lat: null, lng: null, radiusM: 500 };
+          REPORT.loaded = true;
+          REPORT._cachedAtMs = Date.now();
+        }
 
         // เติม dropdown ตัวกรองในหน้ารายงาน
         const rMain = document.getElementById('rptFilterMain');
@@ -5226,7 +5272,7 @@
           dateIso: dayIso,
           notifyStaff: true
         });
-        await openReportCenter('attendance');
+        await openReportCenter('attendance', true);
         Swal.fire({ icon: 'success', title: 'อัปเดตสถานะ OT เรียบร้อย', timer: 1400, showConfirmButton: false });
       } catch (err) {
         Swal.fire('ไม่สำเร็จ', err.message, 'error');
@@ -5275,7 +5321,7 @@
           dateIso: dayIso,
           notifyStaff: true
         });
-        await openReportCenter('attendance');
+        await openReportCenter('attendance', true);
         Swal.fire({ icon: 'success', title: `ปรับเวลาออกเป็น ${formValues.adjustedTime} น. เรียบร้อย`, timer: 1600, showConfirmButton: false });
       } catch (err) {
         Swal.fire('ไม่สำเร็จ', err.message, 'error');
@@ -7913,7 +7959,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.4.3
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.5.0
           </div>
         </div>
       `;

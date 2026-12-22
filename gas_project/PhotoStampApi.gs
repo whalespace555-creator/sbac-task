@@ -973,6 +973,7 @@ function psHandleComplete_(body, settings, actor) {
         devLat !== null ? devLat : '', devLng !== null ? devLng : '',
         gpsDistanceM !== null ? gpsDistanceM : ''
       ]]);
+      if (otStatus === 'PENDING') invalidateStaffWorkloadCache_();
 
       const iconMap = { 'มา': '🟢', 'กลับ': '🔴', 'ลาป่วย': '🤒', 'ลากิจ': '📝', 'อื่นๆ': '📌' };
       const icon = iconMap[actionType] || '🕒';
@@ -1023,6 +1024,7 @@ function psHandleComplete_(body, settings, actor) {
         'LOG-PSF-' + tsCode, 'FINANCE', 'FINANCE', statusTag || 'การเบิกเงิน', statusTag || 'การเบิกเงิน',
         finalNote + logTargetSuffix, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
       ]);
+      invalidateStaffWorkloadCache_();
 
       const psLiffId = String(settings['PHOTO_STAMP_LIFF_ID'] || '').trim();
       let adminQuickAction = null;

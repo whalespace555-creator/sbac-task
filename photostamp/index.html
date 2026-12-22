@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.4.3</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.5.0</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -1232,7 +1232,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
-    const APP_VERSION = "v4.4.3";
+    const APP_VERSION = "v4.5.0";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {
@@ -3323,7 +3323,9 @@
         statusTag: STATE.selectedStatus,
         taskId: (STATE.mode === "PROGRESS" || STATE.mode === "FINANCE") && STATE.selectedTask ? STATE.selectedTask.task_id : "",
         routineId: STATE.mode === "ROUTINE" && STATE.selectedRoutine ? STATE.selectedRoutine.routine_id : "",
-        mainTaskId: STATE.mode === "NEW_JOB" ? (mtSelVal === "__NEW__" ? "" : mtSelVal) : "",
+        mainTaskId: STATE.mode === "NEW_JOB"
+          ? (mtSelVal === "__NEW__" ? "" : mtSelVal)
+          : (STATE.selectedTask ? (STATE.selectedTask.main_task_id || "") : ""),
         newMainTaskTitle: (STATE.mode === "NEW_JOB" && mtSelVal === "__NEW__") ? (document.getElementById("njNewMainTitle").value || "").trim() : "",
         description: STATE.mode === "NEW_JOB" ? (document.getElementById("njDescription").value || "").trim() : "",
         jobCode: STATE.mode === "NEW_JOB" ? (document.getElementById("njJobCode").value || "").trim() : "",

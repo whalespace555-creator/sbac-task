@@ -74,7 +74,10 @@ function handleLineMessage_(channelToken, ev) {
       qLower === '/myid' || qLower === 'myid' || qLower === 'เมนู' || qLower === 'menu' ||
       qLower === 'งานของฉัน' || qLower === 'งานฉัน' || qLower === 'งานด่วน' ||
       qLower === 'เกินกำหนด' || qLower === 'งานเกินกำหนด' ||
-      qLower === 'รอตรวจรับ' || qLower === 'งานรอตรวจรับ' || qLower === 'งานติดขัด'
+      qLower === 'รอตรวจรับ' || qLower === 'งานรอตรวจรับ' || qLower === 'งานติดขัด' ||
+      qLower === 'ค้างตรวจ' || qLower === 'รออนุมัติ' || qLower === 'รอดำเนินการ' ||
+      qLower === 'งานรอตรวจ' || qLower === 'รอโอน' || qLower === 'รายการค้าง' ||
+      qLower === 'redflag' || qLower === 'โครงการ'
     );
     if (isFastCmd && !cache.get('LINE_STATE_' + chatId + '_' + userId)) {
       needLoading = false;
@@ -1056,8 +1059,9 @@ function handleLinePostback_(channelToken, ev) {
       }))
       : resultCard;
 
+    invalidateStaffWorkloadCache_();
     sendLineReply_(channelToken, replyToken, [resultCard]);
-    const activeStaffAll = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+    const activeStaffAll = getCachedStaffList_().filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
     const managerUidSet = {};
     activeStaffAll.forEach(s => {
       const r = String(s.role || '').trim().toUpperCase();
@@ -1085,10 +1089,11 @@ function handleLinePostback_(channelToken, ev) {
         pushTargets.add(String(supMatch.line_user_id).trim());
       }
     }
-    pushTargets.forEach(uid => {
+    const pushItems = Array.from(pushTargets).map(uid => {
       const cardToSend = managerUidSet[uid] ? resultCard : staffResultCard;
-      try { sendLinePush_(channelToken, uid, [cardToSend]); } catch (e) {}
+      return { toId: uid, messages: [cardToSend], fallbackCard: cardToSend, plainText: baseResultParams.title + '\n' + taskDesc };
     });
+    sendLinePushFastBatch_(channelToken, pushItems);
     return;
   }
 
@@ -5081,7 +5086,9 @@ function buildWeeklyReportPlainText_(r, infographicUrl) {
 // ============================================================================
 function replyRedFlagActionInbox_(channelToken, replyToken, optCategory) {
   const settings = getSettingsMap_();
-  const inbox = buildRedFlagActionInbox_(settings);
+  const inbox = (typeof getCachedRedFlagActionInbox_ === 'function')
+    ? getCachedRedFlagActionInbox_(settings)
+    : buildRedFlagActionInbox_(settings);
   if (inbox.totalCount === 0) {
     sendLineReply_(channelToken, replyToken, [{
       type: 'text',

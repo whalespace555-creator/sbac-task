@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.4.3';
+const APP_VERSION = 'v4.5.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -120,6 +120,11 @@ function doGet(e) {
   const appTitle = String(settings['ORG_NAME'] || 'ระบบบันทึกและติดตามงาน').trim() || 'ระบบบันทึกและติดตามงาน';
   const indexTpl = HtmlService.createTemplateFromFile('Index');
   indexTpl.projectUiHtml = renderOptionalProjectUiHtml_(settings);
+  try {
+    indexTpl.publicInitJson = JSON.stringify(getPublicInitInfo()).replace(/<\//g, '<\\/');
+  } catch (e) {
+    indexTpl.publicInitJson = 'null';
+  }
   return indexTpl.evaluate()
     .setTitle(appTitle)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
@@ -746,7 +751,7 @@ function getPublicInitInfo() {
   const settings = getSettingsMap_();
   const adminOnly = String(settings['WEB_LOGIN_ADMIN_ONLY'] || 'FALSE').toUpperCase() === 'TRUE';
   const otpEnabled = String(settings['SECURITY_ENABLE_LINE_OTP'] || 'FALSE').toUpperCase() === 'TRUE';
-  const staff = getSheetObjects_(SHEETS.STAFF)
+  const staff = getCachedStaffList_()
     .filter(s => {
       if (!isTrue_(s.is_active)) return false;
       if (adminOnly) {
@@ -1044,23 +1049,30 @@ function requireAuth_(token, minRole) {
 // ============================================================================
 // 4. DASHBOARD & TASK DATA FETCHING
 // ============================================================================
-function getDashboardData(token) {
-  const user = requireAuth_(token, false);
-  const settings = getSettingsMap_();
+function buildDashboardCoreData_(settings) {
+  if (_REQ_MEMO_.dashCore) return _REQ_MEMO_.dashCore;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      const hit = CacheService.getScriptCache().get('DASHBOARD_CORE_V1');
+      if (hit) {
+        const parsed = JSON.parse(hit);
+        _REQ_MEMO_.dashCore = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
 
-  const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS)
-    .filter(m => isTrue_(m.is_active))
+  const mainTasks = getCachedActiveMainTasks_()
+    .slice()
     .sort((a, b) => Number(a.seq_no) - Number(b.seq_no));
 
   const activeMainMap = {};
   mainTasks.forEach(m => { activeMainMap[String(m.main_task_id)] = true; });
 
-  // กรองเฉพาะงานย่อยที่อยู่ภายใต้งานหลักที่ยังใช้งานอยู่ (ป้องกันงานค้างจากงานหลักที่ถูกลบไปแล้ว)
   const subTasks = getSheetObjects_(SHEETS.SUB_TASKS)
     .filter(t => Boolean(activeMainMap[String(t.main_task_id)]));
   const logs = getSheetObjects_(SHEETS.TASK_LOGS);
 
-  // นับจำนวนรูปภาพ จำนวนประวัติ และดึงไฟล์รูปตัวอย่าง (Thumbnail) ล่าสุดต่อ task_id และ main_task_id (0 Sheet Reads เพิ่ม!)
   function extractDriveIdQuick_(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
@@ -1087,36 +1099,91 @@ function getDashboardData(token) {
     if (ids.length) {
       photoCountMap[tid] = (photoCountMap[tid] || 0) + ids.length;
       const fid = extractDriveIdQuick_(ids[0]);
-      if (fid) taskThumbMap[tid] = fid; // เก็บรูปล่าสุดของงานย่อยนี้
+      if (fid) taskThumbMap[tid] = fid;
     }
   });
 
   const mainThumbMap = {};
-  const enrichedSubTasks = subTasks
-    .map(t => {
-      const initFid = extractDriveIdQuick_(t.initial_photo_url);
-      const thumbFid = taskThumbMap[t.task_id] || initFid || '';
-      if (thumbFid && !isTrue_(t.is_hidden)) {
-        mainThumbMap[String(t.main_task_id)] = thumbFid;
-      }
-      return {
-        ...t,
-        progress: Number(t.progress) || 0,
-        photo_count: photoCountMap[t.task_id] || (initFid ? 1 : 0),
-        log_count: logCountMap[t.task_id] || 0,
-        thumb_file_id: thumbFid,
-        is_hidden: isTrue_(t.is_hidden)
-      };
-    })
-    // Admin และหัวหน้างานมองเห็นรายการที่ถูกซ่อนได้ (เพื่อกดเปิดดู/เลิกซ่อนได้)
-    .filter(t => user.role === 'ADMIN' || user.role === 'SUPERVISOR' || !t.is_hidden);
+  const allEnrichedSubTasks = subTasks.map(t => {
+    const initFid = extractDriveIdQuick_(t.initial_photo_url);
+    const thumbFid = taskThumbMap[t.task_id] || initFid || '';
+    const hiddenFlag = isTrue_(t.is_hidden);
+    if (thumbFid && !hiddenFlag) {
+      mainThumbMap[String(t.main_task_id)] = thumbFid;
+    }
+    return {
+      ...t,
+      progress: Number(t.progress) || 0,
+      photo_count: photoCountMap[t.task_id] || (initFid ? 1 : 0),
+      log_count: logCountMap[t.task_id] || 0,
+      thumb_file_id: thumbFid,
+      is_hidden: hiddenFlag
+    };
+  });
 
   const enrichedMainTasks = mainTasks.map(m => ({
     ...m,
     thumb_file_id: mainThumbMap[String(m.main_task_id)] || ''
   }));
 
-  const staffList = getSheetObjects_(SHEETS.STAFF)
+  const redFlags = buildRedFlagActionInbox_(settings, {
+    mainTasks: mainTasks,
+    subTasks: allEnrichedSubTasks,
+    logs: logs
+  });
+
+  const core = {
+    mainTasks: enrichedMainTasks,
+    allSubTasks: allEnrichedSubTasks,
+    redFlags: redFlags
+  };
+  _REQ_MEMO_.dashCore = core;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      const c = CacheService.getScriptCache();
+      const coreJson = JSON.stringify(core);
+      if (coreJson.length < 95000) c.put('DASHBOARD_CORE_V1', coreJson, 90);
+      const rfJson = JSON.stringify(redFlags);
+      if (rfJson.length < 95000) c.put('REDFLAG_INBOX_V1', rfJson, 90);
+    }
+  } catch (e) {}
+  return core;
+}
+
+function getCachedRedFlagActionInbox_(optSettings) {
+  if (_REQ_MEMO_.redFlagInbox) return _REQ_MEMO_.redFlagInbox;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      const hit = CacheService.getScriptCache().get('REDFLAG_INBOX_V1');
+      if (hit) {
+        const parsed = JSON.parse(hit);
+        _REQ_MEMO_.redFlagInbox = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  const inbox = buildRedFlagActionInbox_(optSettings);
+  _REQ_MEMO_.redFlagInbox = inbox;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      const rfJson = JSON.stringify(inbox);
+      if (rfJson.length < 95000) CacheService.getScriptCache().put('REDFLAG_INBOX_V1', rfJson, 90);
+    }
+  } catch (e) {}
+  return inbox;
+}
+
+function getDashboardData(token) {
+  const user = requireAuth_(token, false);
+  const settings = getSettingsMap_();
+  const core = buildDashboardCoreData_(settings);
+  const isManager = (user.role === 'ADMIN' || user.role === 'SUPERVISOR');
+
+  const visibleSubTasks = isManager
+    ? core.allSubTasks
+    : core.allSubTasks.filter(t => !t.is_hidden);
+
+  const staffList = getCachedStaffList_()
     .filter(s => isTrue_(s.is_active))
     .map(s => ({
       staff_id: s.staff_id,
@@ -1126,21 +1193,17 @@ function getDashboardData(token) {
       pay_type: normalizePayType_(s.pay_type)
     }));
 
-  const redFlags = (user.role === 'ADMIN' || user.role === 'SUPERVISOR')
-    ? buildRedFlagActionInbox_(settings, { mainTasks: mainTasks, subTasks: enrichedSubTasks, logs: logs })
-    : null;
-
   return {
     success: true,
     user: user,
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
     presetLocations: getPresetLocations_(settings),
-    mainTasks: enrichedMainTasks,
-    subTasks: enrichedSubTasks,
+    mainTasks: core.mainTasks,
+    subTasks: visibleSubTasks,
     staffList: staffList,
     teams: getActiveTeamsList_(),
-    redFlags: redFlags
+    redFlags: isManager ? core.redFlags : null
   };
 }
 
@@ -1505,19 +1568,23 @@ function acknowledgeFinanceRedFlag(token, payload) {
           : plainCard;
 
         const sentUids = new Set();
+        const pushItems = [];
         if (reqStaff) {
           const reqUid = String(reqStaff.line_user_id).trim();
           const reqRole = String(reqStaff.role || '').trim().toUpperCase();
           const cardForReq = (reqRole === 'ADMIN' || reqRole === 'SUPERVISOR') ? plainCard : staffCard;
-          try { sendLinePush_(chTok, reqUid, [cardForReq]); sentUids.add(reqUid); } catch (e) {}
+          pushItems.push({ toId: reqUid, messages: [cardForReq], fallbackCard: cardForReq, plainText: baseFlex.title + '\n' + taskDesc });
+          sentUids.add(reqUid);
         }
         // แจ้ง Admin ที่ใช้งานอยู่ทุกคนทราบผลด้วยเสมอ (ไม่ส่งซ้ำคนกดหรือผู้ขอ)
         activeStaff.forEach(stf => {
           if (String(stf.role || '').trim().toUpperCase() !== 'ADMIN') return;
           const aUid = String(stf.line_user_id).trim();
           if (aUid === actorUid || sentUids.has(aUid)) return;
-          try { sendLinePush_(chTok, aUid, [plainCard]); sentUids.add(aUid); } catch (e) {}
+          pushItems.push({ toId: aUid, messages: [plainCard], fallbackCard: plainCard, plainText: baseFlex.title + '\n' + taskDesc });
+          sentUids.add(aUid);
         });
+        sendLinePushFastBatch_(chTok, pushItems);
       }
     } catch (e) {}
   }
@@ -1592,6 +1659,27 @@ function maybeSendScheduledRedFlagDigest_(optSettings) {
   }
 }
 
+/** ส่ง LINE Push แบบ Parallel (UrlFetchApp.fetchAll) เมื่อมีผู้รับ >= 2 คน หรือส่งตรงเมื่อมี 1 คน */
+function sendLinePushFastBatch_(channelToken, items) {
+  const list = items || [];
+  if (!channelToken || !list.length) return 0;
+  if (list.length >= 2 && typeof UrlFetchApp !== 'undefined' && typeof UrlFetchApp.fetchAll === 'function') {
+    const rep = { sentCount: 0, targetCount: list.length, errors: [] };
+    sendLinePushParallel_(channelToken, list, rep);
+    return rep.sentCount || 0;
+  }
+  let ok = 0;
+  list.forEach(it => {
+    try {
+      sendLinePush_(channelToken, it.toId, it.messages);
+      ok++;
+    } catch (e) {
+      Logger.log('sendLinePushFastBatch_ warn: ' + e.message);
+    }
+  });
+  return ok;
+}
+
 function dispatchRedFlagDigestToLine_(inbox, settings, isScheduled, optSlot) {
   const chToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   if (!chToken) return { sentCount: 0, reason: 'NO_LINE_TOKEN' };
@@ -1599,7 +1687,7 @@ function dispatchRedFlagDigestToLine_(inbox, settings, isScheduled, optSlot) {
     ? buildRedFlagDigestFlex_(inbox, settings, isScheduled, optSlot)
     : { type: 'text', text: '🚩 มีรายการรอดำเนินการ ' + inbox.totalCount + ' รายการ' };
 
-  const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && s.line_user_id);
+  const activeStaff = getCachedStaffList_().filter(s => isTrue_(s.is_active) && s.line_user_id);
   const targets = {};
   activeStaff.forEach(st => {
     const r = String(st.role || '').toUpperCase();
@@ -1608,15 +1696,14 @@ function dispatchRedFlagDigestToLine_(inbox, settings, isScheduled, optSlot) {
     }
   });
   const uids = Object.keys(targets).filter(Boolean);
-  let sentCount = 0;
-  uids.forEach(uid => {
-    try {
-      sendLinePush_(chToken, uid, [flex]);
-      sentCount++;
-    } catch (e) {
-      Logger.log('dispatchRedFlagDigestToLine_ warn: ' + e.message);
-    }
-  });
+  const fallbackTxt = '🚩 มีรายการรออนุมัติ / ค้างจัดการ ' + inbox.totalCount + ' รายการ';
+  const pushItems = uids.map(uid => ({
+    toId: uid,
+    messages: [flex],
+    fallbackCard: flex,
+    plainText: fallbackTxt
+  }));
+  const sentCount = sendLinePushFastBatch_(chToken, pushItems);
   return { ok: true, sentCount: sentCount, totalItems: inbox.totalCount, slot: optSlot || 'MANUAL' };
 }
 
@@ -2125,26 +2212,43 @@ function updateSubTask(token, payload) {
 
       const oldMainTaskId = data[i][1];
       const newMainTaskId = payload.main_task_id || oldMainTaskId;
+      const scheduleChanged = String(oldScheduled) !== String(newScheduled);
+      const oldList = parseAssignees_(oldAssignee);
+      const newList = parseAssignees_(newAssignee);
+      const teamChanged = (oldList.join(',') !== newList.join(','));
+      const needExtraCols = (payload.job_code !== undefined) || (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR');
+      if (needExtraCols) ensureSubTasksExtraColumns_();
 
-      sheet.getRange(i + 1, 2).setValue(newMainTaskId);
-      sheet.getRange(i + 1, 3).setValue(Number(payload.sub_no) || data[i][2]);
-      sheet.getRange(i + 1, 4).setValue(String(payload.description || '').trim() || data[i][3]);
-      sheet.getRange(i + 1, 5).setValue(newAssignee);
-      sheet.getRange(i + 1, 6).setValue(payload.priority || data[i][5]);
-      sheet.getRange(i + 1, 7).setValue(newStatus);
-      sheet.getRange(i + 1, 8).setValue(payload.progress !== undefined ? Number(payload.progress) : data[i][7]);
-      sheet.getRange(i + 1, 9).setValue(payload.due_date !== undefined ? payload.due_date : data[i][8]);
-      sheet.getRange(i + 1, 10).setValue(payload.remarks !== undefined ? payload.remarks : data[i][9]);
-      sheet.getRange(i + 1, 12).setValue(now);
-      sheet.getRange(i + 1, 13).setValue(newScheduled);
-      sheet.getRange(i + 1, 14).setValue(newLeadType);
+      // Batch Write ทั้งแถวใน 1 คำสั่ง (แทนการเรียก setValue แยก 13-15 ครั้ง — เร็วขึ้น ~5 เท่า!)
+      const targetLen = Math.max(data[i].length, needExtraCols ? 25 : 20);
+      const rowCopy = data[i].slice();
+      while (rowCopy.length < targetLen) rowCopy.push('');
+      rowCopy[1] = newMainTaskId;
+      rowCopy[2] = Number(payload.sub_no) || data[i][2];
+      rowCopy[3] = String(payload.description || '').trim() || data[i][3];
+      rowCopy[4] = newAssignee;
+      rowCopy[5] = payload.priority || data[i][5];
+      rowCopy[6] = newStatus;
+      rowCopy[7] = payload.progress !== undefined ? Number(payload.progress) : data[i][7];
+      rowCopy[8] = payload.due_date !== undefined ? payload.due_date : data[i][8];
+      rowCopy[9] = payload.remarks !== undefined ? payload.remarks : data[i][9];
+      rowCopy[11] = now;
+      rowCopy[12] = newScheduled;
+      rowCopy[13] = newLeadType;
+      if (scheduleChanged) {
+        rowCopy[14] = false;
+        rowCopy[15] = false;
+      }
       if (payload.location !== undefined) {
-        sheet.getRange(i + 1, 20).setValue(formatLocations_(payload.location || ''));
+        rowCopy[19] = formatLocations_(payload.location || '');
       }
       if (payload.job_code !== undefined) {
-        ensureSubTasksExtraColumns_();
-        sheet.getRange(i + 1, 22).setValue(normalizeJobCode_(payload.job_code));
+        rowCopy[21] = normalizeJobCode_(payload.job_code);
       }
+      if (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR') {
+        rowCopy[24] = user.name || '';
+      }
+      sheet.getRange(i + 1, 1, 1, rowCopy.length).setValues([rowCopy]);
 
       // หากมีการย้ายงานหลัก ให้อัปเดต main_task_id ในชีต TaskLogs ของงานนี้ด้วย
       if (String(oldMainTaskId) !== String(newMainTaskId)) {
@@ -2159,19 +2263,9 @@ function updateSubTask(token, payload) {
         }
       }
 
-      // หากเปลี่ยนเวลานัดหมาย ให้รีเซ็ต flag แจ้งเตือนล่วงหน้า
-      if (String(oldScheduled) !== String(newScheduled)) {
-        sheet.getRange(i + 1, 15).setValue(false);
-        sheet.getRange(i + 1, 16).setValue(false);
-      }
-
-      // แจ้งเตือนหากมีการเปลี่ยนผู้รับผิดชอบ (Smart Diff), ยกเลิกงาน, เลื่อนนัด หรือเปลี่ยนสถานะ
-      const oldList = parseAssignees_(oldAssignee);
-      const newList = parseAssignees_(newAssignee);
-      const teamChanged = (oldList.join(',') !== newList.join(','));
-      if (teamChanged || oldStatus !== newStatus) invalidateStaffWorkloadCache_();
-      const scheduleChanged = String(oldScheduled) !== String(newScheduled);
-      const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === newMainTaskId);
+      // ล้างแคชทุกครั้งที่มีการแก้ไขงานย่อยเพื่อให้ Dashboard & LINE เห็นข้อมูลล่าสุดทันที
+      invalidateStaffWorkloadCache_();
+      const mainTask = getCachedActiveMainTasks_().find(m => m.main_task_id === newMainTaskId);
       const mtTitle = mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : newMainTaskId;
 
       if (teamChanged) {
@@ -2180,7 +2274,7 @@ function updateSubTask(token, payload) {
           mainTaskId: newMainTaskId,
           mainTaskTitle: mtTitle,
           taskDesc: payload.description || data[i][3],
-          location: payload.location !== undefined ? String(payload.location || '').trim() : (data[i][19] || ''),
+          location: payload.location !== undefined ? formatLocations_(payload.location || '') : (data[i][19] || ''),
           dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
           status: newStatus,
           priority: payload.priority || data[i][5],
@@ -2191,11 +2285,6 @@ function updateSubTask(token, payload) {
           oldAssignee: oldAssignee,
           newAssignee: newAssignee
         });
-      }
-
-      if (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR') {
-        ensureSubTasksExtraColumns_();
-        sheet.getRange(i + 1, 25).setValue(user.name || '');
       }
 
       if (oldStatus !== newStatus || scheduleChanged) {
@@ -2342,6 +2431,7 @@ function setSubTaskHidden(token, taskId, isHidden) {
         throw new Error('สามารถซ่อนได้เฉพาะงานที่มีสถานะ "เสร็จสิ้น" แล้วเท่านั้น');
       }
       sheet.getRange(i + 1, hiddenCol).setValue(Boolean(isHidden));
+      invalidateStaffWorkloadCache_();
       return { success: true, is_hidden: Boolean(isHidden) };
     }
   }
@@ -2787,7 +2877,30 @@ function getAllTeamsList_() {
 }
 
 function getActiveTeamsList_() {
-  return getAllTeamsList_().filter(t => t.is_active && t.name);
+  if (_REQ_MEMO_.activeTeams) return _REQ_MEMO_.activeTeams;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      const hit = CacheService.getScriptCache().get('TEAMS_ACTIVE_V1');
+      if (hit) {
+        const parsed = JSON.parse(hit);
+        _REQ_MEMO_.activeTeams = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  let list = [];
+  try {
+    list = getAllTeamsList_().filter(t => t.is_active && t.name);
+  } catch (e) {
+    list = [];
+  }
+  _REQ_MEMO_.activeTeams = list;
+  try {
+    if (typeof CacheService !== 'undefined') {
+      CacheService.getScriptCache().put('TEAMS_ACTIVE_V1', JSON.stringify(list), 600);
+    }
+  } catch (e) {}
+  return list;
 }
 
 function saveTeamPreset(token, payload) {
@@ -3506,9 +3619,14 @@ function ensureSheet_(ss, name, headers, headerBg) {
 }
 
 function getSheetObjects_(sheetName) {
+  const memoKey = 'SH_' + sheetName;
+  if (_REQ_MEMO_[memoKey]) return _REQ_MEMO_[memoKey];
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(sheetName);
-  if (!sheet || sheet.getLastRow() <= 1) return [];
+  if (!sheet || sheet.getLastRow() <= 1) {
+    _REQ_MEMO_[memoKey] = [];
+    return [];
+  }
   const data = sheet.getDataRange().getValues();
   const headers = data[0];
   const result = [];
@@ -3525,6 +3643,7 @@ function getSheetObjects_(sheetName) {
     });
     if (hasValue) result.push(obj);
   }
+  _REQ_MEMO_[memoKey] = result;
   return result;
 }
 
@@ -3892,12 +4011,22 @@ function invalidateStaffWorkloadCache_() {
       'PS_SETTINGS_V1',
       'STAFF_LIST_CACHE_V1',
       'MAIN_TASKS_CACHE_V1',
-      'LINE_OPEN_TASKS_V1'
+      'LINE_OPEN_TASKS_V1',
+      'DASHBOARD_CORE_V1',
+      'REDFLAG_INBOX_V1',
+      'TEAMS_ACTIVE_V1'
     ]);
   } catch (e) {}
 }
 
 function ensureSubTasksExtraColumns_() {
+  if (_REQ_MEMO_.schemaSubOk) return;
+  try {
+    if (typeof CacheService !== 'undefined' && CacheService.getScriptCache().get('SCHEMA_OK_SUB_V2') === '1') {
+      _REQ_MEMO_.schemaSubOk = true;
+      return;
+    }
+  } catch (e) {}
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureSheet_(ss, SHEETS.SUB_TASKS, [
     'task_id', 'main_task_id', 'sub_no', 'description', 'assignee',
@@ -3907,23 +4036,41 @@ function ensureSubTasksExtraColumns_() {
     'rework_count', 'initial_photo_url', 'location', 'is_hidden',
     'job_code', 'plan_submitted_by', 'plan_cutoff_at', 'assigned_by'
   ], '#0f766e');
+  _REQ_MEMO_.schemaSubOk = true;
+  try {
+    if (typeof CacheService !== 'undefined') CacheService.getScriptCache().put('SCHEMA_OK_SUB_V2', '1', 21600);
+  } catch (e) {}
 }
 
 function ensureAttendanceExtraColumns_() {
+  if (_REQ_MEMO_.schemaAttOk) {
+    const ssFast = SpreadsheetApp.getActiveSpreadsheet();
+    const shFast = ssFast && ssFast.getSheetByName(SHEETS.ATTENDANCE);
+    if (shFast) return shFast;
+  }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return ensureSheet_(ss, SHEETS.ATTENDANCE, [
+  const sh = ensureSheet_(ss, SHEETS.ATTENDANCE, [
     'att_id', 'staff_name', 'line_user_id', 'action', 'photo_file_id',
     'photo_url', 'note', 'timestamp',
     'ot_claim_type', 'ot_status', 'ot_approved_by', 'ot_approved_at',
     'effective_out_time', 'raw_timestamp', 'lat', 'lng', 'gps_distance_m'
   ], '#0369a1');
+  _REQ_MEMO_.schemaAttOk = true;
+  return sh;
 }
 
 function ensureStaffPayTypeColumn_() {
+  if (_REQ_MEMO_.schemaStfOk) {
+    const ssFast = SpreadsheetApp.getActiveSpreadsheet();
+    const shFast = ssFast && ssFast.getSheetByName(SHEETS.STAFF);
+    if (shFast) return shFast;
+  }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  return ensureSheet_(ss, SHEETS.STAFF, [
+  const sh = ensureSheet_(ss, SHEETS.STAFF, [
     'staff_id', 'name', 'role', 'pin', 'department', 'email', 'is_active', 'line_user_id', 'pay_type'
   ], '#1e40af');
+  _REQ_MEMO_.schemaStfOk = true;
+  return sh;
 }
 
 function normalizePayType_(raw) {
@@ -4133,6 +4280,7 @@ function reviewAttendanceOtCore_(attId, decision, adjustedTimeHHmm, actorName, o
       };
     }
 
+    invalidateStaffWorkloadCache_();
     return {
       ok: true,
       attId: String(row[cId] || attId),
