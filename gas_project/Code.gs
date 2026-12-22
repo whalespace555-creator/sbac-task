@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.4.1';
+const APP_VERSION = 'v4.4.2';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -1180,7 +1180,9 @@ function buildRedFlagActionInbox_(optSettings, optData) {
     'อนุมัติให้ซื้อของ/เติมน้ำมัน': 'RESOLVED_APPROVAL',
     'โอนเงินเรียบร้อย': 'RESOLVED_TRANSFER',
     'รับของเรียบร้อย': 'RESOLVED_ALL',
-    'ไม่อนุมัติซื้ออะไหล่': 'RESOLVED_ALL'
+    'ไม่อนุมัติซื้ออะไหล่': 'RESOLVED_ALL',
+    'ไม่อนุมัติการเบิกเงิน': 'RESOLVED_ALL',
+    'ไม่อนุมัติโอนเงิน': 'RESOLVED_ALL'
   };
 
   function parseLogTimeMs_(tsRaw) {
@@ -1386,19 +1388,30 @@ function buildRedFlagActionInbox_(optSettings, optData) {
   };
 }
 
-/** RPC: บันทึกว่า Admin/หัวหน้าจัดการรายการเบิกเงิน/โอนเงินเรียบร้อยจากหน้า Red Flag Modal */
+/** RPC: บันทึกผลการพิจารณา (อนุมัติ / โอนเงินแล้ว / ไม่อนุมัติ) รายการเบิกเงินจากหน้า Red Flag Modal */
 function acknowledgeFinanceRedFlag(token, payload) {
   const user = requireAuth_(token, 'SUPERVISOR');
   const p = payload || {};
   const isGeneral = Boolean(p.isGeneral) || String(p.task_id || '') === 'FINANCE';
-  const actionStep = (p.action === 'APPROVE') ? 'อนุมัติให้ซื้อของ/เติมน้ำมัน' : 'โอนเงินเรียบร้อย';
+  const act = String(p.action || 'TRANSFER').trim().toUpperCase();
+  const itemKind = String(p.kind || '').trim().toUpperCase();
+  const isReject = (act === 'REJECT');
+  const isApprove = (act === 'APPROVE');
+  const actionStep = isReject
+    ? (itemKind === 'TRANSFER' ? 'ไม่อนุมัติการเบิกเงิน' : 'ไม่อนุมัติซื้ออะไหล่')
+    : (isApprove ? 'อนุมัติให้ซื้อของ/เติมน้ำมัน' : 'โอนเงินเรียบร้อย');
   const requester = String(p.requester || '').trim();
-  const noteText = String(p.note || (actionStep + ' (ยืนยันจากแถบ Red Flag หน้าเว็บ)')).trim();
+  const silent = Boolean(p.silent);
+  const noteText = String(p.note || (actionStep + (silent ? ' (เคลียร์รายการจากแถบ Red Flag)' : ' (ดำเนินการจากแถบ Red Flag หน้าเว็บ)'))).trim();
   const nowStr = formatDateTime_(new Date());
   const tsCode = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd_HHmmss');
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  let taskDesc = String(p.title || actionStep).trim();
+  let taskJobCode = '';
+  let mtTitle = 'การเบิกเงินและจัดซื้อทั่วไป / เติมน้ำมัน';
+  let folderUrl = '';
 
   if (isGeneral) {
     const targetSuffix = requester ? (' [แจ้งถึง: ' + requester + ']') : '';
@@ -1417,12 +1430,16 @@ function acknowledgeFinanceRedFlag(token, payload) {
       if (String(data[i][0]) === taskId) {
         rowIdx = i + 1;
         mainTaskId = String(data[i][1] || '');
+        taskDesc = String(data[i][3] || taskDesc).trim();
         curStatus = String(data[i][6] || '');
+        taskJobCode = String(data[i][21] || '').trim();
         break;
       }
     }
     if (rowIdx === -1) throw new Error('ไม่พบใบงานที่ระบุ');
-    const nextStatus = (actionStep === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' && curStatus === 'รออะไหล่') ? 'กำลังดำเนินการ' : curStatus;
+    let nextStatus = curStatus;
+    if (isApprove && curStatus === 'รออะไหล่') nextStatus = 'กำลังดำเนินการ';
+    else if (isReject && curStatus === 'รออะไหล่') nextStatus = 'รอตัดสินใจ';
     logSheet.appendRow([
       'LOG-RF-' + tsCode, taskId, mainTaskId, actionStep, nextStatus,
       noteText, user.name, '[]', '[]', nowStr
@@ -1431,27 +1448,82 @@ function acknowledgeFinanceRedFlag(token, payload) {
       subSheet.getRange(rowIdx, 7).setValue(nextStatus);
       subSheet.getRange(rowIdx, 12).setValue(nowStr);
     }
+    const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
+    if (mtObj) {
+      mtTitle = mtObj.seq_no + '. ' + mtObj.title;
+      folderUrl = mtObj.drive_folder_url || '';
+    }
   }
 
-  // แจ้ง LINE กลับถึงผู้ขอเบิก/คนขับทราบด้วย (ถ้ามี LINE User ID)
-  try {
-    const s = getSettingsMap_();
-    const chTok = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
-    if (chTok && requester) {
-      const reqStaff = getSheetObjects_(SHEETS.STAFF).find(x => isTrue_(x.is_active) && String(x.name || '').trim() === requester && x.line_user_id);
-      if (reqStaff) {
-        sendLinePush_(chTok, String(reqStaff.line_user_id).trim(), [{
-          type: 'text',
-          text: (actionStep === 'โอนเงินเรียบร้อย' ? '🏦 โอนเงินเรียบร้อยแล้วครับ!' : '✅ อนุมัติซื้ออะไหล่/เติมน้ำมันเรียบร้อยแล้วครับ!') +
-            '\n📝 รายละเอียด: ' + noteText +
-            '\n👤 ดำเนินการโดย: ' + user.name
-        }]);
+  // แจ้ง LINE กลับถึงผู้ขอเบิก/คนขับ + แจ้ง Admin ทุกคน (เว้นกรณีผู้ใช้ติ๊กเคลียร์เงียบๆ)
+  if (!silent) {
+    try {
+      const s = getSettingsMap_();
+      const chTok = String(s['LINE_CHANNEL_TOKEN'] || '').trim();
+      if (chTok) {
+        const psLiffId = String(s['PHOTO_STAMP_LIFF_ID'] || '').trim();
+        const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(x => isTrue_(x.is_active) && isValidLineTargetId_(x.line_user_id));
+        const reqStaff = requester ? activeStaff.find(x => String(x.name || '').trim() === requester) : null;
+        const actorStaff = activeStaff.find(x => String(x.name || '').trim() === String(user.name || '').trim());
+        const actorUid = actorStaff ? String(actorStaff.line_user_id).trim() : '';
+
+        let staffQuickAction = null;
+        if (!isReject && psLiffId) {
+          const liffBase = 'https://liff.line.me/' + encodeURIComponent(psLiffId);
+          const taskQ = (!isGeneral && p.task_id) ? ('&taskId=' + encodeURIComponent(String(p.task_id))) : '';
+          if (isApprove) {
+            staffQuickAction = {
+              label: '💸 โอนเงินมาหน่อย (ส่งมิเตอร์/QR)',
+              uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('โอนเงินมาหน่อย') + taskQ,
+              color: '#b45309'
+            };
+          } else {
+            staffQuickAction = {
+              label: '📦 รับของ / แนบใบเสร็จแล้ว',
+              uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('รับของเรียบร้อย') + taskQ,
+              color: '#15803d'
+            };
+          }
+        }
+
+        const baseFlex = {
+          title: isReject ? ('❌ ' + actionStep) : (isApprove ? '✅ อนุมัติซื้อ/เติมน้ำมันแล้ว' : '🏦 โอนเงินเรียบร้อยแล้ว'),
+          mainTaskTitle: mtTitle,
+          taskDesc: taskDesc,
+          jobCode: taskJobCode,
+          assignee: requester || '-',
+          status: actionStep,
+          statusTag: actionStep,
+          note: noteText,
+          updatedBy: user.name,
+          folderUrl: folderUrl,
+          isFinance: true
+        };
+        const plainCard = buildStatusResponseFlex_(baseFlex);
+        const staffCard = staffQuickAction
+          ? buildStatusResponseFlex_(Object.assign({}, baseFlex, { quickAction: staffQuickAction }))
+          : plainCard;
+
+        const sentUids = new Set();
+        if (reqStaff) {
+          const reqUid = String(reqStaff.line_user_id).trim();
+          const reqRole = String(reqStaff.role || '').trim().toUpperCase();
+          const cardForReq = (reqRole === 'ADMIN' || reqRole === 'SUPERVISOR') ? plainCard : staffCard;
+          try { sendLinePush_(chTok, reqUid, [cardForReq]); sentUids.add(reqUid); } catch (e) {}
+        }
+        // แจ้ง Admin ที่ใช้งานอยู่ทุกคนทราบผลด้วยเสมอ (ไม่ส่งซ้ำคนกดหรือผู้ขอ)
+        activeStaff.forEach(stf => {
+          if (String(stf.role || '').trim().toUpperCase() !== 'ADMIN') return;
+          const aUid = String(stf.line_user_id).trim();
+          if (aUid === actorUid || sentUids.has(aUid)) return;
+          try { sendLinePush_(chTok, aUid, [plainCard]); sentUids.add(aUid); } catch (e) {}
+        });
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
 
   invalidateStaffWorkloadCache_();
-  return { success: true };
+  return { success: true, action: act, actionStep: actionStep };
 }
 
 /**
