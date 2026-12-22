@@ -4690,6 +4690,35 @@ function submitLiffAdvancePlan(payload) {
   });
 }
 
+/** RPC สำหรับหน้าเว็บแอป: สร้าง/เสนอแผนงานล่วงหน้า (ADMIN สร้างทันที, SUPERVISOR ส่งขออนุมัติ Admin + ตัดรอบ 21:00) */
+function submitWebAdvancePlan(token, payload) {
+  const user = requireAuth_(token, 'SUPERVISOR');
+  const p = payload || {};
+  let actorLineUid = '';
+  try {
+    const actorStaff = getSheetObjects_(SHEETS.STAFF).find(
+      s => isTrue_(s.is_active) && String(s.name || '').trim() === String(user.name || '').trim() && s.line_user_id
+    );
+    if (actorStaff) actorLineUid = String(actorStaff.line_user_id || '').trim();
+  } catch (e) {}
+
+  return createAdvancePlanCore_({
+    mainTaskId: p.mainTaskId,
+    newMainTaskTitle: p.newMainTaskTitle || '',
+    description: p.description,
+    jobCode: p.jobCode,
+    scheduledDate: p.scheduledDate,
+    location: p.location,
+    remarks: p.remarks,
+    priority: p.priority || 'ปกติ',
+    assignees: p.assignees || [],
+    actorRole: user.role,
+    actorName: user.name || (user.role === 'ADMIN' ? 'Admin' : 'หัวหน้างาน'),
+    actorLineUserId: actorLineUid,
+    chatId: ''
+  });
+}
+
 /**
  * ฟังก์ชันกลางสำหรับสร้างแผนงานล่วงหน้า (ใช้ร่วมกันทั้ง LiffPicker และ PhotoStamp LIFF ?tab=PLAN)
  * - สิทธิ์ ADMIN: สร้างใบงานจริงทันที (สถานะ "รอดำเนินการ") ไม่ต้องรออนุมัติ และยิงการ์ดงานเข้า LINE ช่างเลย!

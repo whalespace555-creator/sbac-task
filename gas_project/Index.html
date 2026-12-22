@@ -209,6 +209,8 @@
             <span class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">สั่งงาน:</span>
             <button id="btnNewJobTop" onclick="openSubTaskModal('')"
               class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow transition">🆕 เปิดงานใหม่</button>
+            <button id="btnAdvancePlanTop" onclick="openAdvancePlanModal()"
+              class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📅 แผนงานล่วงหน้า</button>
             <button id="btnOpenProjects" onclick="openProjectsModal()"
               class="hidden px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🏗️ โครงการ</button>
             <button onclick="openRoutineModal()"
@@ -1948,6 +1950,8 @@
       document.getElementById('btnAddMainTask').classList.toggle('hidden', !isManager);
       const newJobBtn = document.getElementById('btnNewJobTop');
       if (newJobBtn) newJobBtn.classList.toggle('hidden', !isManager);
+      const advPlanBtn = document.getElementById('btnAdvancePlanTop');
+      if (advPlanBtn) advPlanBtn.classList.toggle('hidden', !isManager);
       const prjBtn = document.getElementById('btnOpenProjects');
       if (prjBtn) prjBtn.classList.toggle('hidden', !(isManager && STATE.projectsEnabled && typeof openProjectsModal === 'function'));
       const tsBtn = document.getElementById('btnOpenTechStock');
@@ -4143,6 +4147,196 @@
         });
       } catch (err) {
         Swal.fire('ไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function openAdvancePlanModal() {
+      const isAdmin = STATE.user && STATE.user.role === 'ADMIN';
+      const activeMain = (STATE.mainTasks || []).filter(m => m.is_active !== false);
+      const tomorrow = new Date(Date.now() + 86400000);
+      const ymd = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0');
+      const selectedPlanStaff = [];
+      const presets = STATE.presetLocations || [];
+      const teams = (STATE.teams || []).filter(t => t.is_active !== false);
+      const staffNames = (STATE.staffList || []).map(s => s.name).filter(Boolean);
+
+      const mtOptionsHtml = activeMain.map(m =>
+        `<option value="${escapeAttr(m.main_task_id)}">${escapeHtml(m.seq_no + '. ' + m.title)}</option>`
+      ).join('') + '<option value="__NEW__">➕ สร้างงานหลักใหม่...</option>';
+
+      const roleBannerHtml = isAdmin
+        ? '<div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs mb-3">🛡️ <b>สิทธิ์ Admin:</b> สร้างใบงานและส่งการ์ดมอบหมายเข้า LINE ช่างทันที (ไม่ต้องรออนุมัติ)</div>'
+        : '<div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs mb-3">👑 <b>สิทธิ์หัวหน้างาน:</b> ส่งคำขออนุมัติไปที่ Admin ทาง LINE (หากไม่มีการกดภายในเวลาตัดรอบ ระบบจะอนุมัติและส่งให้ช่างอัตโนมัติ)</div>';
+
+      const formHtml = `
+        <div class="text-left space-y-3 text-sm max-h-[68vh] overflow-y-auto pr-1">
+          ${roleBannerHtml}
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">📂 งานหลัก <span class="text-rose-600">*</span></label>
+            <select id="advPlanMainTask" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">${mtOptionsHtml}</select>
+            <input id="advPlanNewMt" type="text" class="hidden mt-1.5 w-full px-3 py-2 border border-indigo-300 rounded-lg text-sm" placeholder="✏️ พิมพ์ชื่องานหลักใหม่...">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">📝 รายละเอียดงานที่จะมอบหมาย <span class="text-rose-600">*</span></label>
+            <textarea id="advPlanDesc" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" placeholder="เช่น ล้างแอร์ห้องประชุมชั้น 2, เปลี่ยนหลอดไฟหน้าอาคาร..."></textarea>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">📅 วันที่ปฏิบัติงาน <span class="text-rose-600">*</span></label>
+              <input id="advPlanDate" type="date" value="${ymd}" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">⚡ ความเร่งด่วน</label>
+              <select id="advPlanPriority" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                <option value="ปกติ">ปกติ</option>
+                <option value="ด่วน">ด่วน</option>
+                <option value="ด่วนมาก">ด่วนมาก</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">🏷️ รหัสงาน (เว้นว่าง=อัตโนมัติ)</label>
+              <input id="advPlanJobCode" type="text" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm uppercase" placeholder="สร้างอัตโนมัติ">
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">📍 สถานที่</label>
+            <input id="advPlanLoc" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="ระบุสถานที่ หรือแตะเลือกด้านล่าง">
+            ${presets.length ? `<div id="advPlanLocChips" class="flex flex-wrap gap-1 mt-1.5">${presets.map(loc =>
+              `<button type="button" data-loc="${escapeAttr(loc)}" class="adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-indigo-100 text-slate-700 border border-slate-200">${escapeHtml(loc)}</button>`
+            ).join('')}</div>` : ''}
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">👷 มอบหมายช่าง / ทีมช่าง <span class="font-normal text-slate-400">(คนแรกที่เลือก = หัวหน้าชุด ⭐)</span></label>
+            ${teams.length ? `<div class="flex flex-wrap gap-1 mb-1.5">${teams.map(t =>
+              `<button type="button" data-team="${escapeAttr(t.team_id)}" class="adv-team-chip px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300">🤝 ${escapeHtml(t.team_name)}</button>`
+            ).join('')}</div>` : ''}
+            <div id="advPlanStaffChips" class="flex flex-wrap gap-1.5">${staffNames.map(nm =>
+              `<button type="button" data-staff="${escapeAttr(nm)}" class="adv-staff-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300">${escapeHtml(nm)}</button>`
+            ).join('')}</div>
+            <div id="advPlanSelectedSummary" class="text-[11px] text-indigo-700 font-semibold mt-1">ยังไม่ระบุช่าง</div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">💬 หมายเหตุ (ไม่บังคับ)</label>
+            <input id="advPlanRemarks" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="รายละเอียดเพิ่มเติม เช่น อุปกรณ์ที่ต้องเตรียม...">
+          </div>
+        </div>
+      `;
+
+      const renderStaffState = () => {
+        document.querySelectorAll('#advPlanStaffChips .adv-staff-chip').forEach(btn => {
+          const nm = btn.getAttribute('data-staff');
+          const pos = selectedPlanStaff.indexOf(nm);
+          if (pos > -1) {
+            btn.className = 'adv-staff-chip px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white border border-indigo-700 shadow-sm';
+            btn.textContent = (pos === 0 ? '⭐ ' : '✓ ') + nm;
+          } else {
+            btn.className = 'adv-staff-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300';
+            btn.textContent = nm;
+          }
+        });
+        const sumEl = document.getElementById('advPlanSelectedSummary');
+        if (sumEl) {
+          sumEl.textContent = selectedPlanStaff.length
+            ? 'ทีมที่เลือก: ' + selectedPlanStaff.map((n, i) => (i === 0 ? '⭐ ' + n : n)).join(', ')
+            : 'ยังไม่ระบุช่าง (สามารถเว้นว่างได้)';
+        }
+      };
+
+      const res = await Swal.fire({
+        title: '📅 ส่งแผนมอบหมายงานล่วงหน้า',
+        html: formHtml,
+        width: 'min(96vw, 660px)',
+        showCancelButton: true,
+        confirmButtonColor: isAdmin ? '#059669' : '#4f46e5',
+        confirmButtonText: isAdmin ? '🚀 สร้างและมอบหมายทันที' : '📤 ส่งแผนงานขออนุมัติ Admin',
+        cancelButtonText: 'ยกเลิก',
+        didOpen: () => {
+          const mtSel = document.getElementById('advPlanMainTask');
+          const newMtIn = document.getElementById('advPlanNewMt');
+          if (mtSel && newMtIn) {
+            mtSel.addEventListener('change', () => {
+              newMtIn.classList.toggle('hidden', mtSel.value !== '__NEW__');
+              if (mtSel.value === '__NEW__') newMtIn.focus();
+            });
+          }
+          document.querySelectorAll('.adv-loc-chip').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const locIn = document.getElementById('advPlanLoc');
+              if (locIn) locIn.value = btn.getAttribute('data-loc') || '';
+            });
+          });
+          document.querySelectorAll('.adv-staff-chip').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const nm = btn.getAttribute('data-staff');
+              const pos = selectedPlanStaff.indexOf(nm);
+              if (pos > -1) selectedPlanStaff.splice(pos, 1);
+              else selectedPlanStaff.push(nm);
+              renderStaffState();
+            });
+          });
+          document.querySelectorAll('.adv-team-chip').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const tid = btn.getAttribute('data-team');
+              const tm = teams.find(t => t.team_id === tid);
+              if (!tm) return;
+              const members = String(tm.members || '').split(',').map(x => x.trim()).filter(Boolean);
+              selectedPlanStaff.length = 0;
+              members.forEach(m => { if (selectedPlanStaff.indexOf(m) === -1) selectedPlanStaff.push(m); });
+              renderStaffState();
+            });
+          });
+        },
+        preConfirm: () => {
+          const mtVal = (document.getElementById('advPlanMainTask') || {}).value || '';
+          const newMtVal = ((document.getElementById('advPlanNewMt') || {}).value || '').trim();
+          const descVal = ((document.getElementById('advPlanDesc') || {}).value || '').trim();
+          const dateVal = (document.getElementById('advPlanDate') || {}).value || '';
+          if (mtVal === '__NEW__' && !newMtVal) {
+            Swal.showValidationMessage('กรุณาพิมพ์ชื่องานหลักใหม่');
+            return false;
+          }
+          if (!descVal) {
+            Swal.showValidationMessage('กรุณากรอกรายละเอียดงานที่จะมอบหมาย');
+            return false;
+          }
+          if (!dateVal) {
+            Swal.showValidationMessage('กรุณาเลือกวันที่ปฏิบัติงาน');
+            return false;
+          }
+          return {
+            mainTaskId: mtVal === '__NEW__' ? '' : mtVal,
+            newMainTaskTitle: mtVal === '__NEW__' ? newMtVal : '',
+            description: descVal,
+            scheduledDate: dateVal,
+            priority: (document.getElementById('advPlanPriority') || {}).value || 'ปกติ',
+            jobCode: ((document.getElementById('advPlanJobCode') || {}).value || '').trim(),
+            location: ((document.getElementById('advPlanLoc') || {}).value || '').trim(),
+            remarks: ((document.getElementById('advPlanRemarks') || {}).value || '').trim(),
+            assignees: selectedPlanStaff.slice()
+          };
+        }
+      });
+
+      if (!res.isConfirmed || !res.value) return;
+      try {
+        showLoader(isAdmin ? 'กำลังสร้างแผนและส่งแจ้งเตือนเข้า LINE ช่าง...' : 'กำลังส่งแผนงานล่วงหน้าขออนุมัติ Admin...');
+        const out = await callServer('submitWebAdvancePlan', STATE.token, res.value);
+        await loadDashboard();
+        Swal.fire({
+          icon: 'success',
+          title: out && out.autoApproved ? '🚀 สร้างและมอบหมายแผนงานทันที!' : '📤 ส่งแผนงานขออนุมัติแล้ว!',
+          html: `<div class="text-sm text-slate-700 space-y-1">
+            <div>🏷️ รหัสงาน: <b>${escapeHtml((out && out.jobCode) || '-')}</b></div>
+            <div>👷 ทีมช่าง: <b>${escapeHtml((out && out.assigneeDisplay) || 'ยังไม่ระบุ')}</b></div>
+            ${out && out.autoApproved
+              ? '<div class="text-emerald-700 font-semibold mt-1">ส่งการ์ดงานเข้า LINE ช่างเรียบร้อยแล้วครับ</div>'
+              : `<div class="text-indigo-700 font-semibold mt-1">ส่งให้ Admin พิจารณาทาง LINE แล้ว (ตัดรอบอัตโนมัติ: ${escapeHtml((out && out.cutoffAt) || '-')})</div>`}
+          </div>`
+        });
+      } catch (err) {
+        Swal.fire('ส่งแผนงานไม่สำเร็จ', err.message, 'error');
       } finally {
         hideLoader();
       }
