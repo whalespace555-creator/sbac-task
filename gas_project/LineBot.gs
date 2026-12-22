@@ -1030,7 +1030,9 @@ function handleLinePostback_(channelToken, ev) {
 
     const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
     const mtTitle = mtObj ? (mtObj.seq_no + '. ' + mtObj.title) : (mainTaskId || 'การเบิกเงิน / ซื้ออะไหล่');
-    const resultCard = buildStatusResponseFlex_({
+    const settingsMapPa = getSettingsMap_();
+    const psLiffIdPa = String(settingsMapPa['PHOTO_STAMP_LIFF_ID'] || '').trim();
+    const baseResultParams = {
       title: approved ? '✅ อนุมัติซื้ออะไหล่แล้ว' : '❌ ไม่อนุมัติคำขอซื้ออะไหล่',
       mainTaskTitle: mtTitle,
       taskDesc: taskDesc,
@@ -1042,25 +1044,50 @@ function handleLinePostback_(channelToken, ev) {
       updatedBy: approverName,
       folderUrl: mtObj ? (mtObj.drive_folder_url || '') : '',
       isFinance: true
-    });
+    };
+    const resultCard = buildStatusResponseFlex_(baseResultParams);
+    const staffResultCard = (approved && psLiffIdPa)
+      ? buildStatusResponseFlex_(Object.assign({}, baseResultParams, {
+        quickAction: {
+          label: '💸 โอนเงินมาหน่อย (ส่งมิเตอร์/QR)',
+          uri: 'https://liff.line.me/' + encodeURIComponent(psLiffIdPa) + '?tab=FINANCE&finTag=' + encodeURIComponent('โอนเงินมาหน่อย') + '&taskId=' + encodeURIComponent(taskId),
+          color: '#b45309'
+        }
+      }))
+      : resultCard;
 
     sendLineReply_(channelToken, replyToken, [resultCard]);
+    const activeStaffAll = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+    const managerUidSet = {};
+    activeStaffAll.forEach(s => {
+      const r = String(s.role || '').trim().toUpperCase();
+      if (r === 'ADMIN' || r === 'SUPERVISOR') managerUidSet[String(s.line_user_id).trim()] = true;
+    });
+
     const pushTargets = new Set();
-    if (requesterLineId && isValidLineTargetId_(requesterLineId) && requesterLineId !== chatId) {
+    if (requesterLineId && isValidLineTargetId_(requesterLineId) && String(requesterLineId).trim() !== String(chatId).trim()) {
       pushTargets.add(String(requesterLineId).trim());
     }
+    // แจ้ง Admin ทุกคนด้วยเสมอเมื่อหัวหน้างานกดอนุมัติ/ไม่อนุมัติซื้ออะไหล่ (ไม่ส่งซ้ำหาก Admin เป็นคนกดเอง)
+    activeStaffAll.forEach(s => {
+      if (String(s.role || '').trim().toUpperCase() === 'ADMIN') {
+        const aUid = String(s.line_user_id).trim();
+        if (aUid !== String(chatId).trim()) pushTargets.add(aUid);
+      }
+    });
     const taskAssigner = taskRowFound ? resolveTaskAssignerName_(taskRowFound, taskId) : '';
     if (taskAssigner) {
-      const supMatch = getSheetObjects_(SHEETS.STAFF).find(s =>
-        isTrue_(s.is_active) && String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' &&
-        String(s.name || '').trim() === taskAssigner && isValidLineTargetId_(s.line_user_id)
+      const supMatch = activeStaffAll.find(s =>
+        String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' &&
+        String(s.name || '').trim() === taskAssigner
       );
-      if (supMatch && String(supMatch.line_user_id).trim() !== chatId) {
+      if (supMatch && String(supMatch.line_user_id).trim() !== String(chatId).trim()) {
         pushTargets.add(String(supMatch.line_user_id).trim());
       }
     }
     pushTargets.forEach(uid => {
-      try { sendLinePush_(channelToken, uid, [resultCard]); } catch (e) {}
+      const cardToSend = managerUidSet[uid] ? resultCard : staffResultCard;
+      try { sendLinePush_(channelToken, uid, [cardToSend]); } catch (e) {}
     });
     return;
   }

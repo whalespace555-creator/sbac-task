@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.4.0</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.4.1</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -1039,10 +1039,10 @@
         </div>
         <div id="finTargetStaffCard" class="card hidden" style="border-color:#a855f7;background:#faf5ff;">
           <h2 class="card-title" style="color:#581c87;">
-            <span>👤 ส่งแจ้งกลับถึงคนขับ / ช่าง (ไม่ผูกใบงาน)</span>
+            <span>👤 ส่งแจ้งกลับถึงคนขับ / ช่าง (ไม่ผูกใบงาน) <span style="color:#dc2626;">*</span></span>
           </h2>
           <div style="font-size:12px;color:#6b21a8;margin-bottom:6px;">
-            แตะเลือกชื่อผู้รับแจ้งเพื่อให้ LINE เด้งการ์ด/สลิปตรงเข้าห้องแชตของคนขับหรือช่างคนนั้นทันที
+            <b>บังคับเลือกอย่างน้อย 1 คน</b> เพื่อให้ LINE เด้งการ์ด/สลิปตรงเข้าห้องแชตของคนขับหรือช่างคนนั้นทันที
           </div>
           <div id="finTargetStaffChips" class="chips-wrap"></div>
         </div>
@@ -1220,7 +1220,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
-    const APP_VERSION = "v4.4.0";
+    const APP_VERSION = "v4.4.1";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {
@@ -1857,11 +1857,12 @@
         }
       }
 
-      // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&target=ชื่อคนขับ
+      // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&taskId=...&target=ชื่อคนขับ
       if (STATE.mode === "FINANCE") {
         const finTag = String(getUrlParamAny("finTag") || "").trim();
         const target = String(getUrlParamAny("target") || "").trim();
-        if (!finTag && !target) return;
+        const taskIdParam = String(getUrlParamAny("taskId") || "").trim();
+        if (!finTag && !target && !taskIdParam) return;
         if (finTag && !STATE.urlPrefillApplied) {
           const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
           if (allowed.some(b => b.tag === finTag)) {
@@ -1869,12 +1870,21 @@
             STATE.urlPrefillApplied = true;
           }
         }
+        if (taskIdParam && !STATE.urlTaskPrefillApplied) {
+          const foundTask = (STATE.openTasks || []).find(t => String(t.task_id) === taskIdParam);
+          if (foundTask) {
+            STATE.selectedTask = foundTask;
+            STATE.urlTaskPrefillApplied = true;
+          }
+        }
         if (target && !STATE.urlFinTargetApplied) {
           STATE.finTargetStaff = [target];
           STATE.urlFinTargetApplied = true;
         }
         renderStatusButtons();
+        renderTaskList("FINANCE");
         renderFinTargetStaffChips();
+        updateSendButtonState();
       }
     }
 
@@ -2228,6 +2238,7 @@
       if (pos > -1) STATE.finTargetStaff.splice(pos, 1);
       else STATE.finTargetStaff.push(nm);
       renderFinTargetStaffChips();
+      updateSendButtonState();
     }
 
     function onScheduledAtChange() {
@@ -2674,7 +2685,9 @@
         const otWin = isAttendanceClockOutInOtWindow();
         valid = valid && Boolean(STATE.selectedStatus) && (!otWin || Boolean(STATE.otClaimType));
       } else if (STATE.mode === "FINANCE") {
-        valid = valid && Boolean(STATE.selectedStatus);
+        const needsTargetStaff = isSupOrAdmin() && !STATE.selectedTask &&
+          (STATE.selectedStatus === "อนุมัติให้ซื้อของ/เติมน้ำมัน" || STATE.selectedStatus === "โอนเงินเรียบร้อย");
+        valid = valid && Boolean(STATE.selectedStatus) && (!needsTargetStaff || (STATE.finTargetStaff && STATE.finTargetStaff.length > 0));
       }
       btn.disabled = !valid;
 

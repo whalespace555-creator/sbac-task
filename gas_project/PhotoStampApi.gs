@@ -137,6 +137,9 @@ function psGetSharedBootstrapBundle_() {
     mainTasks.sort((a, b) => a.seq_no - b.seq_no);
   }
 
+  const cleanCodePrefix = String(settings['CODE_PREFIX'] || 'SB').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SB';
+  const jobCodeRx = new RegExp('^' + cleanCodePrefix + '(\\d+)$');
+
   // 2) SubTasks (1 single-pass read -> openTasks + workloadMap + suggestedJobCode พร้อมกันในรอบเดียว!)
   const openTasks = [];
   const workloadMap = {};
@@ -153,7 +156,7 @@ function psGetSharedBootstrapBundle_() {
       const r = subData[i];
       if (colJobCode > -1) {
         const jcRaw = String(r[colJobCode] || '').trim().toUpperCase();
-        const jm = jcRaw.match(/^J(\d+)$/);
+        const jm = jcRaw.match(jobCodeRx);
         if (jm) maxJobNum = Math.max(maxJobNum, Number(jm[1]));
       }
       const mtId = String(r[1] || '').trim();
@@ -254,7 +257,6 @@ function psGetSharedBootstrapBundle_() {
     }
   } catch (e) {}
 
-  const cleanCodePrefix = String(settings['CODE_PREFIX'] || 'SB').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SB';
   const bundle = {
     orgName: settings['ORG_NAME'] || 'ระบบติดตามงาน',
     codePrefix: cleanCodePrefix,
@@ -270,7 +272,7 @@ function psGetSharedBootstrapBundle_() {
     linkedStaff: linkedStaff,
     teams: teams,
     presetLocations: getPresetLocations_(settings),
-    suggestedJobCode: 'J' + padZero_(maxJobNum + 1, 2),
+    suggestedJobCode: cleanCodePrefix + padZero_(maxJobNum + 1, 2),
     planCutoffTime: String(settings['PLAN_AUTO_APPROVE_TIME'] || '21:00').trim(),
     workEnd: normalizeSettingTimeHHmm_(settings['WORK_END_TIME'], '') || '17:00',
     workplaceLat: settings['WORKPLACE_LAT'] || '',
@@ -367,7 +369,7 @@ function psHandleBootstrap_(body, bundle, actor) {
     presetLocations: bundle.presetLocations || getPresetLocations_(),
     staffList: bundle.linkedStaff || [],
     teams: bundle.teams || [],
-    suggestedJobCode: bundle.suggestedJobCode || 'J01',
+    suggestedJobCode: bundle.suggestedJobCode || ((bundle.codePrefix || 'SB') + '01'),
     planCutoffTime: bundle.planCutoffTime || '21:00',
     workEnd: bundle.workEnd || '17:00',
     maxPhotos: PS_MAX_PHOTOS_DEFAULT,
@@ -1006,11 +1008,16 @@ function psHandleComplete_(body, settings, actor) {
     }
 
     // ------------------------------------------------------------------------
-    // MODE C: FINANCE (ทั่วไป/เติมน้ำมัน ไม่ผูกงาน — รองรับระบุคนขับปลายทาง + ปุ่มลัด Admin + ส่งหลายรูปมิเตอร์/QR!)
+    // MODE C: FINANCE (ทั่วไป/เติมน้ำมัน ไม่ผูกงาน — รองรับระบุคนขับปลายทาง + auto-fallback หาคนขอโอนล่าสุด + ปุ่มลัดครบ!)
     // ------------------------------------------------------------------------
     else if (mode === 'FINANCE' && !psLimit_(body.taskId, 64)) {
       const folderInfo = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
-      const targetStaffStr = formatAssignees_(body.targetStaff || []);
+      let targetStaffStr = formatAssignees_(body.targetStaff || []);
+      // หากหัวหน้างาน/Admin กด "โอนเงินเรียบร้อย" หรือ "อนุมัติ" โดยลืมติ๊กชื่อคนรับ ให้ดึงชื่อผู้ขอโอน/ขอซื้อล่าสุดจาก TaskLogs ให้อัตโนมัติ!
+      if (!targetStaffStr && (statusTag === 'โอนเงินเรียบร้อย' || statusTag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน')) {
+        const latestReq = psFindLatestFinanceRequester_('FINANCE', actor.staffName);
+        if (latestReq) targetStaffStr = latestReq;
+      }
       const logTargetSuffix = targetStaffStr ? (' [แจ้งถึง: ' + targetStaffStr + ']') : '';
       taskLogSheet.appendRow([
         'LOG-PSF-' + tsCode, 'FINANCE', 'FINANCE', statusTag || 'การเบิกเงิน', statusTag || 'การเบิกเงิน',
@@ -1153,6 +1160,20 @@ function psHandleComplete_(body, settings, actor) {
         const shouldPushAssignees = isFinAction
           ? (statusTag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || statusTag === 'โอนเงินเรียบร้อย')
           : (statusTag === 'กำลังทำงาน' || statusTag === 'ปิดงาน' || statusTag === 'ยกเลิกงาน');
+        // กรณีอนุมัติ/โอนเงินที่ผูกกับใบงาน: รวมทั้งช่างผู้รับผิดชอบ (assignee) + ผู้ขอเบิก/ขอโอนล่าสุดจาก TaskLogs เพื่อไม่ให้ตกหล่น!
+        let notifyAssigneeList = parseAssignees_(taskRow[4] || '');
+        if (isFinAction && shouldPushAssignees) {
+          const latestReq = psFindLatestFinanceRequester_(taskId, actor.staffName);
+          if (latestReq && notifyAssigneeList.indexOf(latestReq) === -1) {
+            notifyAssigneeList.push(latestReq);
+          }
+          const extraTargets = Array.isArray(body.targetStaff) ? body.targetStaff : [];
+          extraTargets.forEach(tn => {
+            const c = String(tn || '').trim();
+            if (c && notifyAssigneeList.indexOf(c) === -1) notifyAssigneeList.push(c);
+          });
+        }
+        const effectiveAssigneeStr = notifyAssigneeList.length ? formatAssignees_(notifyAssigneeList) : (taskRow[4] || actor.staffName);
         notifyJob = {
           taskId: taskId,
           event: (isFinAction ? '💰 ' : '📷 ') + (statusTag || 'อัปเดตงาน') + ' (Photo Stamp ' + received + ' รูป)',
@@ -1161,7 +1182,7 @@ function psHandleComplete_(body, settings, actor) {
           jobCode: jobCode,
           location: taskRow[19] || '',
           dueDate: taskRow[8] ? String(taskRow[8]).slice(0, 10) : '',
-          assignee: taskRow[4] || actor.staffName,
+          assignee: effectiveAssigneeStr,
           status: isFinAction ? statusTag : (newStatus + ' (' + newProgress + '%)'),
           statusTag: statusTag || newStatus,
           note: finalNote,
@@ -1554,4 +1575,42 @@ function psJson_(obj) {
 
 function psErr_(code, message) {
   return psJson_({ ok: false, error: code, message: message });
+}
+
+/**
+ * ค้นหาชื่อช่าง/พนักงานคนล่าสุดที่ส่งคำขอซื้ออะไหล่หรือขอโอนเงินสำหรับงาน (หรือ 'FINANCE' ทั่วไป)
+ * เพื่อใช้เป็นตัวสำรองอัตโนมัติเวลาหัวหน้างาน/Admin กดอนุมัติหรือโอนเงินเรียบร้อยแล้วส่งกลับเข้า LINE ช่างไม่ตกหล่น
+ */
+function psFindLatestFinanceRequester_(taskIdOrFinance, excludeActorName) {
+  try {
+    const targetId = String(taskIdOrFinance || '').trim();
+    if (!targetId) return '';
+    const excl = String(excludeActorName || '').trim().toLowerCase();
+    const logs = getSheetObjects_(SHEETS.TASK_LOGS) || [];
+    const reqTypes = {
+      'โอนเงินมาหน่อย': true,
+      'ขอซื้ออะไหล่': true,
+      'ขอซื้ออะไหล่/เติมน้ำมัน': true,
+      'ขอเบิกเงิน': true
+    };
+    const maxAgeMs = (targetId === 'FINANCE') ? (14 * 24 * 60 * 60 * 1000) : 0;
+    const nowMs = Date.now();
+    for (let i = logs.length - 1; i >= 0; i--) {
+      const r = logs[i];
+      if (!r || String(r.task_id || '').trim() !== targetId) continue;
+      const st = String(r.step_type || r.status_after || '').trim();
+      if (!reqTypes[st]) continue;
+      const who = String(r.updated_by || '').trim();
+      if (!who) continue;
+      if (excl && who.toLowerCase() === excl) continue;
+      if (maxAgeMs > 0 && typeof parseLogTimeMs_ === 'function') {
+        const ts = parseLogTimeMs_(r.timestamp);
+        if (ts > 0 && (nowMs - ts) > maxAgeMs) break;
+      }
+      return who;
+    }
+  } catch (e) {
+    Logger.log('psFindLatestFinanceRequester_ error: ' + e.message);
+  }
+  return '';
 }

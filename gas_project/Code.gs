@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.4.0';
+const APP_VERSION = 'v4.4.1';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -3143,6 +3143,46 @@ function sendNotification_(info) {
           color: '#15803d'
         };
       }
+    } else if (isFinance && psLiffId) {
+      const liffBase = 'https://liff.line.me/' + encodeURIComponent(psLiffId);
+      const finHint = (String(info.statusTag || '') + ' ' + String(info.status || '')).trim();
+      const hasTask = Boolean(cleanTaskId && cleanTaskId !== 'FINANCE');
+      const taskQ = hasTask ? ('&taskId=' + encodeURIComponent(cleanTaskId)) : '';
+      const requesterName = String(info.updatedBy || info.assignee || '').trim();
+      const targetQ = (!hasTask && requesterName) ? ('&target=' + encodeURIComponent(requesterName)) : '';
+
+      const isReqTransfer = Boolean(info.isTransferRequest || finHint.includes('โอนเงินมาหน่อย'));
+      const isTransferDone = !isReqTransfer && finHint.includes('โอนเงินเรียบร้อย');
+      const isReqBuy = !isReqTransfer && !isTransferDone && finHint.includes('ขอซื้ออะไหล่');
+      const isApprovedBuy = !isReqBuy && !isReqTransfer && !isTransferDone && (finHint.includes('อนุมัติให้ซื้อ') || finHint.includes('อนุมัติซื้อ'));
+
+      if (!managerQuickAction && isReqBuy) {
+        managerQuickAction = {
+          label: '✅ อนุมัติซื้อ / เติมน้ำมัน',
+          uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('อนุมัติให้ซื้อของ/เติมน้ำมัน') + taskQ + targetQ,
+          color: '#5b21b6'
+        };
+      } else if (!managerQuickAction && isReqTransfer) {
+        managerQuickAction = {
+          label: '🏦 แนบสลิปโอนเงินเรียบร้อย',
+          uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('โอนเงินเรียบร้อย') + taskQ + targetQ,
+          color: '#10b981'
+        };
+      }
+
+      if (!staffQuickAction && isApprovedBuy) {
+        staffQuickAction = {
+          label: '💸 โอนเงินมาหน่อย (ส่งมิเตอร์/QR)',
+          uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('โอนเงินมาหน่อย') + taskQ,
+          color: '#b45309'
+        };
+      } else if (!staffQuickAction && isTransferDone) {
+        staffQuickAction = {
+          label: '📦 รับของ / แนบใบเสร็จแล้ว',
+          uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('รับของเรียบร้อย') + taskQ,
+          color: '#15803d'
+        };
+      }
     }
 
     const baseFlexParams = {
@@ -4094,19 +4134,26 @@ function normalizeJobCode_(raw) {
   return String(raw || '').replace(/[#\s]+/g, '').trim().toUpperCase();
 }
 
-function generateNextJobCode_() {
+function getCleanCodePrefix_(optSettings) {
+  const s = optSettings || getSettingsMap_();
+  return String(s['CODE_PREFIX'] || 'SB').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'SB';
+}
+
+function generateNextJobCode_(optSettings) {
   ensureSubTasksExtraColumns_();
+  const prefix = getCleanCodePrefix_(optSettings);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   let maxNum = 0;
+  const rx = new RegExp('^' + prefix + '(\\d+)$');
   if (sheet && sheet.getLastRow() > 1 && sheet.getLastColumn() >= 22) {
     const vals = sheet.getRange(2, 22, sheet.getLastRow() - 1, 1).getValues();
     for (let i = 0; i < vals.length; i++) {
-      const m = String(vals[i][0] || '').trim().toUpperCase().match(/^J(\d+)$/);
+      const m = String(vals[i][0] || '').trim().toUpperCase().match(rx);
       if (m) maxNum = Math.max(maxNum, Number(m[1]));
     }
   }
-  return 'J' + padZero_(maxNum + 1, 2);
+  return prefix + padZero_(maxNum + 1, 2);
 }
 
 /**
