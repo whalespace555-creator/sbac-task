@@ -141,7 +141,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.4.2</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.4.3</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -186,7 +186,7 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v4.4.2</span>
+                title="เวอร์ชันระบบ">v4.4.3</span>
             </div>
           </div>
         </div>
@@ -946,13 +946,13 @@
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono uppercase">
           </div>
         </div>
-        <!-- เลือกสถานที่ 10 แห่ง + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
+        <!-- เลือกสถานที่ได้หลายจุด + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน (ติ๊กเลือก Tag หรือเลือก "อื่นๆ"
-            เพื่อระบุเอง)</label>
+          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน <span class="font-normal text-slate-500">(แตะเลือกได้มากกว่า 1 จุด หรือกด "อื่นๆ" เพื่อพิมพ์เพิ่ม)</span></label>
           <div id="stLocationTagsWrap" class="flex flex-wrap gap-1.5"></div>
+          <div id="stSelectedLocSummary" class="text-[11px] font-semibold text-sky-700 hidden"></div>
           <input id="stCustomLocation" type="text"
-            placeholder="ระบุสถานที่เพิ่มเติม (จะบันทึกเฉพาะงานนี้ ไม่เพิ่มเป็น Tag ถาวร)..."
+            placeholder="ระบุสถานที่เพิ่มเติม (หลายจุดคั่นด้วย , — บันทึกเฉพาะงานนี้)..."
             class="hidden w-full rounded-lg border border-sky-300 px-3 py-1.5 text-sm bg-white outline-none focus:ring-2 focus:ring-sky-500">
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200">
@@ -2027,7 +2027,7 @@
       const curLoc = fLoc.value;
       const allLocs = Array.from(new Set([
         ...(STATE.presetLocations || []),
-        ...STATE.subTasks.map(t => String(t.location || '').trim()).filter(Boolean)
+        ...STATE.subTasks.flatMap(t => parseLocations(t.location))
       ]));
       fLoc.innerHTML = '<option value="">📍 ทุกสถานที่</option>' +
         allLocs.map(l => `<option value="${escapeAttr(l)}">📍 ${escapeHtml(l)}</option>`).join('');
@@ -2346,7 +2346,7 @@
       return STATE.subTasks.filter(t => {
         if (!STATE.showHiddenTasks && t.is_hidden) return false;
         if (mtId && t.main_task_id !== mtId) return false;
-        if (loc && String(t.location || '').trim() !== loc) return false;
+        if (loc && !hasLocation(t.location, loc)) return false;
         if (status && t.status !== status) return false;
         if (STATE.onlyMyTasks && !hasAssignee(t.assignee, STATE.user.name)) return false;
         if (assignee === '__UNASSIGNED__' && parseAssignees(t.assignee).length > 0) return false;
@@ -3035,47 +3035,84 @@
       renderSubTaskAssigneePicker();
     }
 
+    function parseLocations(raw) {
+      if (!raw) return [];
+      const arr = Array.isArray(raw) ? raw : String(raw).split(/[,，、\n]+/);
+      const seen = {};
+      const out = [];
+      for (const item of arr) {
+        const clean = String(item || '').trim().replace(/^📍\s*/, '').trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        if (!seen[k]) { seen[k] = true; out.push(clean); }
+      }
+      return out;
+    }
+
+    function hasLocation(rawLocation, targetLoc) {
+      if (!targetLoc) return true;
+      const t = String(targetLoc).trim().toLowerCase();
+      return parseLocations(rawLocation).some(l => l.toLowerCase() === t);
+    }
+
     function renderLocationTagPicker(currentLoc) {
       const presets = STATE.presetLocations || [];
-      const isOther = Boolean(currentLoc && !presets.includes(currentLoc));
-      STATE.selectedLocTag = isOther ? '__OTHER__' : (currentLoc || '');
-
-      const wrap = document.getElementById('stLocationTagsWrap');
-      const allBtns = [...presets.map(l => ({ val: l, label: '📍 ' + l })), { val: '__OTHER__', label: '✏️ อื่นๆ (ระบุเอง)' }];
-      wrap.innerHTML = allBtns.map(b => {
-        const active = STATE.selectedLocTag === b.val;
-        return `<button type="button" onclick="selectLocationTag('${escapeAttr(b.val)}')"
-          class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${active ? 'bg-sky-700 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'}">${escapeHtml(b.label)}</button>`;
-      }).join('');
+      const existing = parseLocations(currentLoc);
+      STATE.selectedLocations = existing.filter(l => presets.includes(l));
+      const customExtras = existing.filter(l => !presets.includes(l));
+      STATE.showCustomLocInput = customExtras.length > 0;
 
       const customInput = document.getElementById('stCustomLocation');
-      customInput.classList.toggle('hidden', !isOther);
-      customInput.value = isOther ? currentLoc : '';
+      customInput.classList.toggle('hidden', !STATE.showCustomLocInput);
+      customInput.value = customExtras.join(', ');
+      renderLocationTagButtons();
+    }
+
+    function renderLocationTagButtons() {
+      const presets = STATE.presetLocations || [];
+      const selected = STATE.selectedLocations || [];
+      const wrap = document.getElementById('stLocationTagsWrap');
+      const presetBtns = presets.map(l => {
+        const active = selected.includes(l);
+        return `<button type="button" onclick="selectLocationTag('${escapeAttr(l)}')"
+          class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${active ? 'bg-sky-700 text-white border-sky-700 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'}">${active ? '✓ ' : '📍 '}${escapeHtml(l)}</button>`;
+      });
+      const otherActive = Boolean(STATE.showCustomLocInput);
+      presetBtns.push(`<button type="button" onclick="selectLocationTag('__OTHER__')"
+        class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${otherActive ? 'bg-amber-600 text-white border-amber-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'}">✏️ เพิ่มอื่นๆ (ระบุเอง)</button>`);
+      wrap.innerHTML = presetBtns.join('');
+
+      const sumEl = document.getElementById('stSelectedLocSummary');
+      if (sumEl) {
+        if (selected.length > 0) {
+          sumEl.classList.remove('hidden');
+          sumEl.textContent = `เลือกแล้ว ${selected.length} จุด: ` + selected.join(', ');
+        } else {
+          sumEl.classList.add('hidden');
+        }
+      }
     }
 
     function selectLocationTag(val) {
-      const nextVal = (STATE.selectedLocTag === val) ? '' : val;
-      STATE.selectedLocTag = nextVal;
       const customInput = document.getElementById('stCustomLocation');
-      const isOther = nextVal === '__OTHER__';
-      customInput.classList.toggle('hidden', !isOther);
-      if (isOther) customInput.focus();
-      else customInput.value = '';
-
-      const presets = STATE.presetLocations || [];
-      const allBtns = [...presets.map(l => ({ val: l, label: '📍 ' + l })), { val: '__OTHER__', label: '✏️ อื่นๆ (ระบุเอง)' }];
-      document.getElementById('stLocationTagsWrap').innerHTML = allBtns.map(b => {
-        const active = STATE.selectedLocTag === b.val;
-        return `<button type="button" onclick="selectLocationTag('${escapeAttr(b.val)}')"
-          class="px-2.5 py-1 rounded-full text-xs font-semibold border transition ${active ? 'bg-sky-700 text-white border-sky-700' : 'bg-white text-slate-700 border-slate-300 hover:bg-sky-50'}">${escapeHtml(b.label)}</button>`;
-      }).join('');
+      if (val === '__OTHER__') {
+        STATE.showCustomLocInput = !STATE.showCustomLocInput;
+        customInput.classList.toggle('hidden', !STATE.showCustomLocInput);
+        if (STATE.showCustomLocInput) customInput.focus();
+        else customInput.value = '';
+        renderLocationTagButtons();
+        return;
+      }
+      if (!Array.isArray(STATE.selectedLocations)) STATE.selectedLocations = [];
+      const idx = STATE.selectedLocations.indexOf(val);
+      if (idx > -1) STATE.selectedLocations.splice(idx, 1);
+      else STATE.selectedLocations.push(val);
+      renderLocationTagButtons();
     }
 
     function getSelectedLocationValue() {
-      if (STATE.selectedLocTag === '__OTHER__') {
-        return document.getElementById('stCustomLocation').value.trim();
-      }
-      return STATE.selectedLocTag || '';
+      const customVal = STATE.showCustomLocInput ? (document.getElementById('stCustomLocation').value || '') : '';
+      return parseLocations([...(STATE.selectedLocations || []), ...parseLocations(customVal)]).join(', ');
     }
 
     async function handleInitPhotoSelect(event) {
@@ -4201,10 +4238,10 @@
             </div>
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">📍 สถานที่</label>
-            <input id="advPlanLoc" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="ระบุสถานที่ หรือแตะเลือกด้านล่าง">
+            <label class="block text-xs font-bold text-slate-700 mb-1">📍 สถานที่ <span class="font-normal text-slate-400">(แตะเลือกได้มากกว่า 1 จุด หรือพิมพ์คั่นด้วย ,)</span></label>
+            <input id="advPlanLoc" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="แตะเลือกด้านล่างได้หลายจุด หรือพิมพ์เพิ่มคั่นด้วย ,">
             ${presets.length ? `<div id="advPlanLocChips" class="flex flex-wrap gap-1 mt-1.5">${presets.map(loc =>
-              `<button type="button" data-loc="${escapeAttr(loc)}" class="adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-indigo-100 text-slate-700 border border-slate-200">${escapeHtml(loc)}</button>`
+              `<button type="button" data-loc="${escapeAttr(loc)}" class="adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-sky-100 text-slate-700 border border-slate-200">📍 ${escapeHtml(loc)}</button>`
             ).join('')}</div>` : ''}
           </div>
           <div>
@@ -4261,10 +4298,31 @@
               if (mtSel.value === '__NEW__') newMtIn.focus();
             });
           }
+          const renderAdvLocChips = () => {
+            const locIn = document.getElementById('advPlanLoc');
+            const curList = parseLocations(locIn ? locIn.value : '');
+            document.querySelectorAll('.adv-loc-chip').forEach(btn => {
+              const loc = btn.getAttribute('data-loc') || '';
+              const active = curList.some(x => x.toLowerCase() === loc.toLowerCase());
+              btn.className = active
+                ? 'adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-700 text-white border border-sky-700 shadow-sm'
+                : 'adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-sky-100 text-slate-700 border border-slate-200';
+              btn.textContent = (active ? '✓ ' : '📍 ') + loc;
+            });
+          };
+          const advLocInput = document.getElementById('advPlanLoc');
+          if (advLocInput) advLocInput.addEventListener('input', renderAdvLocChips);
           document.querySelectorAll('.adv-loc-chip').forEach(btn => {
             btn.addEventListener('click', () => {
               const locIn = document.getElementById('advPlanLoc');
-              if (locIn) locIn.value = btn.getAttribute('data-loc') || '';
+              if (!locIn) return;
+              const loc = btn.getAttribute('data-loc') || '';
+              const curList = parseLocations(locIn.value);
+              const idx = curList.findIndex(x => x.toLowerCase() === loc.toLowerCase());
+              if (idx > -1) curList.splice(idx, 1);
+              else curList.push(loc);
+              locIn.value = curList.join(', ');
+              renderAdvLocChips();
             });
           });
           document.querySelectorAll('.adv-staff-chip').forEach(btn => {
@@ -7816,7 +7874,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.4.2
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.4.3
           </div>
         </div>
       `;

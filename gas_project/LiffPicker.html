@@ -850,16 +850,35 @@
       renderPlanLocationChips(document.getElementById('planLocInput').value);
     }
 
+    function parsePlanLocations(raw) {
+      if (!raw) return [];
+      const arr = String(raw).split(/[,，、\n]+/);
+      const seen = {};
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const clean = String(arr[i] || '').trim().replace(/^📍\s*/, '').trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        if (!seen[k]) { seen[k] = true; out.push(clean); }
+      }
+      return out;
+    }
+
     function renderPlanLocationChips(curLoc) {
+      const selected = parsePlanLocations(curLoc);
       document.getElementById('planLocChips').innerHTML = (APP.presetLocations || []).map(loc => {
-        const active = curLoc === loc;
-        return `<button type="button" class="loc-chip ${active ? 'active' : ''}" onclick="pickPlanLocation('${escapeHtml(loc)}')">📍 ${escapeHtml(loc)}</button>`;
+        const active = selected.some(x => x.toLowerCase() === loc.toLowerCase());
+        return `<button type="button" class="loc-chip ${active ? 'active' : ''}" onclick="pickPlanLocation('${escapeHtml(loc)}')">${active ? '✓ ' : '📍 '}${escapeHtml(loc)}</button>`;
       }).join('');
     }
 
     function pickPlanLocation(loc) {
       const inp = document.getElementById('planLocInput');
-      inp.value = (inp.value === loc) ? '' : loc;
+      const list = parsePlanLocations(inp.value);
+      const pos = list.findIndex(x => x.toLowerCase() === String(loc).toLowerCase());
+      if (pos > -1) list.splice(pos, 1);
+      else list.push(loc);
+      inp.value = list.join(', ');
       renderPlanLocationChips(inp.value);
     }
 

@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.4.1</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.4.3</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -991,10 +991,10 @@
             </div>
           </div>
 
-          <label class="field-label">📍 สถานที่ (แตะเลือกหรือพิมพ์เอง)</label>
+          <label class="field-label">📍 สถานที่ (แตะเลือกได้หลายจุด หรือพิมพ์คั่นด้วย ,)</label>
           <div id="njLocChips" class="chips-wrap"></div>
           <input id="njLocation" type="text" class="input" style="margin-top:6px;"
-            placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
+            placeholder="แตะเลือกด้านบนได้หลายจุด หรือพิมพ์เพิ่มคั่นด้วย , (ไม่บังคับ)" oninput="renderNewJobHelpers()">
 
           <label class="field-label">👷 มอบหมายช่าง (เลือกได้ 1 คน หรือทีมหลายคน)</label>
           <div id="njTeamPresetsWrap" class="chips-wrap hidden"></div>
@@ -1109,10 +1109,10 @@
               </div>
             </div>
 
-            <label class="field-label">📍 สถานที่ (แตะเลือกหรือพิมพ์เอง)</label>
+            <label class="field-label">📍 สถานที่ (แตะเลือกได้หลายจุด หรือพิมพ์คั่นด้วย ,)</label>
             <div id="plLocChips" class="chips-wrap"></div>
             <input id="plLocation" type="text" class="input" style="margin-top:6px;"
-              placeholder="พิมพ์สถานที่เพิ่มเติม (ไม่บังคับ)">
+              placeholder="แตะเลือกด้านบนได้หลายจุด หรือพิมพ์เพิ่มคั่นด้วย , (ไม่บังคับ)" oninput="renderPlanHelpers()">
 
             <label class="field-label">💬 หมายเหตุถึงช่าง / Admin (ไม่บังคับ)</label>
             <input id="plRemarks" type="text" class="input" placeholder="เช่น เตรียมบันได, เบิกสายไฟก่อนเข้าหน้างาน">
@@ -1220,7 +1220,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
-    const APP_VERSION = "v4.4.1";
+    const APP_VERSION = "v4.4.3";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {
@@ -2362,11 +2362,36 @@
       schedulePreviewRefresh();
     }
 
+    function parseLocationsList(raw) {
+      if (!raw) return [];
+      const arr = String(raw).split(/[,，、\n]+/);
+      const seen = {};
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const clean = String(arr[i] || "").trim().replace(/^📍\s*/, "").trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        if (!seen[k]) { seen[k] = true; out.push(clean); }
+      }
+      return out;
+    }
+
+    function toggleLocationInInput(inputId, loc) {
+      const inp = document.getElementById(inputId);
+      if (!inp || !loc) return;
+      const list = parseLocationsList(inp.value);
+      const pos = list.findIndex(x => x.toLowerCase() === loc.toLowerCase());
+      if (pos > -1) list.splice(pos, 1);
+      else list.push(loc);
+      inp.value = list.join(", ");
+    }
+
     function renderNewJobHelpers() {
-      const curLoc = document.getElementById("njLocation").value.trim();
-      document.getElementById("njLocChips").innerHTML = STATE.presetLocations.map((loc, i) => `
-        <button type="button" class="chip-btn ${curLoc === loc ? "active" : ""}" onclick="pickNjLocation(${i})">📍 ${escapeHtml(loc)}</button>
-      `).join("");
+      const curLocs = parseLocationsList(document.getElementById("njLocation").value);
+      document.getElementById("njLocChips").innerHTML = STATE.presetLocations.map((loc, i) => {
+        const active = curLocs.some(x => x.toLowerCase() === loc.toLowerCase());
+        return `<button type="button" class="chip-btn ${active ? "active" : ""}" onclick="pickNjLocation(${i})">${active ? "✓ " : "📍 "}${escapeHtml(loc)}</button>`;
+      }).join("");
 
       const tmWrap = document.getElementById("njTeamPresetsWrap");
       if (STATE.teams.length > 0) {
@@ -2388,8 +2413,7 @@
 
     function pickNjLocation(idx) {
       const loc = STATE.presetLocations[idx] || "";
-      const inp = document.getElementById("njLocation");
-      inp.value = inp.value === loc ? "" : loc;
+      toggleLocationInInput("njLocation", loc);
       renderNewJobHelpers();
     }
 
@@ -2438,10 +2462,11 @@
         banner.innerHTML = `📅 <b>สิทธิ์หัวหน้างาน:</b> ส่งแผนขออนุมัติ Admin (หาก Admin ไม่ดำเนินการ ระบบส่งช่างอัตโนมัติเวลา <b>${escapeHtml(STATE.planCutoffTime || "21:00")} น.</b>)`;
       }
 
-      const curLoc = (document.getElementById("plLocation").value || "").trim();
-      document.getElementById("plLocChips").innerHTML = STATE.presetLocations.map((loc, i) => `
-        <button type="button" class="chip-btn ${curLoc === loc ? "active" : ""}" onclick="pickPlanLocation(${i})">📍 ${escapeHtml(loc)}</button>
-      `).join("");
+      const curLocs = parseLocationsList(document.getElementById("plLocation").value);
+      document.getElementById("plLocChips").innerHTML = STATE.presetLocations.map((loc, i) => {
+        const active = curLocs.some(x => x.toLowerCase() === loc.toLowerCase());
+        return `<button type="button" class="chip-btn ${active ? "active" : ""}" onclick="pickPlanLocation(${i})">${active ? "✓ " : "📍 "}${escapeHtml(loc)}</button>`;
+      }).join("");
 
       const tmWrap = document.getElementById("plTeamPresetsWrap");
       if (STATE.teams.length > 0) {
@@ -2474,8 +2499,7 @@
 
     function pickPlanLocation(idx) {
       const loc = STATE.presetLocations[idx] || "";
-      const inp = document.getElementById("plLocation");
-      inp.value = inp.value === loc ? "" : loc;
+      toggleLocationInInput("plLocation", loc);
       renderPlanHelpers();
     }
 

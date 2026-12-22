@@ -780,7 +780,7 @@ function psHandleComplete_(body, settings, actor) {
       const jobCode = normalizeJobCode_(body.jobCode) || generateNextJobCode_();
       const assignees = parseAssignees_(body.assignees || []);
       const assigneeStr = formatAssignees_(assignees);
-      const location = psLimit_(body.location, 120);
+      const location = formatLocations_(psLimit_(body.location, 240));
       const dueDate = normalizeDateInput_(body.dueDate || '');
       const rawScheduled = psLimit_(body.scheduledAt, 32).replace('T', ' ').trim();
       const todayIso = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyy-MM-dd');
@@ -1332,7 +1332,7 @@ function psHandleSubmitPlan_(body, settings, actor) {
       description: psLimit_(body.description, 300),
       jobCode: psLimit_(body.jobCode, 24),
       scheduledDate: psLimit_(body.scheduledDate, 20),
-      location: psLimit_(body.location, 120),
+      location: formatLocations_(psLimit_(body.location, 240)),
       remarks: psLimit_(body.remarks, 500),
       priority: psLimit_(body.priority, 20) || 'ปกติ',
       assignees: Array.isArray(body.assignees) ? body.assignees : [],

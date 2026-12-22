@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.4.2';
+const APP_VERSION = 'v4.4.3';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -2064,7 +2064,7 @@ function createSubTask(token, payload) {
       false,
       0,
       initPhotoUrl,
-      String(payload.location || '').trim(),
+      formatLocations_(payload.location || ''),
       false,
       jobCode,
       '',
@@ -2139,7 +2139,7 @@ function updateSubTask(token, payload) {
       sheet.getRange(i + 1, 13).setValue(newScheduled);
       sheet.getRange(i + 1, 14).setValue(newLeadType);
       if (payload.location !== undefined) {
-        sheet.getRange(i + 1, 20).setValue(String(payload.location || '').trim());
+        sheet.getRange(i + 1, 20).setValue(formatLocations_(payload.location || ''));
       }
       if (payload.job_code !== undefined) {
         ensureSubTasksExtraColumns_();
@@ -4315,6 +4315,27 @@ function formatAssignees_(arr) {
   return parseAssignees_(arr).join(', ');
 }
 
+function parseLocations_(raw) {
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : String(raw).split(/[,，、\n]+/);
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const clean = String(arr[i] || '').trim().replace(/^📍\s*/, '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function formatLocations_(raw) {
+  return parseLocations_(raw).join(', ');
+}
+
 function isAssignedTo_(rawAssignee, staffName) {
   if (!staffName) return false;
   return parseAssignees_(rawAssignee).indexOf(String(staffName).trim()) > -1;
@@ -4765,7 +4786,7 @@ function createAdvancePlanCore_(opts) {
   const assignees = parseAssignees_(p.assignees || []);
   const assigneeStr = formatAssignees_(assignees);
   const assigneeDisplay = formatAssigneesDisplay_(assignees);
-  const location = String(p.location || '').trim();
+  const location = formatLocations_(p.location || '');
   const remarks = String(p.remarks || '').trim();
   const actorName = String(p.actorName || (actorRole === 'ADMIN' ? 'Admin' : 'หัวหน้างาน')).trim();
 
