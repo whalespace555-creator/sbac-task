@@ -201,10 +201,10 @@
         </div>
       </div>
 
-      <!-- แถวที่ 2: แถบเครื่องมือทำงานหลัก (แบ่งกลุ่มชัดเจนด้วยเส้นคั่น) -->
+      <!-- แถวที่ 2: แถบเครื่องมือทำงานหลัก (ซ้าย: สั่งงาน/จัดการงาน • ขวา: กลุ่มรายงาน) -->
       <div class="bg-blue-950/75 border-t border-white/10">
-        <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center gap-2">
-          <!-- กลุ่ม 1: สั่งงาน & จัดการงาน -->
+        <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+          <!-- กลุ่มซ้าย: สั่งงาน & จัดการงาน (+ TECH-STOCK เมื่อเปิดสะพาน) -->
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">สั่งงาน:</span>
             <button id="btnNewJobTop" onclick="openSubTaskModal('')"
@@ -215,26 +215,22 @@
               class="hidden px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🏗️ โครงการ</button>
             <button onclick="openRoutineModal()"
               class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🔁 งานประจำ</button>
+            <div id="navBridgeDivider" class="hidden h-5 w-px bg-white/20 mx-0.5"></div>
+            <button id="btnOpenTechStock" onclick="openTechStockSso()"
+              class="hidden px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
+              title="เปิดระบบคลังอะไหล่และเครื่องมือ TECH-STOCK อัตโนมัติไม่ต้องกรอกรหัสซ้ำ (1-Click SSO)">📦 TECH-STOCK</button>
           </div>
 
-          <span class="hidden sm:inline-block h-5 w-px bg-white/20 mx-0.5"></span>
-
-          <!-- กลุ่ม 2: ติดตามเวลา & รายงาน -->
-          <div class="flex flex-wrap items-center gap-1.5">
+          <!-- กลุ่มขวา: รายงาน (ชิดขวาสมดุลกับแถวบน เรียง ศูนย์รายงาน -> ลงเวลา & OT -> พิมพ์ด่วน) -->
+          <div class="flex flex-wrap items-center gap-1.5 sm:ml-auto">
             <span class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">รายงาน:</span>
-            <button onclick="openReportCenter('attendance')"
-              class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🕒 ลงเวลา & OT</button>
             <button onclick="openReportCenter()"
               class="px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📊 ศูนย์รายงาน / PDF</button>
+            <button onclick="openReportCenter('attendance')"
+              class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🕒 ลงเวลา & OT</button>
             <button onclick="openPrintReport()"
               class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm transition">🖨️ พิมพ์ด่วน</button>
           </div>
-
-          <!-- กลุ่ม 3: เชื่อมคลัง TECH-STOCK (แสดงเมื่อเปิดสะพาน) -->
-          <div id="navBridgeDivider" class="hidden sm:inline-block h-5 w-px bg-white/20 mx-0.5"></div>
-          <button id="btnOpenTechStock" onclick="openTechStockSso()"
-            class="hidden px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
-            title="เปิดระบบคลังอะไหล่และเครื่องมือ TECH-STOCK อัตโนมัติไม่ต้องกรอกรหัสซ้ำ (1-Click SSO)">📦 TECH-STOCK</button>
         </div>
       </div>
     </header>
