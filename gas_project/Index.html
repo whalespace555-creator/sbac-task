@@ -141,7 +141,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.3.0</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.3.1</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -185,7 +185,7 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v4.3.0</span>
+                title="เวอร์ชันระบบ">v4.3.1</span>
             </div>
           </div>
         </div>
@@ -1210,14 +1210,17 @@
             </div>
             <div class="p-3 rounded-xl bg-rose-50/80 border border-rose-200 space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-xs font-bold text-rose-900">🚩 เตือนซ้ำรายการค้างรอหัวหน้าจัดการ (Red Flag Digest)</span>
+                <span class="text-xs font-bold text-rose-900">🚩 เตือนซ้ำรายการค้างรอหัวหน้าจัดการ (Red Flag
+                  Digest)</span>
                 <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-900 cursor-pointer">
-                  <input id="setRedFlagEnabled" type="checkbox" checked class="w-4 h-4 accent-rose-700"> เปิดเตือนซ้ำอัตโนมัติ
+                  <input id="setRedFlagEnabled" type="checkbox" checked class="w-4 h-4 accent-rose-700">
+                  เปิดเตือนซ้ำอัตโนมัติ
                 </label>
               </div>
               <div class="flex flex-wrap items-end justify-between gap-2">
                 <div class="flex-1 min-w-[200px]">
-                  <label class="block text-[11px] text-slate-600 mb-1">⏰ รอบเวลาส่งเตือนซ้ำ (คั่นด้วยลูกน้ำ — ส่งเฉพาะเมื่อมีเรื่องค้างจริง)</label>
+                  <label class="block text-[11px] text-slate-600 mb-1">⏰ รอบเวลาส่งเตือนซ้ำ (คั่นด้วยลูกน้ำ —
+                    ส่งเฉพาะเมื่อมีเรื่องค้างจริง)</label>
                   <input id="setRedFlagTimes" type="text" value="11:30, 16:30" placeholder="เช่น 11:30, 16:30"
                     class="w-full rounded-lg border border-rose-300 px-2.5 py-1.5 text-xs bg-white font-mono">
                 </div>
@@ -1225,7 +1228,8 @@
                   class="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold shadow-sm whitespace-nowrap">🚩
                   ส่งสรุป Red Flag เข้า LINE ทันที</button>
               </div>
-              <p class="text-[11px] text-rose-800">หากไม่มีรายการค้าง (โอนเงิน/ตรวจรับ/OT/ติดปัญหา = 0) ระบบจะไม่ส่งข้อความ (ไม่เปลืองโควตา LINE)</p>
+              <p class="text-[11px] text-rose-800">หากไม่มีรายการค้าง (โอนเงิน/ตรวจรับ/OT/ติดปัญหา = 0)
+                ระบบจะไม่ส่งข้อความ (ไม่เปลืองโควตา LINE)</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="testNotif('LINE')"
@@ -3739,25 +3743,35 @@
         return canvas.toDataURL('image/jpeg', 0.85);
       }
 
-      const row1 = [
-        { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#0284c7', c2: '#0369a1' },
-        { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0d9488', c2: '#0f766e' },
-        { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้ออะไหล่ • เติมน้ำมัน', c1: '#d97706', c2: '#b45309' }
-      ];
-      const row2 = variant === 'STAFF'
-        ? [
+      if (variant === 'STAFF') {
+        const staffRow1 = [
+          { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#0284c7', c2: '#0369a1' },
+          { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0d9488', c2: '#0f766e' },
+          { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้ออะไหล่ • เติมน้ำมัน', c1: '#d97706', c2: '#b45309' }
+        ];
+        const staffRow2 = [
           { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
           { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
           { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง' }
-        ]
-        : [
-          { x: 0, w: 833, icon: '📅', title: 'ส่งแผนงานล่วงหน้า', sub: 'สร้างแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 เฉพาะหัวหน้างาน' },
-          { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 เฉพาะหัวหน้างาน' },
-          { x: 1666, w: 834, icon: '🆕', title: 'เปิดงานใหม่', sub: 'แจ้งงาน • มอบหมายทีมช่าง', c1: '#059669', c2: '#047857', badge: '👑 เฉพาะหัวหน้างาน' }
         ];
+        staffRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+        staffRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
+        return canvas.toDataURL('image/jpeg', 0.85);
+      }
 
-      row1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
-      row2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
+      // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.3.1): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่างโทนเย็น (สั่งงาน & หน้างาน)
+      const supRow1 = [
+        { x: 0, w: 833, icon: '🚩', title: 'รอดำเนินการ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag' },
+        { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 หัวหน้างาน' },
+        { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'อนุมัติซื้อ • แนบสลิปโอน', c1: '#d97706', c2: '#b45309' }
+      ];
+      const supRow2 = [
+        { x: 0, w: 833, icon: '🆕', title: 'เปิดงานใหม่', sub: 'แจ้งงาน • มอบหมายทีมช่าง', c1: '#059669', c2: '#047857', badge: '👑 หัวหน้างาน' },
+        { x: 833, w: 833, icon: '📅', title: 'แผนงานล่วงหน้า', sub: 'สร้างแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 หัวหน้างาน' },
+        { x: 1666, w: 834, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ปิดงาน • ลงเวลา', c1: '#0284c7', c2: '#0369a1' }
+      ];
+      supRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+      supRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
       return canvas.toDataURL('image/jpeg', 0.85);
     }
 
@@ -7494,7 +7508,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.3.0
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.3.1
           </div>
         </div>
       `;
