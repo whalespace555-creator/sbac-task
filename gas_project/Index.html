@@ -2537,6 +2537,42 @@
       }).join('');
     }
 
+    function getMainTaskCategoryIcon(title) {
+      const s = String(title || '').toLowerCase();
+      const rules = [
+        { rx: /โซลาร์|solar/, icon: '☀️', cls: 'bg-amber-100 border-amber-200' },
+        { rx: /กล้อง|cctv/, icon: '📹', cls: 'bg-violet-100 border-violet-200' },
+        { rx: /ห้องน้ำ|สุขภัณฑ์|ส้วม/, icon: '🚿', cls: 'bg-teal-100 border-teal-200' },
+        { rx: /บำบัด|น้ำเสีย/, icon: '♻️', cls: 'bg-emerald-100 border-emerald-200' },
+        { rx: /สูบน้ำ|ปั๊ม|pump/, icon: '⚙️', cls: 'bg-sky-100 border-sky-200' },
+        { rx: /ฝน|น้ำท่วม|น้ำรั่ว/, icon: '🌧️', cls: 'bg-sky-100 border-sky-200' },
+        { rx: /คูน้ำ|คูระบาย|ระบายน้ำ/, icon: '🌊', cls: 'bg-cyan-100 border-cyan-200' },
+        { rx: /ประปา|ท่อน้ำ|ก๊อก/, icon: '💧', cls: 'bg-sky-100 border-sky-200' },
+        { rx: /แอร์|ปรับอากาศ|ความเย็น/, icon: '❄️', cls: 'bg-cyan-100 border-cyan-200' },
+        { rx: /ไฟ|แสงสว่าง|หลอด|ปลั๊ก/, icon: '⚡', cls: 'bg-amber-100 border-amber-200' },
+        { rx: /ประตู|หน้าต่าง|กระจก|กุญแจ/, icon: '🚪', cls: 'bg-amber-50 border-amber-200' },
+        { rx: /ดาดฟ้า|หลังคา/, icon: '🏠', cls: 'bg-indigo-100 border-indigo-200' },
+        { rx: /เมทัลชีท|โครงเหล็ก|เหล็ก/, icon: '🏗️', cls: 'bg-slate-200 border-slate-300' },
+        { rx: /คอนกรีต|ปูน|ผนัง|ก่อฉาบ|กระเบื้อง/, icon: '🧱', cls: 'bg-orange-100 border-orange-200' },
+        { rx: /รื้อถอน|ทุบ/, icon: '🔨', cls: 'bg-rose-100 border-rose-200' },
+        { rx: /รั้ว|กำแพง/, icon: '🚧', cls: 'bg-amber-100 border-amber-200' },
+        { rx: /ทาสี|งานสี|สี/, icon: '🎨', cls: 'bg-pink-100 border-pink-200' },
+        { rx: /ต้นไม้|สวน|หญ้า|ภูมิทัศน์/, icon: '🌳', cls: 'bg-emerald-100 border-emerald-200' },
+        { rx: /ปลวก|แมลง|หนู/, icon: '🐜', cls: 'bg-rose-100 border-rose-200' },
+        { rx: /ป้าย|ตีเส้น|สนาม/, icon: '🪧', cls: 'bg-indigo-100 border-indigo-200' },
+        { rx: /ย้ายของ|ขนย้าย|ขนส่ง/, icon: '📦', cls: 'bg-amber-100 border-amber-200' },
+        { rx: /จัดเก็บ|ขาย|พัสดุ|คลัง/, icon: '🗂️', cls: 'bg-slate-200 border-slate-300' },
+        { rx: /เน็ต|คอม|เครือข่าย|wifi|it|ไอที/, icon: '💻', cls: 'bg-blue-100 border-blue-200' },
+        { rx: /สะอาด|แม่บ้าน|ขยะ/, icon: '🧹', cls: 'bg-teal-100 border-teal-200' },
+        { rx: /รถ|น้ำมัน|ยานพาหนะ/, icon: '🚗', cls: 'bg-amber-100 border-amber-200' },
+        { rx: /ซ่อม|บำรุง|อาคาร/, icon: '🔧', cls: 'bg-blue-100 border-blue-200' }
+      ];
+      for (const r of rules) {
+        if (r.rx.test(s)) return r;
+      }
+      return { icon: '📁', cls: 'bg-slate-100 border-slate-200' };
+    }
+
     function renderTaskGroups(preFilteredSubs) {
       const container = document.getElementById('taskGroupsContainer');
       const isAdmin = canManageTasks();
@@ -2565,9 +2601,8 @@
         const doneCount = allMtItems.filter(t => t.status === 'เสร็จสิ้น').length;
         const isCollapsed = !!STATE.collapsedGroups[mt.main_task_id];
 
-        const mtThumbHtml = mt.thumb_file_id
-          ? `<img src="https://drive.google.com/thumbnail?id=${escapeAttr(mt.thumb_file_id)}&sz=w160" loading="lazy" onclick="event.stopPropagation();openThumbLightbox('${escapeAttr(mt.thumb_file_id)}','${escapeAttr(mt.seq_no + '. ' + mt.title)}')" title="กดเพื่อขยายภาพล่าสุดของกลุ่มงานนี้" class="w-9 h-9 rounded-lg object-cover border border-slate-300 shadow-xs shrink-0 hover:scale-105 transition cursor-zoom-in" onerror="this.style.display='none'">`
-          : `<span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-slate-200/70 text-slate-400 text-sm shrink-0">📁</span>`;
+        const mtCat = getMainTaskCategoryIcon(mt.title);
+        const mtIconHtml = `<span class="inline-flex items-center justify-center w-8 h-8 rounded-lg border ${mtCat.cls} text-base shrink-0" title="${escapeAttr(mt.title)}">${mtCat.icon}</span>`;
 
         html += `
           <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -2576,7 +2611,7 @@
               <div onclick="toggleGroup('${escapeAttr(mt.main_task_id)}')" class="cursor-pointer flex items-center gap-2.5 flex-1 min-w-[200px]">
                 <span class="text-slate-400 text-xs">${isCollapsed ? '▶' : '▼'}</span>
                 <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-900 text-white text-xs font-bold shrink-0">${mt.seq_no}</span>
-                ${mtThumbHtml}
+                ${mtIconHtml}
                 <h2 class="font-bold text-slate-800 text-sm sm:text-base">${escapeHtml(mt.title)}</h2>
                 <span class="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold">${doneCount}/${allMtItems.length} เสร็จ</span>
               </div>
