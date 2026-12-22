@@ -3789,10 +3789,10 @@
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, iconY, circleR, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillStyle = cfg.darkText ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.16)';
       ctx.fill();
       ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+      ctx.strokeStyle = cfg.darkText ? 'rgba(180, 83, 9, 0.28)' : 'rgba(255, 255, 255, 0.30)';
       ctx.stroke();
 
       const em = renderTightEmojiCanvas_(cfg.icon);
@@ -3808,18 +3808,18 @@
       ctx.restore();
 
       // ชื่อปุ่มหลัก
-      ctx.shadowColor = 'rgba(0,0,0,0.38)';
-      ctx.shadowBlur = 10;
+      ctx.shadowColor = cfg.darkText ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.38)';
+      ctx.shadowBlur = cfg.darkText ? 4 : 10;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = '800 76px "Prompt", "Sarabun", sans-serif';
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = cfg.darkText ? '#1e293b' : '#ffffff';
       ctx.fillText(cfg.title, cx, ry + (hasBadge ? 610 : 596), rw - 40);
 
       // คำอธิบายย่อย
-      ctx.shadowBlur = 4;
-      ctx.font = '500 44px "Prompt", "Sarabun", sans-serif';
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.shadowBlur = cfg.darkText ? 2 : 4;
+      ctx.font = '600 44px "Prompt", "Sarabun", sans-serif';
+      ctx.fillStyle = cfg.darkText ? '#334155' : 'rgba(255,255,255,0.94)';
       ctx.fillText(cfg.sub, cx, ry + (hasBadge ? 714 : 706), rw - 40);
       ctx.restore();
     }
@@ -3846,9 +3846,9 @@
 
       if (variant === 'STAFF') {
         const staffRow1 = [
-          { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#0284c7', c2: '#0369a1' },
+          { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#f472b6', c2: '#ec4899' },
           { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0d9488', c2: '#0f766e' },
-          { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้ออะไหล่ • เติมน้ำมัน', c1: '#d97706', c2: '#b45309' }
+          { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้ออะไหล่ • เติมน้ำมัน', c1: '#fef08a', c2: '#facc15', darkText: true }
         ];
         const staffRow2 = [
           { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
@@ -3860,16 +3860,16 @@
         return canvas.toDataURL('image/jpeg', 0.85);
       }
 
-      // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.3.1): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่างโทนเย็น (สั่งงาน & หน้างาน)
+      // ผังที่ 1 ชุดหัวหน้างาน / Admin (v4.4.3): แถวบนโทนอุ่น (เคลียร์ & ติดตาม) | แถวล่าง (สั่งงาน & หน้างาน)
       const supRow1 = [
-        { x: 0, w: 833, icon: '🚩', title: 'รอดำเนินการ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag' },
+        { x: 0, w: 833, icon: '🚩', title: 'รออนุมัติ', sub: 'โอนเงิน • ตรวจรับ • OT • ปัญหา', c1: '#dc2626', c2: '#991b1b', badge: '🚩 Red Flag' },
         { x: 833, w: 833, icon: '🔥', title: 'งานด่วน', sub: 'รายการด่วน / ด่วนมาก', c1: '#ea580c', c2: '#c2410c', badge: '👑 หัวหน้างาน' },
-        { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'อนุมัติซื้อ • แนบสลิปโอน', c1: '#d97706', c2: '#b45309' }
+        { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'อนุมัติซื้อ • แนบสลิปโอน', c1: '#fef08a', c2: '#facc15', darkText: true }
       ];
       const supRow2 = [
         { x: 0, w: 833, icon: '🆕', title: 'เปิดงานใหม่', sub: 'แจ้งงาน • มอบหมายทีมช่าง', c1: '#059669', c2: '#047857', badge: '👑 หัวหน้างาน' },
         { x: 833, w: 833, icon: '📅', title: 'แผนงานล่วงหน้า', sub: 'สร้างแผนทีมช่าง (LIFF)', c1: '#4f46e5', c2: '#3730a3', badge: '👑 หัวหน้างาน' },
-        { x: 1666, w: 834, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ปิดงาน • ลงเวลา', c1: '#0284c7', c2: '#0369a1' }
+        { x: 1666, w: 834, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ปิดงาน • ลงเวลา', c1: '#f472b6', c2: '#ec4899' }
       ];
       supRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
       supRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));

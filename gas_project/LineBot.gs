@@ -264,7 +264,7 @@ function handleLineMessage_(channelToken, ev) {
     sendLineReply_(channelToken, replyToken, [{ type: 'text', text: prjMsg }]);
     return;
   }
-  if (lowerText === 'ค้างตรวจ' || lowerText === 'รอดำเนินการ' || lowerText === 'งานรอตรวจ' || lowerText === 'รอโอน' || lowerText === 'รายการค้าง' || lowerText === 'redflag') {
+  if (lowerText === 'ค้างตรวจ' || lowerText === 'รออนุมัติ' || lowerText === 'รอดำเนินการ' || lowerText === 'งานรอตรวจ' || lowerText === 'รอโอน' || lowerText === 'รายการค้าง' || lowerText === 'redflag') {
     const r = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
     if (r !== 'ADMIN' && r !== 'SUPERVISOR') {
       sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ คำสั่ง Red Flag (รอดำเนินการ) สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
@@ -4272,7 +4272,7 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
     areas: [
       {
         bounds: { x: 0, y: 0, width: 833, height: 843 },
-        action: { type: 'postback', label: 'รอดำเนินการ', displayText: '🚩 ตรวจรายการค้างรอหัวหน้าจัดการ', data: 'MENU_ACT|RED_FLAG|ALL' }
+        action: { type: 'postback', label: 'รออนุมัติ', displayText: '🚩 ตรวจรายการรออนุมัติ / ค้างจัดการ', data: 'MENU_ACT|RED_FLAG|ALL' }
       },
       {
         bounds: { x: 833, y: 0, width: 833, height: 843 },
