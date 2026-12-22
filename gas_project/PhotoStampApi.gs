@@ -351,6 +351,7 @@ function psHandleBootstrap_(body, bundle, actor) {
 
   return {
     ok: true,
+    appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v4.4.0',
     serverTime: psFormatIso_(new Date()),
     orgName: bundle.orgName || 'ระบบติดตามงาน',
     codePrefix: bundle.codePrefix || 'SB',

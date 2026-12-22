@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.3.1';
+const APP_VERSION = 'v4.4.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -1060,9 +1060,21 @@ function getDashboardData(token) {
     .filter(t => Boolean(activeMainMap[String(t.main_task_id)]));
   const logs = getSheetObjects_(SHEETS.TASK_LOGS);
 
-  // นับจำนวนรูปภาพและจำนวนประวัติอัปเดตต่อ task_id
+  // นับจำนวนรูปภาพ จำนวนประวัติ และดึงไฟล์รูปตัวอย่าง (Thumbnail) ล่าสุดต่อ task_id และ main_task_id (0 Sheet Reads เพิ่ม!)
+  function extractDriveIdQuick_(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const m1 = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (m1) return m1[1];
+    const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (m2) return m2[1];
+    if (/^[a-zA-Z0-9_-]{20,}$/.test(s)) return s;
+    return '';
+  }
+
   const photoCountMap = {};
   const logCountMap = {};
+  const taskThumbMap = {};
   logs.forEach(log => {
     const tid = log.task_id;
     logCountMap[tid] = (logCountMap[tid] || 0) + 1;
@@ -1072,19 +1084,37 @@ function getDashboardData(token) {
     } catch (e) {
       ids = [];
     }
-    photoCountMap[tid] = (photoCountMap[tid] || 0) + ids.length;
+    if (ids.length) {
+      photoCountMap[tid] = (photoCountMap[tid] || 0) + ids.length;
+      const fid = extractDriveIdQuick_(ids[0]);
+      if (fid) taskThumbMap[tid] = fid; // เก็บรูปล่าสุดของงานย่อยนี้
+    }
   });
 
+  const mainThumbMap = {};
   const enrichedSubTasks = subTasks
-    .map(t => ({
-      ...t,
-      progress: Number(t.progress) || 0,
-      photo_count: photoCountMap[t.task_id] || 0,
-      log_count: logCountMap[t.task_id] || 0,
-      is_hidden: isTrue_(t.is_hidden)
-    }))
+    .map(t => {
+      const initFid = extractDriveIdQuick_(t.initial_photo_url);
+      const thumbFid = taskThumbMap[t.task_id] || initFid || '';
+      if (thumbFid && !isTrue_(t.is_hidden)) {
+        mainThumbMap[String(t.main_task_id)] = thumbFid;
+      }
+      return {
+        ...t,
+        progress: Number(t.progress) || 0,
+        photo_count: photoCountMap[t.task_id] || (initFid ? 1 : 0),
+        log_count: logCountMap[t.task_id] || 0,
+        thumb_file_id: thumbFid,
+        is_hidden: isTrue_(t.is_hidden)
+      };
+    })
     // Admin และหัวหน้างานมองเห็นรายการที่ถูกซ่อนได้ (เพื่อกดเปิดดู/เลิกซ่อนได้)
     .filter(t => user.role === 'ADMIN' || user.role === 'SUPERVISOR' || !t.is_hidden);
+
+  const enrichedMainTasks = mainTasks.map(m => ({
+    ...m,
+    thumb_file_id: mainThumbMap[String(m.main_task_id)] || ''
+  }));
 
   const staffList = getSheetObjects_(SHEETS.STAFF)
     .filter(s => isTrue_(s.is_active))
@@ -1106,7 +1136,7 @@ function getDashboardData(token) {
     orgName: settings['ORG_NAME'] || 'งานอาคารสถานที่',
     rootFolderUrl: settings['ROOT_FOLDER_URL'] || '',
     presetLocations: getPresetLocations_(settings),
-    mainTasks: mainTasks,
+    mainTasks: enrichedMainTasks,
     subTasks: enrichedSubTasks,
     staffList: staffList,
     teams: getActiveTeamsList_(),
