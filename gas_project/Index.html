@@ -143,7 +143,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v4.5.0</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v5.0.0</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -188,7 +188,7 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v4.5.0</span>
+                title="เวอร์ชันระบบ">v5.0.0</span>
             </div>
           </div>
         </div>
@@ -648,6 +648,9 @@
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100">🗓️
               9.
               สรุปรายสัปดาห์ (Infographic)</button>
+            <button onclick="switchReportTab('fleet')" id="rptTabBtn-fleet"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100">⛽
+              10. น้ำมัน &amp; เที่ยววิ่งรถ</button>
           </div>
           <div class="flex gap-2">
             <select id="rptFilterMain" onchange="renderActiveReport()"
@@ -982,6 +985,12 @@
             class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
           <div id="stInitPhotoStatus" class="text-[11px] text-emerald-700 mt-1"></div>
         </div>
+        <div id="stVehicleWrap" class="hidden p-3 rounded-xl bg-amber-50/80 border border-amber-300">
+          <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (แสดงอัตโนมัติเมื่อเลือกคนขับรถ)</label>
+          <select id="stVehicleSelect" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+            <option value="">-- ไม่ระบุทะเบียนรถ --</option>
+          </select>
+        </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุ / อาการเบื้องต้น</label>
           <input id="stRemarks" type="text" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
@@ -1020,6 +1029,9 @@
         <button id="tabBtnOrgData" onclick="switchSettingsTab('orgdata')"
           class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">📥 งานหลัก &
           สถานที่</button>
+        <button id="tabBtnVehicles" onclick="switchSettingsTab('vehicles')"
+          class="px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500">🚚 รถยนต์ &amp;
+          ทะเบียน</button>
       </div>
       <div class="p-5 overflow-y-auto">
         <!-- TAB 1: NOTIFICATIONS -->
@@ -1354,6 +1366,15 @@
               <span><b>🏗️ เปิดใช้งานระบบบริหารโครงการ (Project Management v4.0)</b> — รองรับหลายขั้นตอน, งานทำขนานกัน
                 (depends_on), เปลี่ยนทีมช่างตามขั้น และคำนวณน้ำหนัก % (หลังเปิดให้กดรีเฟรชหน้าเว็บ 1 ครั้ง)</span>
             </label>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-indigo-200/80">
+              <label class="flex items-start gap-2 text-xs text-slate-700 cursor-pointer flex-1">
+                <input id="setEnableFleet" type="checkbox" class="w-4 h-4 mt-0.5 accent-amber-600">
+                <span><b>🚚 เปิดใช้งานระบบคนขับรถ &amp; จัดการน้ำมัน (Fleet &amp; Driver v5.0)</b> — รองรับตำแหน่งคนขับรถ (DRIVER),
+                  Rich Menu 6 ปุ่ม, AI อ่านตู้หัวจ่ายน้ำมัน + เลขไมล์ (กม./ลิตร), นับเที่ยววิ่งรายวัน และแท็บรายงานที่ 10</span>
+              </label>
+              <span id="fleetPluginStatusBadge"
+                class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">ตรวจสอบ...</span>
+            </div>
             <div id="techStockBridgeSettingsBox" class="pt-2.5 border-t border-indigo-200/80 space-y-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <label class="inline-flex items-center gap-2 text-xs font-bold text-teal-900 cursor-pointer">
@@ -1538,6 +1559,53 @@
                 onclick="document.getElementById('bulkMainTasksInput').value='';document.getElementById('bulkMainCsvFile').value='';updateBulkMainCount();"
                 class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold">ล้างช่องข้อความ</button>
             </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: VEHICLES / FLEET MASTER (v5.0.0) -->
+        <div id="vehiclesTabPanel" class="hidden space-y-4">
+          <div class="p-4 rounded-xl border border-amber-200 bg-amber-50/60 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-sm text-amber-950">🚚 ฐานข้อมูลรถยนต์ &amp; ทะเบียน (Fleet Master v5.0)</div>
+                <div class="text-xs text-amber-800">กำหนดทะเบียน ประเภทรถ และคนขับประจำ เพื่อให้ระบบเลือกทะเบียนให้อัตโนมัติตอนเบิกน้ำมันและมอบหมายงาน</div>
+              </div>
+              <span id="vehiclesCountBadge" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">0 คัน</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              <input id="vehIdInput" type="hidden">
+              <input id="vehPlateInput" type="text" placeholder="ทะเบียนรถ * (เช่น 81-1234)"
+                class="rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white font-bold">
+              <input id="vehTypeInput" type="text" placeholder="ประเภท (เช่น สิบล้อ, กระบะ)"
+                class="rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+              <input id="vehModelInput" type="text" placeholder="ยี่ห้อ/รุ่น (เช่น Hino 500)"
+                class="rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+              <select id="vehDriverInput" class="rounded-lg border border-amber-300 px-2.5 py-2 text-sm bg-white">
+                <option value="">-- คนขับประจำ (ไม่บังคับ) --</option>
+              </select>
+              <div class="flex gap-1.5">
+                <button type="button" onclick="saveVehicleBtn()"
+                  class="flex-1 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">💾 บันทึกรถ</button>
+                <button type="button" onclick="resetVehicleForm()"
+                  class="px-2.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold">ล้าง</button>
+              </div>
+            </div>
+          </div>
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-100 text-slate-600 text-xs uppercase">
+                <tr>
+                  <th class="px-3 py-2.5">ทะเบียนรถ</th>
+                  <th class="px-3 py-2.5">ประเภท / รุ่น</th>
+                  <th class="px-3 py-2.5">คนขับประจำ</th>
+                  <th class="px-3 py-2.5">สถานะ</th>
+                  <th class="px-3 py-2.5 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="vehiclesTableBody" class="divide-y divide-slate-100">
+                <tr><td colspan="5" class="px-4 py-6 text-center text-slate-400 text-xs">กำลังโหลด...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1809,7 +1877,7 @@
           ? (initInfo.otpEnabled ? 'สำหรับ Admin / หัวหน้างาน (รองรับยืนยันตัวตน LINE OTP)' : 'สำหรับ Admin และหัวหน้างาน — เข้าสู่ระบบด้วยรหัสผ่าน / PIN')
           : (initInfo.otpEnabled ? 'เข้าสู่ระบบด้วยรหัสผ่าน / PIN + ยืนยัน LINE OTP' : 'เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN');
       }
-      const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : 'ผู้ปฏิบัติงาน'));
+      const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : (r === 'DRIVER' ? 'คนขับรถ' : 'ผู้ปฏิบัติงาน')));
       const sel = document.getElementById('loginStaffSelect');
       sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
         (initInfo.staffList || []).map(s =>
@@ -1976,7 +2044,7 @@
 
       const isAdmin = STATE.user.role === 'ADMIN';
       const isManager = canManageTasks();
-      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : (STATE.user.role === 'HOUSEKEEPER' ? '🧹 แม่บ้าน' : '👷 ผู้ปฏิบัติงาน'));
+      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : (STATE.user.role === 'HOUSEKEEPER' ? '🧹 แม่บ้าน' : (STATE.user.role === 'DRIVER' ? '🚚 คนขับรถ' : '👷 ผู้ปฏิบัติงาน')));
 
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
@@ -2018,6 +2086,8 @@
       STATE.subTasks = data.subTasks || [];
       STATE.staffList = data.staffList || [];
       STATE.teams = data.teams || [];
+      STATE.fleetEnabled = Boolean(data.fleetEnabled);
+      STATE.vehicles = Array.isArray(data.vehicles) ? data.vehicles : [];
       STATE.presetLocations = data.presetLocations || [
         'อาคาร 1', 'อาคาร 2', 'อาคาร 3', 'อาคารปิยะ', 'ห้อง พมจ',
         'โรงอาหาร', 'สนามบาส', 'โรงจอดรถ', 'หน้าโรงเรียน/ป้อมยาม', 'แนวรั้ว/บ่อน้ำวัด'
@@ -3076,11 +3146,37 @@
       const allNames = Array.from(new Set([...STATE.staffList.map(s => s.name), ...STATE.selectedAssignees]));
       document.getElementById('stAssigneeOptionsWrap').innerHTML = allNames.map(name => {
         const active = STATE.selectedAssignees.includes(name);
+        const stObj = STATE.staffList.find(x => x.name === name);
+        const drvTag = (stObj && stObj.role === 'DRIVER') ? '🚚 ' : '';
         return `<button type="button" onclick="toggleSubTaskAssignee('${escapeAttr(name)}')"
           class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${active ? 'bg-blue-100 text-blue-800 border-blue-400' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}">
-          ${active ? '✓ ' : '+ '}${escapeHtml(name)}
+          ${active ? '✓ ' : '+ '}${drvTag}${escapeHtml(name)}
         </button>`;
       }).join('');
+
+      // แสดงช่องเลือกทะเบียนรถอัตโนมัติเมื่อเลือกคนขับรถ (v5.0.0)
+      const vehWrap = document.getElementById('stVehicleWrap');
+      const vehSel = document.getElementById('stVehicleSelect');
+      if (vehWrap && vehSel) {
+        const vehicles = STATE.vehicles || [];
+        const hasDriver = vehicles.length > 0 && STATE.selectedAssignees.some(nm => {
+          const stObj = STATE.staffList.find(x => x.name === nm);
+          if (stObj && stObj.role === 'DRIVER') return true;
+          return vehicles.some(v => String(v.default_driver || '').trim().toLowerCase() === String(nm || '').trim().toLowerCase());
+        });
+        vehWrap.classList.toggle('hidden', !hasDriver);
+        if (hasDriver) {
+          const prevVal = vehSel.value;
+          vehSel.innerHTML = '<option value="">-- ไม่ระบุทะเบียนรถ --</option>' +
+            vehicles.map(v => `<option value="${escapeAttr(v.plate_no)}">🚚 ${escapeHtml(v.plate_no)}${v.vehicle_type ? ' (' + escapeHtml(v.vehicle_type) + ')' : ''}${v.default_driver ? ' — ' + escapeHtml(v.default_driver) : ''}</option>`).join('');
+          if (prevVal && vehicles.some(v => v.plate_no === prevVal)) {
+            vehSel.value = prevVal;
+          } else {
+            const defVeh = vehicles.find(v => STATE.selectedAssignees.some(nm => String(v.default_driver || '').trim().toLowerCase() === String(nm || '').trim().toLowerCase()));
+            if (defVeh) vehSel.value = defVeh.plate_no;
+          }
+        }
+      }
     }
 
     function applySubTaskTeamPreset(teamId) {
@@ -3224,6 +3320,7 @@
         scheduled_at: schedVal ? schedVal.replace('T', ' ') : '',
         notify_lead_type: document.getElementById('stNotifyLeadType').value,
         remarks: document.getElementById('stRemarks').value.trim(),
+        vehicle_plate: (document.getElementById('stVehicleSelect') && !document.getElementById('stVehicleWrap').classList.contains('hidden')) ? document.getElementById('stVehicleSelect').value : '',
         initial_photo: !id ? STATE.pendingInitPhoto : null
       };
       try {
@@ -3398,6 +3495,19 @@
         if (document.getElementById('setEnableProjects')) {
           document.getElementById('setEnableProjects').checked = String(s.ENABLE_PROJECTS || 'FALSE').toUpperCase() === 'TRUE';
         }
+        if (document.getElementById('setEnableFleet')) {
+          document.getElementById('setEnableFleet').checked = String(s.ENABLE_FLEET || 'FALSE').toUpperCase() === 'TRUE';
+        }
+        const fltBadge = document.getElementById('fleetPluginStatusBadge');
+        if (fltBadge) {
+          if (bundle.fleetPluginInstalled !== false) {
+            fltBadge.textContent = '✅ ติดตั้ง FleetService.gs แล้ว';
+            fltBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold';
+          } else {
+            fltBadge.textContent = '⚪ ยังไม่ได้วางไฟล์ FleetService.gs';
+            fltBadge.className = 'px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold';
+          }
+        }
         const prjBadge = document.getElementById('projectPluginStatusBadge');
         if (prjBadge) {
           if (bundle.projectPluginInstalled) {
@@ -3438,14 +3548,124 @@
       document.getElementById('staffTabPanel').classList.toggle('hidden', tab !== 'staff');
       document.getElementById('teamsTabPanel').classList.toggle('hidden', tab !== 'teams');
       document.getElementById('orgDataTabPanel').classList.toggle('hidden', tab !== 'orgdata');
+      const vehPanel = document.getElementById('vehiclesTabPanel');
+      if (vehPanel) vehPanel.classList.toggle('hidden', tab !== 'vehicles');
       const activeCls = 'px-4 py-2 text-sm font-semibold border-b-2 border-blue-700 text-blue-800';
       const idleCls = 'px-4 py-2 text-sm font-semibold border-b-2 border-transparent text-slate-500';
       document.getElementById('tabBtnNotif').className = tab === 'notif' ? activeCls : idleCls;
       document.getElementById('tabBtnStaff').className = tab === 'staff' ? activeCls : idleCls;
       document.getElementById('tabBtnTeams').className = tab === 'teams' ? activeCls : idleCls;
       document.getElementById('tabBtnOrgData').className = tab === 'orgdata' ? activeCls : idleCls;
+      const vehBtn = document.getElementById('tabBtnVehicles');
+      if (vehBtn) vehBtn.className = tab === 'vehicles' ? activeCls : idleCls;
       if (tab === 'teams') renderTeamMembersChecklist();
       if (tab === 'orgdata') { updateLocCountBadge(); updateBulkMainCount(); }
+      if (tab === 'vehicles') loadAdminVehiclesTab();
+    }
+
+    async function loadAdminVehiclesTab() {
+      const tbody = document.getElementById('vehiclesTableBody');
+      const drvSel = document.getElementById('vehDriverInput');
+      if (drvSel) {
+        const prev = drvSel.value;
+        const staffAll = (STATE.adminStaffList && STATE.adminStaffList.length ? STATE.adminStaffList : STATE.staffList) || [];
+        drvSel.innerHTML = '<option value="">-- คนขับประจำ (ไม่บังคับ) --</option>' +
+          staffAll.map(s => `<option value="${escapeAttr(s.name)}">${s.role === 'DRIVER' ? '🚚 ' : ''}${escapeHtml(s.name)}</option>`).join('');
+        if (prev) drvSel.value = prev;
+      }
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400 text-xs">⏳ กำลังโหลดรายการรถ...</td></tr>';
+      try {
+        const list = await callServer('getVehiclesAdminList', STATE.token);
+        STATE.adminVehicles = Array.isArray(list) ? list : [];
+        STATE.vehicles = STATE.adminVehicles.filter(v => v.is_active !== false);
+        const badge = document.getElementById('vehiclesCountBadge');
+        if (badge) badge.textContent = `${STATE.adminVehicles.length} คัน`;
+        if (!STATE.adminVehicles.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400 text-xs">ยังไม่มีรายการรถยนต์ — กรอกทะเบียนรถด้านบนแล้วกด "💾 บันทึกรถ" ได้เลยครับ</td></tr>';
+          return;
+        }
+        tbody.innerHTML = STATE.adminVehicles.map(v => `
+          <tr class="hover:bg-slate-50/80">
+            <td class="px-3 py-2.5 font-bold text-slate-800 whitespace-nowrap">🚚 ${escapeHtml(v.plate_no)}</td>
+            <td class="px-3 py-2.5 text-slate-700 text-xs">${escapeHtml(v.vehicle_type || '-')}${v.brand_model ? ' · ' + escapeHtml(v.brand_model) : ''}</td>
+            <td class="px-3 py-2.5 text-slate-700 text-xs">${escapeHtml(v.default_driver || '-')}</td>
+            <td class="px-3 py-2.5 text-xs ${v.is_active ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${v.is_active ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
+            <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+              <button type="button" onclick="editVehicleRow('${escapeAttr(v.vehicle_id)}')" class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold">✏️ แก้ไข</button>
+              <button type="button" onclick="deleteVehicleBtn('${escapeAttr(v.vehicle_id)}','${escapeAttr(v.plate_no)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">ลบ</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-rose-600 text-xs">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function resetVehicleForm() {
+      ['vehIdInput', 'vehPlateInput', 'vehTypeInput', 'vehModelInput'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      const drv = document.getElementById('vehDriverInput');
+      if (drv) drv.value = '';
+    }
+
+    function editVehicleRow(vehId) {
+      const v = (STATE.adminVehicles || []).find(x => x.vehicle_id === vehId);
+      if (!v) return;
+      document.getElementById('vehIdInput').value = v.vehicle_id || '';
+      document.getElementById('vehPlateInput').value = v.plate_no || '';
+      document.getElementById('vehTypeInput').value = v.vehicle_type || '';
+      document.getElementById('vehModelInput').value = v.brand_model || '';
+      document.getElementById('vehDriverInput').value = v.default_driver || '';
+      document.getElementById('vehPlateInput').focus();
+    }
+
+    async function saveVehicleBtn() {
+      const plate = (document.getElementById('vehPlateInput').value || '').trim();
+      if (!plate) { Swal.fire('กรุณาระบุทะเบียนรถ', '', 'warning'); return; }
+      try {
+        showLoader('กำลังบันทึกข้อมูลรถ...');
+        await callServer('saveVehicle', STATE.token, {
+          vehicle_id: document.getElementById('vehIdInput').value || '',
+          plate_no: plate,
+          vehicle_type: (document.getElementById('vehTypeInput').value || '').trim(),
+          brand_model: (document.getElementById('vehModelInput').value || '').trim(),
+          default_driver: document.getElementById('vehDriverInput').value || '',
+          is_active: true
+        });
+        resetVehicleForm();
+        await loadAdminVehiclesTab();
+        Swal.fire({ icon: 'success', title: 'บันทึกข้อมูลรถเรียบร้อย', timer: 1100, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('บันทึกไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
+    }
+
+    async function deleteVehicleBtn(vehId, plateNo) {
+      const cf = await Swal.fire({
+        title: `ลบทะเบียนรถ "${plateNo}"?`,
+        text: 'ประวัติการเติมน้ำมันเก่าจะยังคงอยู่ในชีต FuelLogs',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        confirmButtonText: 'ลบรถ',
+        cancelButtonText: 'ยกเลิก'
+      });
+      if (!cf.isConfirmed) return;
+      try {
+        showLoader('กำลังลบทะเบียนรถ...');
+        await callServer('deleteVehicle', STATE.token, vehId);
+        await loadAdminVehiclesTab();
+        Swal.fire({ icon: 'success', title: 'ลบเรียบร้อย', timer: 1000, showConfirmButton: false });
+      } catch (err) {
+        Swal.fire('ลบไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     function parseLinesUnique_(raw) {
@@ -3732,6 +3952,7 @@
           SECURITY_NOTIFY_ADMIN_LOGIN: (document.getElementById('setSecNotifyLogin') && document.getElementById('setSecNotifyLogin').checked) ? 'TRUE' : 'FALSE',
           SECURITY_ENABLE_LINE_OTP: (document.getElementById('setSecLineOtp') && document.getElementById('setSecLineOtp').checked) ? 'TRUE' : 'FALSE',
           ENABLE_PROJECTS: (document.getElementById('setEnableProjects') && document.getElementById('setEnableProjects').checked) ? 'TRUE' : 'FALSE',
+          ENABLE_FLEET: (document.getElementById('setEnableFleet') && document.getElementById('setEnableFleet').checked) ? 'TRUE' : 'FALSE',
           REDFLAG_REMINDER_ENABLED: (document.getElementById('setRedFlagEnabled') && document.getElementById('setRedFlagEnabled').checked) ? 'TRUE' : 'FALSE',
           REDFLAG_REMINDER_TIMES: (document.getElementById('setRedFlagTimes') && document.getElementById('setRedFlagTimes').value.trim()) || '11:30, 16:30',
           TECHSTOCK_BRIDGE_ENABLED: (document.getElementById('setBridgeEnabled') && document.getElementById('setBridgeEnabled').checked) ? 'TRUE' : 'FALSE',
@@ -3925,6 +4146,22 @@
         return canvas.toDataURL('image/jpeg', 0.85);
       }
 
+      if (variant === 'DRIVER') {
+        const drvRow1 = [
+          { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'ออกรถ • ส่งถึงปลายทาง • จบงาน', c1: '#f472b6', c2: '#ec4899' },
+          { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0d9488', c2: '#0f766e' },
+          { x: 1666, w: 834, icon: '⛽', title: 'การเบิกเงิน', sub: 'เติมน้ำมัน (AI) • ส่งใบเสร็จ', c1: '#fef08a', c2: '#facc15', darkText: true }
+        ];
+        const drvRow2 = [
+          { x: 0, w: 833, icon: '📋', title: 'คิวงานของฉัน', sub: 'ดูงานขนส่งที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '🚚 เมนูคนขับรถ' },
+          { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานขนส่งด่วนวันนี้', c1: '#ea580c', c2: '#c2410c', badge: '🚚 เมนูคนขับรถ' },
+          { x: 1666, w: 834, icon: '🔧', title: 'แจ้งซ่อมรถ', sub: 'เปลี่ยนน้ำมันเครื่อง • รถเสีย', c1: '#475569', c2: '#334155', badge: '🚚 เมนูคนขับรถ' }
+        ];
+        drvRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+        drvRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
+        return canvas.toDataURL('image/jpeg', 0.85);
+      }
+
       if (variant === 'STAFF') {
         const staffRow1 = [
           { x: 0, w: 833, icon: '📷', title: 'ถ่ายรูปทำงาน', sub: 'อัปเดตงาน • ประทับตรา พ.ศ.', c1: '#f472b6', c2: '#ec4899' },
@@ -3962,6 +4199,7 @@
       const supDataUrl = await renderRichMenuJpegDataUrl_('SUP');
       const staffDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('STAFF') : '';
       const hkDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('HOUSEKEEPER') : '';
+      const driverDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('DRIVER') : '';
 
       const previewHtml = `
         <div class="text-left space-y-3 text-xs">
@@ -3979,6 +4217,13 @@
               <a href="${staffDataUrl}" download="richmenu_staff.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
             </div>
             <img src="${staffDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
+          </div>
+          <div>
+            <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
+              <span>🚚 Rich Menu ชุดคนขับรถ (6 ปุ่ม — เติมน้ำมัน AI &amp; แจ้งซ่อมรถ)</span>
+              <a href="${driverDataUrl}" download="richmenu_driver.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
+            </div>
+            <img src="${driverDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
           </div>
           <div>
             <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
@@ -4008,10 +4253,11 @@
           mode: mode,
           supImageBase64: supDataUrl,
           staffImageBase64: staffDataUrl,
-          hkImageBase64: hkDataUrl
+          hkImageBase64: hkDataUrl,
+          driverImageBase64: driverDataUrl
         });
         const msg = mode === 'ROLE_BASED'
-          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n• ผูกชุดแม่บ้าน (3 ปุ่ม): ${res.linkedHousekeepers || 0} คน\n${res.usesPhotoStampLiff ? '• เชื่อมตรงหน้า LIFF Photo Stamp ครบแล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
+          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n• ผูกชุดคนขับรถ (6 ปุ่ม): ${res.linkedDrivers || 0} คน\n• ผูกชุดแม่บ้าน (3 ปุ่ม): ${res.linkedHousekeepers || 0} คน\n${res.usesPhotoStampLiff ? '• เชื่อมตรงหน้า LIFF Photo Stamp ครบแล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
           : `ติดตั้ง Rich Menu ชุดเดียว 6 ปุ่มเรียบร้อย! (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้างานบนเซิร์ฟเวอร์)`;
         Swal.fire('ติดตั้ง Rich Menu สำเร็จ', msg.replace(/\n/g, '<br>'), 'success');
       } catch (err) {
@@ -4335,6 +4581,13 @@
             ).join('')}</div>
             <div id="advPlanSelectedSummary" class="text-[11px] text-indigo-700 font-semibold mt-1">ยังไม่ระบุช่าง</div>
           </div>
+          <div id="advPlanVehicleWrap" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300">
+            <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (อัตโนมัติตามคนขับ)</label>
+            <select id="advPlanVehicle" class="w-full px-3 py-1.5 border border-amber-300 rounded-lg text-sm bg-white">
+              <option value="">-- ไม่ระบุทะเบียนรถ --</option>
+              ${(STATE.vehicles || []).map(v => `<option value="${escapeAttr(v.plate_no)}">🚚 ${escapeHtml(v.plate_no)}${v.vehicle_type ? ' (' + escapeHtml(v.vehicle_type) + ')' : ''}${v.default_driver ? ' — ' + escapeHtml(v.default_driver) : ''}</option>`).join('')}
+            </select>
+          </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">💬 หมายเหตุ (ไม่บังคับ)</label>
             <input id="advPlanRemarks" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="รายละเอียดเพิ่มเติม เช่น อุปกรณ์ที่ต้องเตรียม...">
@@ -4359,6 +4612,21 @@
           sumEl.textContent = selectedPlanStaff.length
             ? 'ทีมที่เลือก: ' + selectedPlanStaff.map((n, i) => (i === 0 ? '⭐ ' + n : n)).join(', ')
             : 'ยังไม่ระบุช่าง (สามารถเว้นว่างได้)';
+        }
+        const vWrap = document.getElementById('advPlanVehicleWrap');
+        const vSel = document.getElementById('advPlanVehicle');
+        if (vWrap && vSel) {
+          const vehicles = STATE.vehicles || [];
+          const hasDriver = vehicles.length > 0 && selectedPlanStaff.some(nm => {
+            const stObj = (STATE.staffList || []).find(x => x.name === nm);
+            if (stObj && stObj.role === 'DRIVER') return true;
+            return vehicles.some(v => String(v.default_driver || '').trim().toLowerCase() === String(nm || '').trim().toLowerCase());
+          });
+          vWrap.classList.toggle('hidden', !hasDriver);
+          if (hasDriver && !vSel.value) {
+            const defV = vehicles.find(v => selectedPlanStaff.some(nm => String(v.default_driver || '').trim().toLowerCase() === String(nm || '').trim().toLowerCase()));
+            if (defV) vSel.value = defV.plate_no;
+          }
         }
       };
 
@@ -4453,6 +4721,7 @@
             jobCode: ((document.getElementById('advPlanJobCode') || {}).value || '').trim(),
             location: ((document.getElementById('advPlanLoc') || {}).value || '').trim(),
             remarks: ((document.getElementById('advPlanRemarks') || {}).value || '').trim(),
+            vehiclePlate: (document.getElementById('advPlanVehicle') && !document.getElementById('advPlanVehicleWrap').classList.contains('hidden')) ? document.getElementById('advPlanVehicle').value : '',
             assignees: selectedPlanStaff.slice()
           };
         }
@@ -4592,7 +4861,8 @@
         const ptMeta = PAY_TYPE_META[normalizeStaffPayType(s.pay_type)] || PAY_TYPE_META.MONTHLY_OT;
         const roleText = s.role === 'ADMIN' ? 'admin แอดมิน ผู้ดูแล'
           : (s.role === 'SUPERVISOR' ? 'supervisor หัวหน้างาน'
-            : (s.role === 'HOUSEKEEPER' ? 'housekeeper แม่บ้าน' : 'staff ช่าง ผู้ปฏิบัติงาน'));
+            : (s.role === 'HOUSEKEEPER' ? 'housekeeper แม่บ้าน'
+              : (s.role === 'DRIVER' ? 'driver คนขับรถ' : 'staff ช่าง ผู้ปฏิบัติงาน')));
         const hay = [s.name, s.pin, s.line_user_id, roleText, ptMeta.label, ptMeta.full].join(' ').toLowerCase();
         return hay.includes(q);
       });
@@ -4616,7 +4886,9 @@
             ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold whitespace-nowrap">👑 หัวหน้างาน</span>'
             : (s.role === 'HOUSEKEEPER'
               ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold whitespace-nowrap">🧹 แม่บ้าน</span>'
-              : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>'));
+              : (s.role === 'DRIVER'
+                ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold whitespace-nowrap">🚚 คนขับรถ</span>'
+                : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>')));
         return `
         <tr class="hover:bg-slate-50/80 transition-colors">
           <td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">${escapeHtml(s.name)}${s.is_locked ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">🔒 ล็อก</span>' : ''}</td>
@@ -4697,6 +4969,7 @@
                 <label for="swalSfRole" class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
                 <select id="swalSfRole" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
                   <option value="STAFF" ${curRole === 'STAFF' ? 'selected' : ''}>👷 ผู้ปฏิบัติงาน / ช่าง</option>
+                  <option value="DRIVER" ${curRole === 'DRIVER' ? 'selected' : ''}>🚚 คนขับรถ (DRIVER)</option>
                   <option value="HOUSEKEEPER" ${curRole === 'HOUSEKEEPER' ? 'selected' : ''}>🧹 แม่บ้าน (งานประจำ)</option>
                   <option value="SUPERVISOR" ${curRole === 'SUPERVISOR' ? 'selected' : ''}>👑 หัวหน้างาน</option>
                   ${actorIsAdmin || curRole === 'ADMIN' ? `<option value="ADMIN" ${curRole === 'ADMIN' ? 'selected' : ''}>🛡️ Admin (ผู้ดูแลระบบ)</option>` : ''}
@@ -4961,7 +5234,7 @@
     }
 
     function switchReportTab(tab) {
-      const validTabs = ['executive', 'summary', 'staff', 'routine', 'detail', 'issues', 'finance', 'attendance', 'weekly'];
+      const validTabs = ['executive', 'summary', 'staff', 'routine', 'detail', 'issues', 'finance', 'attendance', 'weekly', 'fleet'];
       REPORT.activeTab = validTabs.includes(tab) ? tab : 'executive';
       validTabs.forEach(t => {
         const btn = document.getElementById('rptTabBtn-' + t);
@@ -4970,7 +5243,9 @@
           ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-900 text-white shadow-sm'
           : (t === 'weekly'
             ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100'
-            : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200');
+            : (t === 'fleet'
+              ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+              : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200'));
       });
       renderActiveReport();
     }
@@ -5910,7 +6185,8 @@
         issues: 'รายงานงานค้าง / ติดปัญหา / คิวรอตรวจรับ',
         finance: 'รายงานการเบิกเงิน / ขอซื้ออะไหล่ / เติมน้ำมัน และหลักฐานสลิป',
         attendance: 'รายงานเวลาทำงาน ลางาน และชั่วโมงล่วงเวลา (OT รายสัปดาห์ / รายเดือน)',
-        weekly: 'รายงานสรุปประจำสัปดาห์สำหรับผู้บริหาร (Weekly Infographic Report)'
+        weekly: 'รายงานสรุปประจำสัปดาห์สำหรับผู้บริหาร (Weekly Infographic Report)',
+        fleet: 'รายงานสรุปค่าน้ำมัน ซ่อมบำรุง อัตราสิ้นเปลือง (กม./ลิตร) และเที่ยววิ่งรถ'
       };
       const periodLabels = {
         all: 'ข้อมูลทั้งหมด',
@@ -5970,6 +6246,12 @@
       if (REPORT.activeTab === 'weekly') {
         document.getElementById('rptKpiStrip').className = 'hidden';
         renderWeeklyInfographicTab(bodyEl);
+        return;
+      }
+
+      if (REPORT.activeTab === 'fleet') {
+        document.getElementById('rptKpiStrip').className = 'hidden';
+        renderFleetReportTab(bodyEl);
         return;
       }
 
@@ -7959,7 +8241,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v4.5.0
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v5.0.0
           </div>
         </div>
       `;
@@ -8020,6 +8302,204 @@
       } finally {
         hideLoader();
       }
+    }
+
+    // -----------------------------------------------------------------------
+    // TAB 10: FLEET FUEL, MAINTENANCE & DRIVER TRIPS REPORT (v5.0.0 — Lazy Loaded)
+    // -----------------------------------------------------------------------
+    const FLEET_REPORT_STATE = { data: null, key: '' };
+
+    async function renderFleetReportTab(bodyEl) {
+      const startD = REPORT.startDate || '';
+      const endD = REPORT.endDate || '';
+      const cacheKey = startD + '|' + endD;
+      bodyEl.innerHTML = `<div class="p-10 text-center text-slate-500 text-sm">⏳ กำลังดึงข้อมูลค่าน้ำมัน ซ่อมรถ และเที่ยววิ่งคนขับรถ...</div>`;
+      try {
+        let data = (FLEET_REPORT_STATE.key === cacheKey && FLEET_REPORT_STATE.data) ? FLEET_REPORT_STATE.data : null;
+        if (!data) {
+          data = await callServer('getFleetReportBundle', STATE.token, startD, endD);
+          FLEET_REPORT_STATE.data = data;
+          FLEET_REPORT_STATE.key = cacheKey;
+        }
+        if (REPORT.activeTab !== 'fleet') return;
+
+        const kpi = data.kpi || {};
+        const byVeh = data.vehicleSummary || [];
+        const byDrv = data.driverTripSummary || [];
+        const logs = data.recentFuelLogs || [];
+
+        const kpiHtml = `
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+              <div class="text-[11px] font-bold text-amber-800">⛽ ค่าน้ำมันรวม</div>
+              <div class="text-xl font-extrabold text-amber-950 mt-0.5">${Number(kpi.totalFuelBaht || 0).toLocaleString()} <span class="text-xs font-normal">บาท</span></div>
+              <div class="text-[11px] text-amber-700">${Number(kpi.totalLiters || 0).toLocaleString()} ลิตร</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200">
+              <div class="text-[11px] font-bold text-rose-800">🔧 ค่าซ่อมรถ / น้ำมันเครื่อง</div>
+              <div class="text-xl font-extrabold text-rose-950 mt-0.5">${Number(kpi.totalMaintBaht || 0).toLocaleString()} <span class="text-xs font-normal">บาท</span></div>
+              <div class="text-[11px] text-rose-700">ช่วงรายงานที่เลือก</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-teal-50 border border-teal-200">
+              <div class="text-[11px] font-bold text-teal-800">📊 อัตราสิ้นเปลืองเฉลี่ย</div>
+              <div class="text-xl font-extrabold text-teal-950 mt-0.5">${kpi.avgKmPerLiter ? kpi.avgKmPerLiter : '-'} <span class="text-xs font-normal">กม./ลิตร</span></div>
+              <div class="text-[11px] text-teal-700">คำนวณจากเลขไมล์จริง</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
+              <div class="text-[11px] font-bold text-blue-800">🚛 เที่ยววิ่งส่งของรวม</div>
+              <div class="text-xl font-extrabold text-blue-950 mt-0.5">${Number(kpi.totalTrips || 0).toLocaleString()} <span class="text-xs font-normal">เที่ยว</span></div>
+              <div class="text-[11px] text-blue-700">นับจากปุ่มส่งถึงปลายทาง</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-[11px] font-bold text-slate-700">🚚 จำนวนรถ / บันทึก</div>
+              <div class="text-xl font-extrabold text-slate-900 mt-0.5">${Number(kpi.vehicleCount || 0)} <span class="text-xs font-normal">คัน</span></div>
+              <div class="text-[11px] text-slate-500">${Number(kpi.fuelLogCount || 0)} รายการเติม/ซ่อม</div>
+            </div>
+          </div>`;
+
+        const vehRows = byVeh.length ? byVeh.map(v => `
+          <tr class="hover:bg-slate-50">
+            <td class="px-3 py-2 font-bold text-slate-800">🚚 ${escapeHtml(v.plate_no)}</td>
+            <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(v.vehicle_type || '-')}</td>
+            <td class="px-3 py-2 text-right font-semibold">${Number(v.refillCount || 0)} ครั้ง</td>
+            <td class="px-3 py-2 text-right">${Number(v.totalLiters || 0).toLocaleString()} ลิตร</td>
+            <td class="px-3 py-2 text-right font-bold text-amber-800">${Number(v.totalFuelBaht || 0).toLocaleString()} บ.</td>
+            <td class="px-3 py-2 text-right font-bold text-rose-700">${Number(v.totalMaintBaht || 0).toLocaleString()} บ.</td>
+            <td class="px-3 py-2 text-right font-bold text-teal-800">${v.avgKmPerL ? (v.avgKmPerL + ' กม./ลิตร') : '-'}</td>
+          </tr>`).join('')
+          : '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400 text-xs">ยังไม่มีข้อมูลค่าน้ำมันหรือค่าซ่อมในช่วงวันที่นี้</td></tr>';
+
+        const drvRows = byDrv.length ? byDrv.map(d => {
+          const dayBadges = (d.daily || []).slice(0, 10).map(dy =>
+            `<span class="inline-block px-2 py-0.5 mr-1 mb-1 rounded-full bg-blue-50 text-blue-800 text-[11px] font-semibold">${escapeHtml(dy.date)}: <b>${dy.trips} เที่ยว</b></span>`
+          ).join('');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">🚚 ${escapeHtml(d.driver)}</td>
+              <td class="px-3 py-2 text-right font-extrabold text-blue-800 whitespace-nowrap">${Number(d.totalTrips || 0)} เที่ยว</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">${Number(d.activeDays || 0)} วัน</td>
+              <td class="px-3 py-2 text-xs">${dayBadges || '-'}</td>
+            </tr>`;
+        }).join('')
+          : '<tr><td colspan="4" class="px-4 py-6 text-center text-slate-400 text-xs">ยังไม่มีบันทึกเที่ยววิ่งคนขับรถในช่วงวันที่นี้</td></tr>';
+
+        const logRows = logs.length ? logs.slice(0, 100).map(l => {
+          const chkBadge = l.ocr_verified === 'CHECK'
+            ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">⚠️ ตรวจยอด</span>'
+            : (l.ocr_verified === 'OK' ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">✅ ตรงสูตร</span>' : '');
+          const links = [
+            l.photo_url ? `<a href="${escapeAttr(l.photo_url)}" target="_blank" class="text-blue-600 underline">📷 หัวจ่าย</a>` : '',
+            l.slip_url ? `<a href="${escapeAttr(l.slip_url)}" target="_blank" class="text-emerald-700 underline">🏦 สลิป</a>` : '',
+            l.receipt_url ? `<a href="${escapeAttr(l.receipt_url)}" target="_blank" class="text-purple-700 underline">🧾 ใบเสร็จ</a>` : ''
+          ].filter(Boolean).join(' · ');
+          return `
+            <tr class="hover:bg-slate-50 text-xs">
+              <td class="px-2.5 py-2 whitespace-nowrap text-slate-600">${escapeHtml(String(l.timestamp || l.work_date || '').slice(0, 16))}</td>
+              <td class="px-2.5 py-2 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(l.plate_no || '-')}</td>
+              <td class="px-2.5 py-2 whitespace-nowrap">${escapeHtml(l.driver_name || '-')}</td>
+              <td class="px-2.5 py-2 whitespace-nowrap">${escapeHtml(l.expense_type || '-')}${l.fuel_type ? ' (' + escapeHtml(l.fuel_type) + ')' : ''}</td>
+              <td class="px-2.5 py-2 text-right whitespace-nowrap">${l.liters > 0 ? l.liters.toLocaleString() + ' ล.' : '-'}${l.price_per_liter > 0 ? ' @' + l.price_per_liter : ''}</td>
+              <td class="px-2.5 py-2 text-right font-bold text-amber-900 whitespace-nowrap">${Number(l.total_baht || 0).toLocaleString()} บ. ${chkBadge}</td>
+              <td class="px-2.5 py-2 text-right whitespace-nowrap">${l.odometer_km > 0 ? Number(l.odometer_km).toLocaleString() + ' กม.' : '-'}${l.km_per_liter > 0 ? '<br><span class="text-teal-700 font-bold">' + l.km_per_liter + ' กม./ล.</span>' : ''}</td>
+              <td class="px-2.5 py-2 whitespace-nowrap">${links || '-'}</td>
+            </tr>`;
+        }).join('')
+          : '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400 text-xs">ยังไม่มีประวัติการเติมน้ำมัน/ซ่อมรถในช่วงวันที่นี้</td></tr>';
+
+        bodyEl.innerHTML = `
+          ${!data.enabled ? '<div class="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900">💡 <b>หมายเหตุ:</b> ยังไม่ได้ติ๊กเปิดสวิตช์ <b>ENABLE_FLEET</b> ในหน้า "⚙️ ตั้งค่าระบบ" — สามารถเปิดใช้งานและเพิ่มทะเบียนรถได้ทันทีที่แท็บ <b>🚚 รถยนต์ &amp; ทะเบียน</b> ครับ</div>' : ''}
+          <div class="flex flex-wrap justify-between items-center gap-2 mb-3 no-print">
+            <div class="text-xs text-slate-600">สรุปข้อมูลระบบคนขับรถ &amp; จัดการน้ำมัน (Fleet v5.0)</div>
+            <div class="flex gap-2">
+              <button type="button" onclick="FLEET_REPORT_STATE.key='';renderActiveReport();" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">🔄 รีเฟรช</button>
+              <button type="button" onclick="exportFleetCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">📊 ส่งออก CSV น้ำมัน</button>
+            </div>
+          </div>
+          ${kpiHtml}
+          <div class="space-y-5">
+            <div>
+              <h4 class="font-bold text-sm text-slate-800 mb-2">🚚 สรุปค่าน้ำมัน ค่าซ่อม และอัตราสิ้นเปลืองแยกตามทะเบียนรถ</h4>
+              <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-100 text-slate-600 text-xs">
+                    <tr>
+                      <th class="px-3 py-2">ทะเบียนรถ</th>
+                      <th class="px-3 py-2">ประเภท</th>
+                      <th class="px-3 py-2 text-right">เติมน้ำมัน</th>
+                      <th class="px-3 py-2 text-right">ลิตรรวม</th>
+                      <th class="px-3 py-2 text-right">ค่าน้ำมันรวม</th>
+                      <th class="px-3 py-2 text-right">ค่าซ่อมรวม</th>
+                      <th class="px-3 py-2 text-right">เฉลี่ย กม./ลิตร</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${vehRows}</tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h4 class="font-bold text-sm text-slate-800 mb-2">🚛 สรุปจำนวนเที่ยววิ่งส่งของแยกตามคนขับรถและรายวัน</h4>
+              <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-100 text-slate-600 text-xs">
+                    <tr>
+                      <th class="px-3 py-2">ชื่อคนขับรถ</th>
+                      <th class="px-3 py-2 text-right">เที่ยวรวม</th>
+                      <th class="px-3 py-2 text-right">จำนวนวันที่วิ่ง</th>
+                      <th class="px-3 py-2">รายละเอียดเที่ยววิ่งรายวัน</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${drvRows}</tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h4 class="font-bold text-sm text-slate-800 mb-2">🧾 ประวัติการเติมน้ำมัน &amp; ซ่อมรถล่าสุด (${logs.length} รายการ)</h4>
+              <div class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full text-left">
+                  <thead class="bg-slate-100 text-slate-600 text-xs">
+                    <tr>
+                      <th class="px-2.5 py-2">วัน-เวลา</th>
+                      <th class="px-2.5 py-2">ทะเบียน</th>
+                      <th class="px-2.5 py-2">คนขับ</th>
+                      <th class="px-2.5 py-2">หมวด / น้ำมัน</th>
+                      <th class="px-2.5 py-2 text-right">ลิตร / ราคา</th>
+                      <th class="px-2.5 py-2 text-right">รวม (บาท)</th>
+                      <th class="px-2.5 py-2 text-right">เลขไมล์ / กม./ล.</th>
+                      <th class="px-2.5 py-2">หลักฐาน</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${logRows}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>`;
+      } catch (err) {
+        bodyEl.innerHTML = `<div class="p-6 text-center text-rose-600 text-sm">โหลดรายงานน้ำมันไม่สำเร็จ: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function exportFleetCsv() {
+      const data = FLEET_REPORT_STATE.data;
+      const logs = data && Array.isArray(data.recentFuelLogs) ? data.recentFuelLogs : [];
+      if (!logs.length) {
+        Swal.fire('ไม่มีข้อมูล', 'ไม่มีรายการเติมน้ำมันหรือซ่อมรถในช่วงวันที่เลือก', 'info');
+        return;
+      }
+      const headers = ['วันที่-เวลา', 'ทะเบียนรถ', 'ประเภทรถ', 'คนขับรถ', 'หมวดค่าใช้จ่าย', 'ประเภทน้ำมัน', 'จำนวนลิตร', 'ลิตรละ(บาท)', 'รวมเป็นเงิน(บาท)', 'ตรวจยอดOCR', 'เลขไมล์(กม.)', 'กม./ลิตร', 'สถานะ', 'หมายเหตุ'];
+      const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const rows = [headers.map(esc).join(',')];
+      logs.forEach(l => {
+        rows.push([
+          l.timestamp || l.work_date, l.plate_no, l.vehicle_type, l.driver_name, l.expense_type, l.fuel_type,
+          l.liters, l.price_per_liter, l.total_baht, l.ocr_verified, l.odometer_km, l.km_per_liter,
+          l.status, l.note
+        ].map(esc).join(','));
+      });
+      const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `FleetFuelReport_${REPORT.startDate || 'ALL'}_${REPORT.endDate || 'ALL'}.csv`;
+      a.click();
     }
 
     // -----------------------------------------------------------------------

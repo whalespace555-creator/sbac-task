@@ -81,6 +81,18 @@ function handlePhotoStampPost_(body) {
     if (action === 'submitPlan') {
       return psJson_(psHandleSubmitPlan_(body, settings, actor));
     }
+    if (action === 'ocrFuelPump') {
+      if (typeof FleetService_ocrFuelPump_ !== 'function') {
+        return psErr_('NOT_AVAILABLE', 'ยังไม่ได้ติดตั้งโมดูล FleetService.gs');
+      }
+      return psJson_(FleetService_ocrFuelPump_(body.imageBase64, settings));
+    }
+    if (action === 'ocrOdometer') {
+      if (typeof FleetService_ocrOdometer_ !== 'function') {
+        return psErr_('NOT_AVAILABLE', 'ยังไม่ได้ติดตั้งโมดูล FleetService.gs');
+      }
+      return psJson_(FleetService_ocrOdometer_(body.imageBase64, settings));
+    }
 
     return psErr_('BAD_REQUEST', 'ไม่รองรับคำสั่งนี้');
   } catch (err) {
@@ -277,7 +289,9 @@ function psGetSharedBootstrapBundle_() {
     workEnd: normalizeSettingTimeHHmm_(settings['WORK_END_TIME'], '') || '17:00',
     workplaceLat: settings['WORKPLACE_LAT'] || '',
     workplaceLng: settings['WORKPLACE_LNG'] || '',
-    workplaceRadiusM: Math.max(50, Number(settings['WORKPLACE_RADIUS_M']) || 500)
+    workplaceRadiusM: Math.max(50, Number(settings['WORKPLACE_RADIUS_M']) || 500),
+    fleetEnabled: (typeof FleetService_isEnabled_ === 'function') ? FleetService_isEnabled_(settings) : false,
+    vehicles: (typeof FleetService_getActiveVehicles_ === 'function') ? FleetService_getActiveVehicles_(settings) : []
   };
 
   try { cache.put('PS_BOOT_BUNDLE_V1', JSON.stringify(bundle), 600); } catch (e) {}
@@ -351,9 +365,13 @@ function psHandleBootstrap_(body, bundle, actor) {
     inlineAddress = (addrRes && addrRes.address) || '';
   }
 
+  const tripCounts = (bundle.fleetEnabled && typeof FleetService_getTripCountsMap_ === 'function' && (actor.role === 'DRIVER' || isSup))
+    ? FleetService_getTripCountsMap_(openTasks.map(t => t.task_id))
+    : {};
+
   return {
     ok: true,
-    appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v4.4.0',
+    appVersion: typeof APP_VERSION !== 'undefined' ? APP_VERSION : 'v5.0.0',
     serverTime: psFormatIso_(new Date()),
     orgName: bundle.orgName || 'ระบบติดตามงาน',
     codePrefix: bundle.codePrefix || 'SB',
@@ -369,6 +387,9 @@ function psHandleBootstrap_(body, bundle, actor) {
     presetLocations: bundle.presetLocations || getPresetLocations_(),
     staffList: bundle.linkedStaff || [],
     teams: bundle.teams || [],
+    fleetEnabled: Boolean(bundle.fleetEnabled),
+    vehicles: bundle.vehicles || [],
+    tripCounts: tripCounts,
     suggestedJobCode: bundle.suggestedJobCode || ((bundle.codePrefix || 'SB') + '01'),
     planCutoffTime: bundle.planCutoffTime || '21:00',
     workEnd: bundle.workEnd || '17:00',
@@ -1019,10 +1040,63 @@ function psHandleComplete_(body, settings, actor) {
         const latestReq = psFindLatestFinanceRequester_('FINANCE', actor.staffName);
         if (latestReq) targetStaffStr = latestReq;
       }
+      let fleetSummaryLine = '';
+      if (typeof FleetService_isEnabled_ === 'function' && FleetService_isEnabled_(settings)) {
+        const expType = psLimit_(body.expenseType, 40);
+        const plateNo = psLimit_(body.plateNo, 40);
+        const vehicleId = psLimit_(body.vehicleId, 32);
+        const fuelType = psLimit_(body.fuelType, 40);
+        const liters = Number(body.liters) || 0;
+        const pricePerLiter = Number(body.pricePerLiter) || 0;
+        const totalBaht = Number(body.totalBaht) || 0;
+        const odoKm = Number(body.odometerKm) || 0;
+
+        if ((statusTag === 'โอนเงินมาหน่อย' || statusTag === 'ขอซื้ออะไหล่') && (plateNo || vehicleId || expType === 'เติมน้ำมัน' || expType === 'ซ่อมรถ' || totalBaht > 0)) {
+          try {
+            const fRes = FleetService_recordFuelOrMaintenance_({
+              vehicleId: vehicleId,
+              plateNo: plateNo,
+              driverName: actor.staffName,
+              expenseType: expType || 'เติมน้ำมัน',
+              fuelType: fuelType,
+              liters: liters,
+              pricePerLiter: pricePerLiter,
+              totalBaht: totalBaht,
+              odometerKm: odoKm,
+              status: statusTag === 'โอนเงินมาหน่อย' ? 'รอโอนเงิน' : 'รออนุมัติ',
+              photoUrl: fileUrls[0] || '',
+              note: note
+            });
+            const bits = [];
+            if (fRes.plateNo) bits.push('🚚 ' + fRes.plateNo + (fRes.vehicleType ? ' (' + fRes.vehicleType + ')' : ''));
+            if (fRes.fuelType) bits.push('⛽ ' + fRes.fuelType);
+            if (fRes.liters > 0 && fRes.pricePerLiter > 0) bits.push(fRes.liters + ' ลิตร × ' + fRes.pricePerLiter + ' บ.');
+            if (fRes.totalBaht > 0) bits.push('รวม ' + fRes.totalBaht.toLocaleString() + ' บาท' + (fRes.ocrVerified === 'CHECK' ? ' ⚠️ตรวจยอด' : ''));
+            if (fRes.odometerKm > 0) bits.push('🔢 ไมล์ ' + fRes.odometerKm.toLocaleString() + ' กม.' + (fRes.kmPerLiter ? ' (' + fRes.kmPerLiter + ' กม./ลิตร)' : ''));
+            fleetSummaryLine = bits.join(' | ');
+          } catch (fe) { Logger.log('Fleet record warn: ' + fe.message); }
+        } else if (statusTag === 'โอนเงินเรียบร้อย' && targetStaffStr) {
+          try { FleetService_markLatestFuelTransferred_(targetStaffStr, fileUrls[0] || '', actor.staffName); } catch (fe) {}
+        } else if (statusTag === 'รับของเรียบร้อย') {
+          try {
+            const attRes = FleetService_attachOdometerAndReceipt_({
+              driverName: actor.staffName,
+              plateNo: plateNo,
+              odometerKm: odoKm,
+              receiptUrl: fileUrls[0] || ''
+            });
+            if (attRes && attRes.ok && attRes.odometerKm > 0) {
+              fleetSummaryLine = '🚚 ' + (attRes.plateNo || plateNo || '-') + ' | 🔢 เลขไมล์ ' + attRes.odometerKm.toLocaleString() + ' กม.' + (attRes.kmPerLiter ? ' (เฉลี่ย ' + attRes.kmPerLiter + ' กม./ลิตร)' : '');
+            }
+          } catch (fe) {}
+        }
+      }
+
+      const finNoteWithFleet = fleetSummaryLine ? (fleetSummaryLine + (finalNote ? ' — ' + finalNote : '')) : finalNote;
       const logTargetSuffix = targetStaffStr ? (' [แจ้งถึง: ' + targetStaffStr + ']') : '';
       taskLogSheet.appendRow([
         'LOG-PSF-' + tsCode, 'FINANCE', 'FINANCE', statusTag || 'การเบิกเงิน', statusTag || 'การเบิกเงิน',
-        finalNote + logTargetSuffix, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
+        finNoteWithFleet + logTargetSuffix, actor.staffName, JSON.stringify(fileIds), JSON.stringify(fileUrls), nowStr
       ]);
       invalidateStaffWorkloadCache_();
 
@@ -1049,11 +1123,11 @@ function psHandleComplete_(body, settings, actor) {
       notifyJob = {
         event: '💰 ' + displayStatusTag + ' (ทั่วไป/เติมน้ำมัน • ' + received + ' รูป)',
         mainTaskTitle: 'การเบิกเงินและจัดซื้อทั่วไป / เติมน้ำมัน',
-        taskDesc: note || displayStatusTag,
+        taskDesc: fleetSummaryLine || note || displayStatusTag,
         assignee: targetStaffStr || actor.staffName,
         status: displayStatusTag,
         statusTag: statusTag || 'การเบิกเงิน',
-        note: finalNote,
+        note: finNoteWithFleet,
         photoCount: received,
         updatedBy: actor.staffName,
         notifyCategory: 'FINANCE',
@@ -1106,6 +1180,24 @@ function psHandleComplete_(body, settings, actor) {
 
       if (statusTag === 'กำลังทำงาน') {
         stepType = 'ระหว่างดำเนินการ'; newStatus = 'กำลังดำเนินการ'; newProgress = Math.max(newProgress, 50);
+      } else if (statusTag === 'ออกรถ') {
+        const doneTrips = (typeof FleetService_getTripCountsMap_ === 'function')
+          ? (FleetService_getTripCountsMap_([taskId])[taskId] || 0)
+          : 0;
+        const tripNo = doneTrips + 1;
+        stepType = 'ออกรถ (เที่ยวที่ ' + tripNo + ')';
+        newStatus = 'กำลังดำเนินการ';
+        newProgress = Math.max(newProgress, 50);
+      } else if (statusTag === 'ส่งถึงปลายทาง') {
+        const doneTrips = (typeof FleetService_getTripCountsMap_ === 'function')
+          ? (FleetService_getTripCountsMap_([taskId])[taskId] || 0)
+          : 0;
+        const tripNo = doneTrips + 1;
+        stepType = 'ส่งถึงปลายทาง (เที่ยวที่ ' + tripNo + ')';
+        newStatus = 'กำลังดำเนินการ';
+        newProgress = Math.max(newProgress, 60);
+      } else if (statusTag === 'จบงานวันนี้') {
+        stepType = 'หลังดำเนินการ (จบงานวันนี้)'; newStatus = 'รอตรวจรับ'; newProgress = 95;
       } else if (statusTag === 'เสร็จแล้วคับ') {
         stepType = 'หลังดำเนินการ'; newStatus = 'รอตรวจรับ'; newProgress = 95;
       } else if (statusTag === 'รออะไหล่') {

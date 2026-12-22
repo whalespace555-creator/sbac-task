@@ -813,7 +813,7 @@
           style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fde68a;white-space:nowrap;">🔄
           ซิงก์...</span>
         <span id="orgBadge" style="font-size:12px;font-weight:600;color:#93c5fd;">Photo Stamp</span>
-        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v4.5.0</span>
+        <span id="psVerBadge" style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,0.16);color:#e0f2fe;white-space:nowrap;">v5.0.0</span>
       </span>
     </h1>
     <div class="topbar-meta">
@@ -996,9 +996,14 @@
           <input id="njLocation" type="text" class="input" style="margin-top:6px;"
             placeholder="แตะเลือกด้านบนได้หลายจุด หรือพิมพ์เพิ่มคั่นด้วย , (ไม่บังคับ)" oninput="renderNewJobHelpers()">
 
-          <label class="field-label">👷 มอบหมายช่าง (เลือกได้ 1 คน หรือทีมหลายคน)</label>
+          <label class="field-label">👷 มอบหมายช่าง / คนขับ (เลือกได้ 1 คน หรือทีมหลายคน)</label>
           <div id="njTeamPresetsWrap" class="chips-wrap hidden"></div>
           <div id="njStaffChips" class="chips-wrap"></div>
+
+          <div id="njVehicleWrap" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1.5px solid #f59e0b;">
+            <label class="field-label" style="margin-top:0;color:#92400e;">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (อัตโนมัติตามคนขับ)</label>
+            <div id="njVehicleChips" class="chips-wrap"></div>
+          </div>
         </div>
       </div>
 
@@ -1049,6 +1054,64 @@
                 style="color:#dc2626;">*</span></span></h2>
           <div id="financeBtnGrid" class="color-btn-grid"></div>
         </div>
+
+        <!-- FLEET v5.0.0: หมวดค่าใช้จ่ายรถ + เลือกทะเบียน + OCR ตู้หัวจ่ายน้ำมัน + เลขไมล์ -->
+        <div id="finExpenseTypeCard" class="card hidden" style="border-color:#f59e0b;background:#fffbeb;">
+          <h2 class="card-title" style="color:#92400e;"><span>🚚 หมวดค่าใช้จ่าย (ระบบรถ &amp; น้ำมัน)</span></h2>
+          <div id="finExpenseTypeChips" class="chips-wrap"></div>
+          <div id="finVehicleSection" class="hidden" style="margin-top:10px;">
+            <label class="field-label" style="margin-top:0;color:#92400e;">🚛 เลือกทะเบียนรถ</label>
+            <div id="finVehicleChips" class="chips-wrap"></div>
+            <input id="finPlateCustom" type="text" class="input" style="margin-top:6px;min-height:40px;font-size:14px;"
+              placeholder="หรือพิมพ์ทะเบียนรถเพิ่มเติม (ถ้าไม่มีในรายการ)" oninput="onFinCustomPlateInput()">
+          </div>
+        </div>
+
+        <div id="finFuelOcrCard" class="card hidden" style="border:2px solid #0284c7;background:#f0f9ff;">
+          <h2 class="card-title" style="color:#0369a1;">
+            <span>⛽ ข้อมูลเติมน้ำมัน (AI อ่านตู้หัวจ่ายอัตโนมัติ)</span>
+            <button id="btnReOcrFuel" type="button" class="chip-btn" style="min-height:30px;padding:3px 9px;font-size:12px;border-color:#0284c7;color:#0369a1;"
+              onclick="runFuelPumpOcrFromPhoto(true)">✨ อ่านจากรูป</button>
+          </h2>
+          <div id="finOcrStatusBox" style="font-size:12.5px;color:#0369a1;margin-bottom:8px;line-height:1.45;">
+            📸 ถ่ายรูป <b>มิเตอร์ตู้หัวจ่ายน้ำมัน</b> ด้านล่าง ระบบจะอ่านตัวเลขเติมให้ทันที (แก้ไขได้ก่อนกดส่ง)
+          </div>
+          <div class="grid-2">
+            <div>
+              <label class="field-label" style="margin-top:0;">ประเภทน้ำมัน</label>
+              <input id="finFuelType" type="text" class="input" style="min-height:40px;font-size:14px;" placeholder="เช่น ดีเซล B7, แก๊สโซฮอล์ 95">
+            </div>
+            <div>
+              <label class="field-label" style="margin-top:0;">ลิตรละ (บาท)</label>
+              <input id="finPricePerLiter" type="number" step="0.01" inputmode="decimal" class="input" style="min-height:40px;font-size:14px;" placeholder="0.00" oninput="updateFuelMathCheck()">
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top:6px;">
+            <div>
+              <label class="field-label" style="margin-top:0;">จำนวนลิตร</label>
+              <input id="finLiters" type="number" step="0.01" inputmode="decimal" class="input" style="min-height:40px;font-size:14px;" placeholder="0.00" oninput="updateFuelMathCheck()">
+            </div>
+            <div>
+              <label class="field-label" style="margin-top:0;">รวมเป็นเงิน (บาท)</label>
+              <input id="finTotalBaht" type="number" step="0.01" inputmode="decimal" class="input" style="min-height:40px;font-size:14px;font-weight:800;color:#b45309;" placeholder="0.00" oninput="updateFuelMathCheck()">
+            </div>
+          </div>
+          <div id="finMathCheckBadge" class="hidden" style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:12.5px;font-weight:700;"></div>
+        </div>
+
+        <div id="finOdometerCard" class="card hidden" style="border:1.5px solid #0f766e;background:#f0fdfa;">
+          <h2 class="card-title" style="color:#115e59;">
+            <span>🔢 เลขไมล์รถ (คำนวณอัตราสิ้นเปลือง กม./ลิตร)</span>
+            <button id="btnReOcrOdo" type="button" class="chip-btn" style="min-height:30px;padding:3px 9px;font-size:12px;border-color:#0f766e;color:#0f766e;"
+              onclick="runOdometerOcrFromPhoto(true)">✨ อ่านเลขไมล์</button>
+          </h2>
+          <div id="finOdoStatusBox" style="font-size:12px;color:#115e59;margin-bottom:6px;line-height:1.4;">
+            ถ่ายรูปหน้าปัดไมล์คู่กับใบเสร็จ หรือพิมพ์เลขไมล์ปัจจุบันเพื่อคำนวณ กม./ลิตร อัตโนมัติ (ไม่บังคับ)
+          </div>
+          <input id="finOdometerKm" type="number" step="1" inputmode="numeric" class="input" style="min-height:42px;font-size:15px;font-weight:700;"
+            placeholder="เช่น 145230">
+        </div>
+
         <div id="finTargetStaffCard" class="card hidden" style="border-color:#a855f7;background:#faf5ff;">
           <h2 class="card-title" style="color:#581c87;">
             <span>👤 ส่งแจ้งกลับถึงคนขับ / ช่าง (ไม่ผูกใบงาน) <span style="color:#dc2626;">*</span></span>
@@ -1135,6 +1198,11 @@
               placeholder="🔍 ค้นหาชื่อช่าง..." oninput="renderPlanHelpers()">
             <div id="plSelectedSummary" style="font-size:12px;color:#1e3a8a;font-weight:700;margin-top:6px;"></div>
             <div id="plStaffChips" class="chips-wrap"></div>
+
+            <div id="plVehicleWrap" class="hidden" style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1.5px solid #f59e0b;">
+              <label class="field-label" style="margin-top:0;color:#92400e;">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (อัตโนมัติตามคนขับ)</label>
+              <div id="plVehicleChips" class="chips-wrap"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1232,7 +1300,7 @@
     // - บริษัทที่ 2, 3, ...: เพิ่มรหัสบริษัทใน TENANTS แล้วตั้ง LIFF Endpoint URL เป็น
     //   https://whalespace555-creator.github.io/sbac-photostamp/?org=company2
     // ========================================================================
-    const APP_VERSION = "v4.5.0";
+    const APP_VERSION = "v5.0.0";
     const DEFAULT_TENANT_KEY = "sbac";
     const TENANTS = {
       sbac: {
@@ -1314,6 +1382,20 @@
       { tag: "ยกเลิกงาน", label: "❌ ยกเลิกงาน", bg: "#475569", supOnly: true }
     ];
 
+    // ปุ่มวนรอบเที่ยววิ่งเฉพาะตำแหน่งคนขับรถ (DRIVER — v5.0.0)
+    const DRIVER_PROGRESS_BUTTONS = [
+      { tag: "ออกรถ", label: "🚛 ออกรถ (เริ่มเที่ยว)", bg: "#0284c7", supOnly: false },
+      { tag: "ส่งถึงปลายทาง", label: "📦 ส่งถึงปลายทาง (จบเที่ยว)", bg: "#0f766e", supOnly: false },
+      { tag: "จบงานวันนี้", label: "🏁 จบงานวันนี้ (ส่งตรวจ)", bg: "#10b981", supOnly: false },
+      { tag: "ติดปัญหา", label: "🚨 ติดปัญหา / รถเสีย", bg: "#dc2626", supOnly: false }
+    ];
+
+    const EXPENSE_TYPE_OPTIONS = [
+      { key: "เติมน้ำมัน", label: "⛽ เติมน้ำมัน" },
+      { key: "ซ่อมรถ", label: "🔧 ซ่อมรถ / เปลี่ยนถ่ายน้ำมันเครื่อง" },
+      { key: "อะไหล่ทั่วไป", label: "🛒 เบิกอะไหล่ทั่วไป" }
+    ];
+
     // กฎกรองรายการงานย่อยอัตโนมัติตามปุ่มสถานะที่เลือกในหน้าอัปเดตงาน
     const PROGRESS_STATUS_FILTER_MAP = {
       "กำลังทำงาน": { match: ["รอดำเนินการ", "รอเริ่มงาน", "นัดหมายล่วงหน้า"], label: "รอเริ่มงาน" },
@@ -1370,10 +1452,21 @@
       otClaimType: "",
       plJobCodeTouched: false,
       finTargetStaff: [],
+      fleetEnabled: false,
+      vehicles: [],
+      tripCounts: {},
+      finExpenseType: "เติมน้ำมัน",
+      finVehicleId: "",
+      finPlateNo: "",
+      finOcrBusy: false,
+      finOdoBusy: false,
+      njVehiclePlate: "",
+      plVehiclePlate: "",
       urlPrefillApplied: false,
       urlFinTargetApplied: false,
       urlStatusPrefillApplied: false,
       urlTaskPrefillApplied: false,
+      urlExpTypeApplied: false,
 
       previewCode: "",
       photos: [], // { uid, file, rawThumbUrl, stampedPreviewUrl, stampedData, source, captureDate, exifFound, rendering, status, errorMsg }
@@ -1667,18 +1760,32 @@
       STATE.workEnd = boot.workEnd || STATE.workEnd || "17:00";
       STATE.maxPhotos = Math.min(CONFIG.MAX_PHOTOS, Number(boot.maxPhotos) || CONFIG.MAX_PHOTOS);
       STATE.enableAddress = boot.enableAddress !== false;
+      STATE.fleetEnabled = Boolean(boot.fleetEnabled);
+      STATE.vehicles = Array.isArray(boot.vehicles) ? boot.vehicles : [];
+      STATE.tripCounts = (boot.tripCounts && typeof boot.tripCounts === "object") ? boot.tripCounts : {};
+
+      // Auto-select default vehicle for current driver/staff if not yet picked
+      if (STATE.fleetEnabled && STATE.vehicles.length > 0 && !STATE.finPlateNo) {
+        const myVeh = findDefaultVehicleForStaff(STATE.staff && STATE.staff.staffName);
+        if (myVeh) {
+          STATE.finVehicleId = myVeh.vehicle_id || "";
+          STATE.finPlateNo = myVeh.plate_no || "";
+        }
+      }
 
       document.getElementById("orgBadge").textContent = STATE.orgName;
       document.title = `ถ่ายภาพประทับตรา & ส่งงาน — ${STATE.orgName}`;
       const uRole = String((STATE.staff && STATE.staff.role) || "STAFF").toUpperCase();
-      const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : "ช่าง"));
+      const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : (uRole === "DRIVER" ? "คนขับรถ" : "ช่าง")));
       document.getElementById("staffLabel").textContent = `👤 ${STATE.staff.staffName} (${roleLabel})`;
 
-      // ปรับหน้าตาแท็บสำหรับตำแหน่งแม่บ้าน (เห็นเฉพาะ งานประจำ / ลงเวลา / แจ้งซ่อม)
+      // ปรับหน้าตาแท็บสำหรับตำแหน่งแม่บ้านและคนขับรถ
       const isHk = (uRole === "HOUSEKEEPER");
+      const isDrv = (uRole === "DRIVER");
       document.querySelectorAll(".mode-tab").forEach(btn => {
         const m = btn.dataset.mode;
         if (isHk && (m === "PROGRESS" || m === "FINANCE")) btn.classList.add("hidden");
+        else if (isDrv && m === "ROUTINE") btn.classList.add("hidden");
         else btn.classList.remove("hidden");
       });
       const njTabBtn = document.getElementById("tabBtnNewJob");
@@ -1742,14 +1849,15 @@
       if (preserve) {
         STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE" || prevMode === "PLAN")) ? "ROUTINE" : prevMode;
         // ตรวจสอบว่าสถานะที่เลือกไว้ยังได้รับอนุญาตตามสิทธิ์จริงหรือไม่
+        const activeProgBtns = getActiveProgressButtons();
         const allowedList = STATE.mode === "PROGRESS"
-          ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
+          ? activeProgBtns
           : (STATE.mode === "FINANCE" ? FINANCE_BUTTONS.filter(b => !b.supOnly || sup)
             : (STATE.mode === "ROUTINE" ? ROUTINE_BUTTONS : ATTENDANCE_BUTTONS));
         if (STATE.mode !== "NEW_JOB" && STATE.mode !== "PLAN" && allowedList.some(b => b.tag === prevStatus)) {
           STATE.selectedStatus = prevStatus;
         } else if (STATE.mode === "PROGRESS") {
-          STATE.selectedStatus = "กำลังทำงาน";
+          STATE.selectedStatus = isDriver() ? "ออกรถ" : "กำลังทำงาน";
         } else if (STATE.mode === "ROUTINE") {
           STATE.selectedStatus = "เสร็จแล้ว";
         } else if (STATE.mode === "FINANCE") {
@@ -1788,6 +1896,7 @@
       renderTaskList("FINANCE");
       renderRoutineList();
       renderFinTargetStaffChips();
+      renderFleetFinanceUI();
       renderNewJobHelpers();
       renderPlanHelpers();
       renderAttOtChoiceUI();
@@ -1844,7 +1953,7 @@
         const rawSt = getUrlParamAny("status") || getUrlParamAny("statusTag");
         const normSt = normalizeProgressStatusParam(rawSt);
         if (normSt && !STATE.urlStatusPrefillApplied) {
-          const allowed = PROGRESS_BUTTONS.filter(b => !b.supOnly || sup);
+          const allowed = getActiveProgressButtons();
           if (allowed.some(b => b.tag === normSt)) {
             STATE.selectedStatus = normSt;
             STATE.urlStatusPrefillApplied = true;
@@ -1869,17 +1978,24 @@
         }
       }
 
-      // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&taskId=...&target=ชื่อคนขับ
+      // 2) ปุ่มลัดบนการ์ดการเงิน: ?tab=FINANCE&finTag=โอนเงินเรียบร้อย&taskId=...&target=ชื่อคนขับ&expType=ซ่อมรถ
       if (STATE.mode === "FINANCE") {
         const finTag = String(getUrlParamAny("finTag") || "").trim();
         const target = String(getUrlParamAny("target") || "").trim();
         const taskIdParam = String(getUrlParamAny("taskId") || "").trim();
-        if (!finTag && !target && !taskIdParam) return;
+        const expTypeParam = String(getUrlParamAny("expType") || "").trim();
+        if (!finTag && !target && !taskIdParam && !expTypeParam) return;
         if (finTag && !STATE.urlPrefillApplied) {
           const allowed = FINANCE_BUTTONS.filter(b => !b.supOnly || sup);
           if (allowed.some(b => b.tag === finTag)) {
             STATE.selectedStatus = finTag;
             STATE.urlPrefillApplied = true;
+          }
+        }
+        if (expTypeParam && !STATE.urlExpTypeApplied) {
+          if (EXPENSE_TYPE_OPTIONS.some(o => o.key === expTypeParam)) {
+            STATE.finExpenseType = expTypeParam;
+            STATE.urlExpTypeApplied = true;
           }
         }
         if (taskIdParam && !STATE.urlTaskPrefillApplied) {
@@ -1896,6 +2012,7 @@
         renderStatusButtons();
         renderTaskList("FINANCE");
         renderFinTargetStaffChips();
+        renderFleetFinanceUI();
         updateSendButtonState();
       }
     }
@@ -1983,6 +2100,29 @@
       return String((STATE.staff && STATE.staff.role) || "").toUpperCase() === "ADMIN";
     }
 
+    function isDriver() {
+      return String((STATE.staff && STATE.staff.role) || "").toUpperCase() === "DRIVER";
+    }
+
+    function getActiveProgressButtons() {
+      if (isDriver()) {
+        const nextTrip = STATE.selectedTask ? ((Number(STATE.tripCounts[STATE.selectedTask.task_id]) || 0) + 1) : 1;
+        return DRIVER_PROGRESS_BUTTONS.map(b => {
+          if (b.tag === "ออกรถ") return Object.assign({}, b, { label: `🚛 ออกรถ (เริ่มเที่ยวที่ ${nextTrip})` });
+          if (b.tag === "ส่งถึงปลายทาง") return Object.assign({}, b, { label: `📦 ส่งถึงปลายทาง (จบเที่ยวที่ ${nextTrip})` });
+          return b;
+        });
+      }
+      const sup = isSupOrAdmin();
+      return PROGRESS_BUTTONS.filter(b => !b.supOnly || sup);
+    }
+
+    function findDefaultVehicleForStaff(staffName) {
+      const nm = String(staffName || "").trim().toLowerCase();
+      if (!nm || !Array.isArray(STATE.vehicles)) return null;
+      return STATE.vehicles.find(v => String(v.default_driver || "").trim().toLowerCase() === nm) || null;
+    }
+
     function switchMode(newMode) {
       STATE.mode = newMode;
       document.querySelectorAll(".mode-tab").forEach(b => b.classList.toggle("active", b.dataset.mode === newMode));
@@ -2001,11 +2141,11 @@
       if (noteWrap) noteWrap.classList.toggle("hidden", isPlan);
       if (photoWrap) photoWrap.classList.toggle("hidden", isPlan);
 
-      if (newMode === "PROGRESS") STATE.selectedStatus = "กำลังทำงาน";
+      if (newMode === "PROGRESS") STATE.selectedStatus = isDriver() ? "ออกรถ" : "กำลังทำงาน";
       else if (newMode === "ROUTINE") STATE.selectedStatus = "เสร็จแล้ว";
       else if (newMode === "NEW_JOB") STATE.selectedStatus = "เปิดงานใหม่";
       else if (newMode === "ATTENDANCE") { STATE.selectedStatus = "มา"; STATE.otClaimType = ""; }
-      else if (newMode === "FINANCE") STATE.selectedStatus = "ขอซื้ออะไหล่";
+      else if (newMode === "FINANCE") STATE.selectedStatus = isDriver() ? "โอนเงินมาหน่อย" : "ขอซื้ออะไหล่";
 
       syncNotePromptTitle();
       renderStatusButtons();
@@ -2013,6 +2153,7 @@
       renderTaskList("PROGRESS");
       renderRoutineList();
       renderFinTargetStaffChips();
+      renderFleetFinanceUI();
       renderPlanHelpers();
       updateSendButtonState();
       if (!isPlan) schedulePreviewRefresh();
@@ -2021,7 +2162,7 @@
 
     function renderStatusButtons() {
       const sup = isSupOrAdmin();
-      const progList = PROGRESS_BUTTONS.filter(b => !b.supOnly || sup);
+      const progList = getActiveProgressButtons();
       const progGrid = document.getElementById("progressStatusGrid");
       progGrid.innerHTML = progList.map((b, i) => `
         <button type="button" class="color-btn ${STATE.mode === "PROGRESS" && STATE.selectedStatus === b.tag ? "active" : ""}"
@@ -2055,7 +2196,7 @@
     function pickStatus(mode, idx) {
       const sup = isSupOrAdmin();
       const list = mode === "PROGRESS"
-        ? PROGRESS_BUTTONS.filter(b => !b.supOnly || sup)
+        ? getActiveProgressButtons()
         : (mode === "ROUTINE" ? ROUTINE_BUTTONS
           : (mode === "ATTENDANCE" ? ATTENDANCE_BUTTONS : FINANCE_BUTTONS.filter(b => !b.supOnly || sup)));
       if (!list[idx]) return;
@@ -2070,8 +2211,220 @@
       syncNotePromptTitle();
       if (mode === "PROGRESS") renderTaskList("PROGRESS");
       renderFinTargetStaffChips();
+      renderFleetFinanceUI();
       updateSendButtonState();
       schedulePreviewRefresh();
+    }
+
+    // ---- FLEET & FUEL OCR UI HELPERS (v5.0.0) ----
+    function renderFleetFinanceUI() {
+      const expCard = document.getElementById("finExpenseTypeCard");
+      const vehSec = document.getElementById("finVehicleSection");
+      const fuelCard = document.getElementById("finFuelOcrCard");
+      const odoCard = document.getElementById("finOdometerCard");
+      if (!expCard || !fuelCard || !odoCard) return;
+
+      const showFleet = STATE.mode === "FINANCE" && STATE.fleetEnabled &&
+        ["ขอซื้ออะไหล่", "โอนเงินมาหน่อย", "รับของเรียบร้อย"].includes(STATE.selectedStatus);
+      expCard.classList.toggle("hidden", !showFleet);
+      if (!showFleet) {
+        fuelCard.classList.add("hidden");
+        odoCard.classList.add("hidden");
+        return;
+      }
+
+      document.getElementById("finExpenseTypeChips").innerHTML = EXPENSE_TYPE_OPTIONS.map(o => `
+        <button type="button" class="chip-btn ${STATE.finExpenseType === o.key ? "active" : ""}"
+          onclick="pickFinExpenseType('${o.key}')">${o.label}</button>
+      `).join("");
+
+      const isVehicleExp = (STATE.finExpenseType === "เติมน้ำมัน" || STATE.finExpenseType === "ซ่อมรถ");
+      vehSec.classList.toggle("hidden", !isVehicleExp);
+      if (isVehicleExp) {
+        document.getElementById("finVehicleChips").innerHTML = (STATE.vehicles || []).map((v, idx) => {
+          const active = (STATE.finPlateNo && STATE.finPlateNo === v.plate_no);
+          return `<button type="button" class="chip-btn ${active ? "lead-on" : ""}" onclick="pickFinVehicle(${idx})">${active ? "✓ " : "🚚 "}${escapeHtml(v.plate_no)}${v.vehicle_type ? " (" + escapeHtml(v.vehicle_type) + ")" : ""}</button>`;
+        }).join("") || '<span style="font-size:12px;color:#92400e;">ยังไม่มีทะเบียนรถในระบบ — พิมพ์ทะเบียนด้านล่างได้เลย</span>';
+        const customEl = document.getElementById("finPlateCustom");
+        if (customEl && STATE.finPlateNo && !(STATE.vehicles || []).some(v => v.plate_no === STATE.finPlateNo)) {
+          customEl.value = STATE.finPlateNo;
+        }
+      }
+
+      const showFuelOcr = (STATE.finExpenseType === "เติมน้ำมัน") &&
+        (STATE.selectedStatus === "โอนเงินมาหน่อย" || STATE.selectedStatus === "ขอซื้ออะไหล่");
+      fuelCard.classList.toggle("hidden", !showFuelOcr);
+
+      const showOdo = (STATE.selectedStatus === "รับของเรียบร้อย") ||
+        (STATE.finExpenseType === "เติมน้ำมัน" && STATE.selectedStatus === "โอนเงินมาหน่อย");
+      odoCard.classList.toggle("hidden", !showOdo);
+      const odoHint = document.getElementById("finOdoStatusBox");
+      if (odoHint && !STATE.finOdoBusy) {
+        odoHint.innerHTML = STATE.selectedStatus === "รับของเรียบร้อย"
+          ? '📸 ถ่ายรูป <b>หน้าปัดเลขไมล์ + ใบเสร็จ</b> ด้านล่าง ระบบจะอ่านเลขไมล์และคำนวณ กม./ลิตร อัตโนมัติ'
+          : '💡 (ไม่บังคับ) หากสะดวกถ่ายหรือพิมพ์เลขไมล์ตอนนี้ได้เลย หรือค่อยถ่ายตอนกด <b>รับของ/ส่งใบเสร็จ</b> หลังโอนเงินครับ';
+      }
+      updateFuelMathCheck();
+    }
+
+    function pickFinExpenseType(key) {
+      STATE.finExpenseType = key;
+      renderFleetFinanceUI();
+      schedulePreviewRefresh();
+    }
+
+    function pickFinVehicle(idx) {
+      const v = (STATE.vehicles || [])[idx];
+      if (!v) return;
+      STATE.finVehicleId = v.vehicle_id || "";
+      STATE.finPlateNo = v.plate_no || "";
+      const customEl = document.getElementById("finPlateCustom");
+      if (customEl) customEl.value = "";
+      renderFleetFinanceUI();
+      schedulePreviewRefresh();
+    }
+
+    function onFinCustomPlateInput() {
+      const val = (document.getElementById("finPlateCustom").value || "").trim();
+      STATE.finVehicleId = "";
+      STATE.finPlateNo = val;
+      document.querySelectorAll("#finVehicleChips .chip-btn").forEach(b => b.classList.remove("lead-on"));
+    }
+
+    function updateFuelMathCheck() {
+      const badge = document.getElementById("finMathCheckBadge");
+      if (!badge) return;
+      const liters = Number((document.getElementById("finLiters") && document.getElementById("finLiters").value) || 0);
+      const price = Number((document.getElementById("finPricePerLiter") && document.getElementById("finPricePerLiter").value) || 0);
+      const total = Number((document.getElementById("finTotalBaht") && document.getElementById("finTotalBaht").value) || 0);
+      if (liters > 0 && price > 0 && total > 0) {
+        const calc = Math.round(liters * price * 100) / 100;
+        const diff = Math.abs(calc - total);
+        badge.classList.remove("hidden");
+        if (diff <= 2) {
+          badge.style.background = "#dcfce7";
+          badge.style.color = "#166534";
+          badge.textContent = `✅ ยอดตรงตามสูตร (${liters} × ${price} = ${calc.toLocaleString()} บาท)`;
+        } else {
+          badge.style.background = "#fef3c7";
+          badge.style.color = "#92400e";
+          badge.textContent = `⚠️ ยอดคำนวณได้ ${calc.toLocaleString()} บ. (ต่างจาก ${total.toLocaleString()} บ.) — โปรดตรวจตัวเลขก่อนกดส่ง`;
+        }
+      } else {
+        badge.classList.add("hidden");
+      }
+    }
+
+    async function runFuelPumpOcrFromPhoto(isManual) {
+      if (STATE.finOcrBusy || STATE.demoMode || !STATE.fleetEnabled) return;
+      if (!STATE.photos.length) {
+        if (isManual) showFormAlert("กรุณาถ่ายรูปตู้หัวจ่ายน้ำมันด้านล่างก่อนกดอ่านตัวเลขครับ");
+        return;
+      }
+      const targetPhoto = STATE.photos[0];
+      if (targetPhoto.rendering && targetPhoto.renderPromise) {
+        try { await targetPhoto.renderPromise; } catch (e) { }
+      }
+      const b64 = targetPhoto.stampedData && targetPhoto.stampedData.base64;
+      if (!b64) return;
+      if (!STATE.idToken && STATE.authPromise) {
+        try { await STATE.authPromise; } catch (e) { }
+      }
+      if (!STATE.idToken) return;
+
+      STATE.finOcrBusy = true;
+      const box = document.getElementById("finOcrStatusBox");
+      if (box) box.innerHTML = '⏳ <b>กำลังอ่านตัวเลขจากตู้หัวจ่ายน้ำมันด้วย AI...</b>';
+      try {
+        const res = await callApi({ psAction: "ocrFuelPump", imageBase64: b64 });
+        if (res && res.ok) {
+          const d = res.data || res;
+          if (d.fuel_type) document.getElementById("finFuelType").value = d.fuel_type;
+          if (d.price_per_liter > 0) document.getElementById("finPricePerLiter").value = d.price_per_liter;
+          if (d.liters > 0) document.getElementById("finLiters").value = d.liters;
+          if (d.total_baht > 0) document.getElementById("finTotalBaht").value = d.total_baht;
+          updateFuelMathCheck();
+          if (box) box.innerHTML = '✅ <b>อ่านตัวเลขจากตู้หัวจ่ายเรียบร้อย!</b> ตรวจสอบ/แก้ไขตัวเลขด้านล่างแล้วกดส่งได้เลย';
+        } else if (box) {
+          box.innerHTML = `⚠️ ${(res && res.message) || "ไม่สามารถอ่านตู้หัวจ่ายได้ — กรอกตัวเลขเองได้เลยครับ"}`;
+        }
+      } catch (e) {
+        if (box) box.innerHTML = '⚠️ อ่านภาพไม่สำเร็จ — กรอกตัวเลขด้านล่างเองได้เลยครับ';
+      } finally {
+        STATE.finOcrBusy = false;
+      }
+    }
+
+    async function runOdometerOcrFromPhoto(isManual) {
+      if (STATE.finOdoBusy || STATE.demoMode || !STATE.fleetEnabled) return;
+      if (!STATE.photos.length) {
+        if (isManual) showFormAlert("กรุณาถ่ายรูปหน้าปัดเลขไมล์ด้านล่างก่อนครับ");
+        return;
+      }
+      const targetPhoto = STATE.photos[STATE.photos.length - 1];
+      if (targetPhoto.rendering && targetPhoto.renderPromise) {
+        try { await targetPhoto.renderPromise; } catch (e) { }
+      }
+      const b64 = targetPhoto.stampedData && targetPhoto.stampedData.base64;
+      if (!b64) return;
+      if (!STATE.idToken && STATE.authPromise) {
+        try { await STATE.authPromise; } catch (e) { }
+      }
+      if (!STATE.idToken) return;
+
+      STATE.finOdoBusy = true;
+      const box = document.getElementById("finOdoStatusBox");
+      if (box) box.innerHTML = '⏳ <b>กำลังอ่านเลขไมล์รถด้วย AI...</b>';
+      try {
+        const res = await callApi({ psAction: "ocrOdometer", imageBase64: b64 });
+        const d = (res && res.data) || res || {};
+        if (res && res.ok && d.odometer_km > 0) {
+          document.getElementById("finOdometerKm").value = d.odometer_km;
+          if (box) box.innerHTML = `✅ <b>อ่านเลขไมล์ได้ ${Number(d.odometer_km).toLocaleString()} กม.</b> (แก้ไขได้ก่อนกดส่ง)`;
+        } else if (box) {
+          box.innerHTML = `⚠️ ${(res && res.message) || "ไม่พบเลขไมล์ในภาพ — พิมพ์ตัวเลขเองได้ครับ"}`;
+        }
+      } catch (e) {
+        if (box) box.innerHTML = '⚠️ อ่านเลขไมล์ไม่สำเร็จ — พิมพ์ตัวเลขเองได้ครับ';
+      } finally {
+        STATE.finOdoBusy = false;
+      }
+    }
+
+    function renderAssigneeVehiclePicker(wrapId, chipsId, assigneesArr, selectedPlate, setterFnName) {
+      const wrap = document.getElementById(wrapId);
+      const chips = document.getElementById(chipsId);
+      if (!wrap || !chips) return;
+      if (!STATE.fleetEnabled || !STATE.vehicles || !STATE.vehicles.length) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      const hasDriver = (assigneesArr || []).some(nm => {
+        const st = (STATE.staffList || []).find(x => x.name === nm);
+        if (st && String(st.role || "").toUpperCase() === "DRIVER") return true;
+        return Boolean(findDefaultVehicleForStaff(nm));
+      });
+      wrap.classList.toggle("hidden", !hasDriver);
+      if (!hasDriver) return;
+
+      chips.innerHTML = STATE.vehicles.map((v, i) => {
+        const active = selectedPlate && selectedPlate === v.plate_no;
+        return `<button type="button" class="chip-btn ${active ? "lead-on" : ""}" onclick="${setterFnName}(${i})">${active ? "✓ " : "🚚 "}${escapeHtml(v.plate_no)}${v.vehicle_type ? " (" + escapeHtml(v.vehicle_type) + ")" : ""}</button>`;
+      }).join("");
+    }
+
+    function pickNjVehicle(idx) {
+      const v = (STATE.vehicles || [])[idx];
+      if (!v) return;
+      STATE.njVehiclePlate = (STATE.njVehiclePlate === v.plate_no) ? "" : v.plate_no;
+      renderNewJobHelpers();
+    }
+
+    function pickPlVehicle(idx) {
+      const v = (STATE.vehicles || [])[idx];
+      if (!v) return;
+      STATE.plVehiclePlate = (STATE.plVehiclePlate === v.plate_no) ? "" : v.plate_no;
+      renderPlanHelpers();
     }
 
     function isAttendanceClockOutInOtWindow() {
@@ -2365,6 +2718,10 @@
       wrapEl.innerHTML = STATE[listKey].map((t, idx) => {
         const active = STATE.selectedTask && STATE.selectedTask.task_id === t.task_id;
         const mine = isTaskAssignedToMe(t);
+        const tripCnt = Number((STATE.tripCounts && STATE.tripCounts[t.task_id]) || 0);
+        const tripBadge = tripCnt > 0
+          ? `<span style="font-size:11px;padding:1px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-weight:800;">🚚 ${tripCnt} เที่ยว</span>`
+          : "";
         const apptBadge = t.is_future_appt
           ? `<span style="font-size:11px;padding:1px 8px;border-radius:999px;background:#cffafe;color:#155e75;font-weight:800;">🗓️ นัด ${escapeHtml(String(t.scheduled_at || "").slice(0, 16))}</span>`
           : "";
@@ -2372,7 +2729,7 @@
           <div class="job-item ${active ? "active" : ""}" style="${t.is_future_appt ? "background:#f0fdfa;" : ""}" onclick="pickTask('${targetMode}', ${idx})">
             <div class="job-item-top">
               <span>${t.job_code ? "🏷️ " + escapeHtml(t.job_code) + " · " : ""}${escapeHtml(t.status_label || t.status)}</span>
-              <span style="display:inline-flex;gap:4px;align-items:center;">${apptBadge}${mine ? '<span class="job-mine-badge">งานของฉัน</span>' : ""}</span>
+              <span style="display:inline-flex;gap:4px;align-items:center;">${tripBadge}${apptBadge}${mine ? '<span class="job-mine-badge">งานของฉัน</span>' : ""}</span>
             </div>
             <div class="job-item-title">${escapeHtml(t.description)}</div>
             <div class="job-item-sub">📂 ${escapeHtml(t.main_task_title)}${t.location ? " · 📍 " + escapeHtml(t.location) : ""}${t.assignee ? " · 👷 " + escapeHtml(t.assignee) : ""}</div>
@@ -2386,6 +2743,7 @@
       const t = (list && list[idx]) || null;
       selectTaskObject(t);
 
+      if (isDriver()) renderStatusButtons();
       renderTaskList("PROGRESS");
       renderTaskList("FINANCE");
       renderFinTargetStaffChips();
@@ -2457,8 +2815,10 @@
         const pos = STATE.njAssignees.indexOf(s.name);
         const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");
         const dot = s.workload === 0 ? "🟢" : (s.workload <= 3 ? "🟡" : "🔴");
-        return `<button type="button" class="chip-btn ${cls}" onclick="toggleNjStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
+        const drvTag = String(s.role || "").toUpperCase() === "DRIVER" ? "🚚" : "";
+        return `<button type="button" class="chip-btn ${cls}" onclick="toggleNjStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${drvTag}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
       }).join("");
+      renderAssigneeVehiclePicker("njVehicleWrap", "njVehicleChips", STATE.njAssignees, STATE.njVehiclePlate, "pickNjVehicle");
     }
 
     function pickNjLocation(idx) {
@@ -2479,7 +2839,13 @@
       if (!s) return;
       const pos = STATE.njAssignees.indexOf(s.name);
       if (pos > -1) STATE.njAssignees.splice(pos, 1);
-      else STATE.njAssignees.push(s.name);
+      else {
+        STATE.njAssignees.push(s.name);
+        if (!STATE.njVehiclePlate) {
+          const defV = findDefaultVehicleForStaff(s.name);
+          if (defV) STATE.njVehiclePlate = defV.plate_no;
+        }
+      }
       renderNewJobHelpers();
     }
 
@@ -2543,8 +2909,10 @@
           const pos = STATE.plAssignees.indexOf(s.name);
           const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");
           const dot = s.workload === 0 ? "🟢" : (s.workload <= 3 ? "🟡" : "🔴");
-          return `<button type="button" class="chip-btn ${cls}" onclick="togglePlanStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
+          const drvTag = String(s.role || "").toUpperCase() === "DRIVER" ? "🚚" : "";
+          return `<button type="button" class="chip-btn ${cls}" onclick="togglePlanStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${drvTag}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
         }).join("");
+      renderAssigneeVehiclePicker("plVehicleWrap", "plVehicleChips", STATE.plAssignees, STATE.plVehiclePlate, "pickPlVehicle");
     }
 
     function pickPlanLocation(idx) {
@@ -2566,7 +2934,13 @@
       if (!s) return;
       const pos = STATE.plAssignees.indexOf(s.name);
       if (pos > -1) STATE.plAssignees.splice(pos, 1);
-      else STATE.plAssignees.push(s.name);
+      else {
+        STATE.plAssignees.push(s.name);
+        if (!STATE.plVehiclePlate) {
+          const defV = findDefaultVehicleForStaff(s.name);
+          if (defV) STATE.plVehiclePlate = defV.plate_no;
+        }
+      }
       renderPlanHelpers();
       updateSendButtonState();
     }
@@ -2636,6 +3010,16 @@
         updateSendButtonState();
         // เรนเดอร์ภาพตัวอย่างที่ประทับตราแล้วทันที!
         await buildLivePreviewForPhoto(photoItem, STATE.photos.length);
+        // FLEET v5.0.0: อ่าน OCR ตู้หัวจ่ายน้ำมัน / เลขไมล์รถ อัตโนมัติทันทีในพื้นหลัง (ไม่บล็อกการใช้งาน)
+        if (STATE.mode === "FINANCE" && STATE.fleetEnabled && !STATE.demoMode) {
+          if (STATE.photos.length === 1 && STATE.finExpenseType === "เติมน้ำมัน" &&
+              (STATE.selectedStatus === "โอนเงินมาหน่อย" || STATE.selectedStatus === "ขอซื้ออะไหล่")) {
+            runFuelPumpOcrFromPhoto(false);
+          } else if (STATE.selectedStatus === "รับของเรียบร้อย" &&
+              !(document.getElementById("finOdometerKm") && document.getElementById("finOdometerKm").value)) {
+            runOdometerOcrFromPhoto(false);
+          }
+        }
       }
     }
 
@@ -3261,7 +3645,8 @@
           scheduledDate: document.getElementById("plScheduledDate").value || "",
           location: (document.getElementById("plLocation").value || "").trim(),
           remarks: (document.getElementById("plRemarks").value || "").trim(),
-          assignees: STATE.plAssignees
+          assignees: STATE.plAssignees,
+          vehiclePlate: STATE.plVehiclePlate || ""
         });
         STATE.uploading = false;
         if (!res || !res.ok) {
@@ -3334,7 +3719,16 @@
         notifyLeadType: STATE.mode === "NEW_JOB" ? (document.getElementById("njNotifyLeadType").value || "1D_AND_1H") : "",
         location: STATE.mode === "NEW_JOB" ? (document.getElementById("njLocation").value || "").trim() : "",
         assignees: STATE.mode === "NEW_JOB" ? STATE.njAssignees : [],
+        vehiclePlate: STATE.mode === "NEW_JOB" ? (STATE.njVehiclePlate || "") : "",
         targetStaff: (STATE.mode === "FINANCE" && !STATE.selectedTask) ? STATE.finTargetStaff : [],
+        expenseType: (STATE.mode === "FINANCE" && STATE.fleetEnabled) ? (STATE.finExpenseType || "") : "",
+        vehicleId: (STATE.mode === "FINANCE" && STATE.fleetEnabled) ? (STATE.finVehicleId || "") : "",
+        plateNo: (STATE.mode === "FINANCE" && STATE.fleetEnabled) ? (STATE.finPlateNo || "") : "",
+        fuelType: (STATE.mode === "FINANCE" && STATE.fleetEnabled && document.getElementById("finFuelType")) ? (document.getElementById("finFuelType").value || "").trim() : "",
+        liters: (STATE.mode === "FINANCE" && STATE.fleetEnabled && document.getElementById("finLiters")) ? Number(document.getElementById("finLiters").value || 0) : 0,
+        pricePerLiter: (STATE.mode === "FINANCE" && STATE.fleetEnabled && document.getElementById("finPricePerLiter")) ? Number(document.getElementById("finPricePerLiter").value || 0) : 0,
+        totalBaht: (STATE.mode === "FINANCE" && STATE.fleetEnabled && document.getElementById("finTotalBaht")) ? Number(document.getElementById("finTotalBaht").value || 0) : 0,
+        odometerKm: (STATE.mode === "FINANCE" && STATE.fleetEnabled && document.getElementById("finOdometerKm")) ? Number(document.getElementById("finOdometerKm").value || 0) : 0,
         otClaimType: STATE.mode === "ATTENDANCE" ? (STATE.otClaimType || "NORMAL") : "",
         lat: STATE.gps.lat,
         lng: STATE.gps.lng,
@@ -3597,6 +3991,13 @@
       STATE.njJobCodeTouched = false;
       STATE.plJobCodeTouched = false;
       STATE.plAssignees = [];
+      STATE.njVehiclePlate = "";
+      STATE.plVehiclePlate = "";
+      ["finFuelType", "finPricePerLiter", "finLiters", "finTotalBaht", "finOdometerKm"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+      updateFuelMathCheck();
       document.getElementById("noteInput").value = "";
       if (document.getElementById("attOtReasonInline")) document.getElementById("attOtReasonInline").value = "";
       document.getElementById("njDescription").value = "";

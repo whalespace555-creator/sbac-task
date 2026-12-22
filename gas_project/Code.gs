@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v4.5.0';
+const APP_VERSION = 'v5.0.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -772,6 +772,7 @@ function getPublicInitInfo() {
     webLoginAdminOnly: adminOnly,
     otpEnabled: otpEnabled,
     projectsEnabled: (String(settings['ENABLE_PROJECTS'] || 'FALSE').toUpperCase() === 'TRUE') && (typeof ProjectService_isInstalled_ === 'function'),
+    fleetEnabled: (String(settings['ENABLE_FLEET'] || 'FALSE').toUpperCase() === 'TRUE') && (typeof FleetService_isInstalled_ === 'function'),
     bridgeEnabled: (String(settings['TECHSTOCK_BRIDGE_ENABLED'] || 'FALSE').toUpperCase() === 'TRUE') && Boolean(String(settings['TECHSTOCK_BRIDGE_URL'] || '').trim()) && (typeof BridgeService_isInstalled_ === 'function'),
     staffList: staff
   };
@@ -1203,6 +1204,7 @@ function getDashboardData(token) {
     subTasks: visibleSubTasks,
     staffList: staffList,
     teams: getActiveTeamsList_(),
+    vehicles: (typeof FleetService_getActiveVehicles_ === 'function') ? FleetService_getActiveVehicles_(settings) : [],
     redFlags: isManager ? core.redFlags : null
   };
 }
@@ -2131,6 +2133,11 @@ function createSubTask(token, payload) {
       ? (payload.status === 'รอดำเนินการ' && isFutureAppt ? 'นัดหมายล่วงหน้า' : payload.status)
       : (isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ');
     const leadTypeVal = payload.notify_lead_type || (isFutureAppt ? '1D_AND_1H' : 'NONE');
+    const vehiclePlateTag = String(payload.vehicle_plate || '').trim();
+    const rawRemarks = String(payload.remarks || '').trim();
+    const finalSubRemarks = (vehiclePlateTag && rawRemarks.indexOf(vehiclePlateTag) === -1)
+      ? ('[🚚 ' + vehiclePlateTag + '] ' + rawRemarks).trim()
+      : rawRemarks;
     const row = [
       taskId,
       payload.main_task_id,
@@ -2141,7 +2148,7 @@ function createSubTask(token, payload) {
       initialStatus,
       Number(payload.progress) || 0,
       payload.due_date || '',
-      payload.remarks || '',
+      finalSubRemarks,
       now,
       now,
       scheduledVal,
@@ -2719,6 +2726,7 @@ function getAdminSettingsBundle(token) {
     staffList: safeStaffList,
     legacyPlainPinCount: legacyPlainPinCount,
     projectPluginInstalled: typeof ProjectService_isInstalled_ === 'function',
+    fleetPluginInstalled: typeof FleetService_isInstalled_ === 'function',
     teams: getAllTeamsList_(),
     settings: settings,
     presetLocations: getPresetLocations_(settings),
@@ -3071,7 +3079,7 @@ function saveSystemSettings(token, payload) {
     'WORKPLACE_LAT', 'WORKPLACE_LNG', 'WORKPLACE_RADIUS_M',
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL',
     'WEB_LOGIN_ADMIN_ONLY', 'SECURITY_NOTIFY_ADMIN_LOGIN', 'SECURITY_ENABLE_LINE_OTP',
-    'ENABLE_PROJECTS',
+    'ENABLE_PROJECTS', 'ENABLE_FLEET',
     'REDFLAG_REMINDER_ENABLED', 'REDFLAG_REMINDER_TIMES',
     'TECHSTOCK_BRIDGE_ENABLED', 'TECHSTOCK_BRIDGE_URL', 'TECHSTOCK_BRIDGE_SECRET'
   ];
@@ -4014,7 +4022,8 @@ function invalidateStaffWorkloadCache_() {
       'LINE_OPEN_TASKS_V1',
       'DASHBOARD_CORE_V1',
       'REDFLAG_INBOX_V1',
-      'TEAMS_ACTIVE_V1'
+      'TEAMS_ACTIVE_V1',
+      'VEHICLES_CACHE_V1'
     ]);
   } catch (e) {}
 }
@@ -4879,6 +4888,7 @@ function submitWebAdvancePlan(token, payload) {
     scheduledDate: p.scheduledDate,
     location: p.location,
     remarks: p.remarks,
+    vehiclePlate: p.vehiclePlate || '',
     priority: p.priority || 'ปกติ',
     assignees: p.assignees || [],
     actorRole: user.role,
@@ -4935,7 +4945,11 @@ function createAdvancePlanCore_(opts) {
   const assigneeStr = formatAssignees_(assignees);
   const assigneeDisplay = formatAssigneesDisplay_(assignees);
   const location = formatLocations_(p.location || '');
-  const remarks = String(p.remarks || '').trim();
+  const vehiclePlate = String(p.vehiclePlate || '').trim();
+  const rawPlanRemarks = String(p.remarks || '').trim();
+  const remarks = (vehiclePlate && rawPlanRemarks.indexOf(vehiclePlate) === -1)
+    ? ('[🚚 ' + vehiclePlate + '] ' + rawPlanRemarks).trim()
+    : rawPlanRemarks;
   const actorName = String(p.actorName || (actorRole === 'ADMIN' ? 'Admin' : 'หัวหน้างาน')).trim();
 
   const folderInfo = ensureMainTaskFolder_(mainTaskId);

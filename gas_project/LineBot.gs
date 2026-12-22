@@ -4085,6 +4085,7 @@ function installLineRichMenus(token, payload) {
   const supImgB64 = String((payload && payload.supImageBase64) || '').trim();
   const staffImgB64 = String((payload && payload.staffImageBase64) || '').trim();
   const hkImgB64 = String((payload && payload.hkImageBase64) || '').trim();
+  const driverImgB64 = String((payload && payload.driverImageBase64) || '').trim();
   if (!supImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับหัวหน้างาน');
   if (mode === 'ROLE_BASED' && !staffImgB64) throw new Error('ไม่พบภาพ Rich Menu สำหรับช่าง');
 
@@ -4092,14 +4093,16 @@ function installLineRichMenus(token, payload) {
   const oldSupId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
   const oldStaffId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
   const oldHkId = String(settings['RICH_MENU_HK_ID'] || '').trim();
+  const oldDriverId = String(settings['RICH_MENU_DRIVER_ID'] || '').trim();
 
-  // 1) สร้างและอัปโหลด Rich Menu ชุดหัวหน้างาน (แถว 1: ถ่ายรูปทำงาน / การมาทำงาน / เบิกเงิน | แถว 2 เฉพาะหัวหน้า: ส่งแผนล่วงหน้า / งานด่วน / เกินกำหนด)
+  // 1) สร้างและอัปโหลด Rich Menu ชุดหัวหน้างาน
   const supMenuDef = buildRichMenuDefinition_('SUP', psLiffId);
   const newSupId = createLineRichMenu_(channelToken, supMenuDef);
   uploadLineRichMenuImage_(channelToken, newSupId, supImgB64);
 
   let newStaffId = '';
   let newHkId = '';
+  let newDriverId = '';
   const allStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && /^U[0-9a-fA-F]{10,}$/.test(String(s.line_user_id || '').trim()));
   const supUserIds = Array.from(new Set(allStaff.filter(s => {
     const r = String(s.role || '').toUpperCase();
@@ -4109,35 +4112,48 @@ function installLineRichMenus(token, payload) {
     const r = String(s.role || '').toUpperCase();
     return r === 'HOUSEKEEPER';
   }).map(s => String(s.line_user_id).trim())));
+  const driverUserIds = Array.from(new Set(allStaff.filter(s => {
+    const r = String(s.role || '').toUpperCase();
+    return r === 'DRIVER';
+  }).map(s => String(s.line_user_id).trim())));
   const staffUserIds = Array.from(new Set(allStaff.filter(s => {
     const r = String(s.role || '').toUpperCase();
-    return r !== 'ADMIN' && r !== 'SUPERVISOR' && r !== 'HOUSEKEEPER';
+    return r !== 'ADMIN' && r !== 'SUPERVISOR' && r !== 'HOUSEKEEPER' && r !== 'DRIVER';
   }).map(s => String(s.line_user_id).trim())));
 
   if (mode === 'ROLE_BASED') {
-    // 2) สร้างและอัปโหลด Rich Menu ชุดช่าง (แถว 1 เหมือนกัน | แถว 2: งานของฉัน / งานด่วนของฉัน / เกินกำหนดของฉัน)
+    // 2) สร้างและอัปโหลด Rich Menu ชุดช่าง
     const staffMenuDef = buildRichMenuDefinition_('STAFF', psLiffId);
     newStaffId = createLineRichMenu_(channelToken, staffMenuDef);
     uploadLineRichMenuImage_(channelToken, newStaffId, staffImgB64);
 
-    // 3) สร้างและอัปโหลด Rich Menu ชุดแม่บ้าน 3 ปุ่มใหญ่ (ส่งงานประจำวัน / การมาทำงาน / แจ้งซ่อม)
+    // 3) สร้างและอัปโหลด Rich Menu ชุดแม่บ้าน 3 ปุ่มใหญ่
     if (hkImgB64) {
       const hkMenuDef = buildRichMenuDefinition_('HOUSEKEEPER', psLiffId);
       newHkId = createLineRichMenu_(channelToken, hkMenuDef);
       uploadLineRichMenuImage_(channelToken, newHkId, hkImgB64);
     }
 
+    // 4) สร้างและอัปโหลด Rich Menu ชุดคนขับรถ 6 ปุ่ม (v5.0.0)
+    if (driverImgB64) {
+      const driverMenuDef = buildRichMenuDefinition_('DRIVER', psLiffId);
+      newDriverId = createLineRichMenu_(channelToken, driverMenuDef);
+      uploadLineRichMenuImage_(channelToken, newDriverId, driverImgB64);
+    }
+
     // ตั้งค่าเริ่มต้น (Default) เป็นชุดช่าง เพื่อความปลอดภัยสำหรับผู้ใช้ใหม่ที่ยังไม่ผูกสิทธิ์
     setDefaultLineRichMenu_(channelToken, newStaffId);
 
-    // ผูกชุดหัวหน้างาน, ชุดช่าง, และชุดแม่บ้านแยกตามสิทธิ์
+    // ผูกชุดหัวหน้างาน, ชุดช่าง, ชุดแม่บ้าน, และชุดคนขับรถแยกตามสิทธิ์
     if (supUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newSupId, supUserIds);
     if (staffUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newStaffId, staffUserIds);
     if (newHkId && hkUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newHkId, hkUserIds);
+    if (newDriverId && driverUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newDriverId, driverUserIds);
+    else if (driverUserIds.length > 0) bulkLinkLineRichMenu_(channelToken, newStaffId, driverUserIds);
   } else {
     // โหมดชุดเดียวเหมือนกันทุกคน (แถว 2 ล็อกสิทธิ์บนเซิร์ฟเวอร์เฉพาะหัวหน้างาน)
     setDefaultLineRichMenu_(channelToken, newSupId);
-    const allIds = Array.from(new Set(supUserIds.concat(staffUserIds).concat(hkUserIds)));
+    const allIds = Array.from(new Set(supUserIds.concat(staffUserIds).concat(hkUserIds).concat(driverUserIds)));
     if (allIds.length > 0) {
       try { bulkUnlinkLineRichMenu_(channelToken, allIds); } catch (e) { Logger.log('bulkUnlink warn: ' + e.message); }
     }
@@ -4149,6 +4165,7 @@ function installLineRichMenus(token, payload) {
   setSettingValue_('RICH_MENU_SUP_ID', newSupId);
   setSettingValue_('RICH_MENU_STAFF_ID', newStaffId);
   setSettingValue_('RICH_MENU_HK_ID', newHkId);
+  setSettingValue_('RICH_MENU_DRIVER_ID', newDriverId);
   invalidateStaffWorkloadCache_();
 
   // ลบ Rich Menu เก่าที่ระบบเคยสร้างไว้ เพื่อไม่ให้เปลืองโควต้า
@@ -4161,6 +4178,9 @@ function installLineRichMenus(token, payload) {
   if (oldHkId && oldHkId !== newHkId && oldHkId !== oldSupId && oldHkId !== oldStaffId) {
     try { deleteLineRichMenu_(channelToken, oldHkId); } catch (e) {}
   }
+  if (oldDriverId && oldDriverId !== newDriverId && oldDriverId !== oldSupId && oldDriverId !== oldStaffId && oldDriverId !== oldHkId) {
+    try { deleteLineRichMenu_(channelToken, oldDriverId); } catch (e) {}
+  }
 
   return {
     success: true,
@@ -4168,9 +4188,11 @@ function installLineRichMenus(token, payload) {
     supMenuId: newSupId,
     staffMenuId: newStaffId,
     hkMenuId: newHkId,
+    driverMenuId: newDriverId,
     linkedSupervisors: supUserIds.length,
     linkedStaff: staffUserIds.length,
     linkedHousekeepers: hkUserIds.length,
+    linkedDrivers: driverUserIds.length,
     usesPhotoStampLiff: Boolean(psLiffId)
   };
 }
@@ -4184,13 +4206,16 @@ function syncUserRichMenu_(lineUserId, role) {
   const supMenuId = String(settings['RICH_MENU_SUP_ID'] || '').trim();
   const staffMenuId = String(settings['RICH_MENU_STAFF_ID'] || '').trim();
   const hkMenuId = String(settings['RICH_MENU_HK_ID'] || '').trim();
+  const driverMenuId = String(settings['RICH_MENU_DRIVER_ID'] || '').trim();
   if (!channelToken || !supMenuId) return;
 
   if (mode === 'ROLE_BASED' && staffMenuId) {
     const r = String(role || 'STAFF').toUpperCase();
     const targetId = (r === 'ADMIN' || r === 'SUPERVISOR')
       ? supMenuId
-      : (r === 'HOUSEKEEPER' && hkMenuId ? hkMenuId : staffMenuId);
+      : (r === 'HOUSEKEEPER' && hkMenuId
+        ? hkMenuId
+        : (r === 'DRIVER' && driverMenuId ? driverMenuId : staffMenuId));
     linkSingleUserRichMenu_(channelToken, uid, targetId);
   } else if (mode === 'SINGLE') {
     unlinkSingleUserRichMenu_(channelToken, uid);
@@ -4239,6 +4264,35 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
   const finAction = liffBase
     ? { type: 'uri', label: 'การเบิกเงิน', uri: liffBase + '?tab=FINANCE' }
     : { type: 'postback', label: 'การเบิกเงิน', displayText: '✔ เปิดเมนูการเบิกเงิน', data: 'MENU_ACT|GROUP_FIN' };
+
+  if (variant === 'DRIVER') {
+    const driverRepairAction = liffBase
+      ? { type: 'uri', label: 'แจ้งซ่อมรถ', uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('ขอซื้ออะไหล่') + '&expType=' + encodeURIComponent('ซ่อมรถ') }
+      : { type: 'postback', label: 'แจ้งซ่อมรถ', displayText: '✔ แจ้งซ่อมรถ / เปลี่ยนน้ำมันเครื่อง', data: 'MENU_ACT|GROUP_FIN' };
+    return {
+      size: { width: 2500, height: 1686 },
+      selected: true,
+      name: 'Facility_RichMenu_Driver',
+      chatBarText: '🚚 เมนูคนขับรถ',
+      areas: [
+        { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: photoAction },
+        { bounds: { x: 833, y: 0, width: 833, height: 843 }, action: attAction },
+        { bounds: { x: 1666, y: 0, width: 834, height: 843 }, action: finAction },
+        {
+          bounds: { x: 0, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'คิวงานของฉัน', displayText: '✔ ดูคิววิ่งรถของฉัน', data: 'MENU_ACT|MY_TASKS' }
+        },
+        {
+          bounds: { x: 833, y: 843, width: 833, height: 843 },
+          action: { type: 'postback', label: 'งานด่วนของฉัน', displayText: '✔ ดูงานด่วนของฉัน', data: 'MENU_ACT|URGENT' }
+        },
+        {
+          bounds: { x: 1666, y: 843, width: 834, height: 843 },
+          action: driverRepairAction
+        }
+      ]
+    };
+  }
 
   if (variant === 'STAFF') {
     return {
