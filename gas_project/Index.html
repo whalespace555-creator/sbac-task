@@ -3588,8 +3588,9 @@
       if (!tbody) return;
       tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400 text-xs">⏳ กำลังโหลดรายการรถ...</td></tr>';
       try {
-        const list = await callServer('getVehiclesAdminList', STATE.token);
-        STATE.adminVehicles = Array.isArray(list) ? list : [];
+        const res = await callServer('getVehiclesAdminList', STATE.token);
+        const list = Array.isArray(res) ? res : ((res && Array.isArray(res.vehicles)) ? res.vehicles : []);
+        STATE.adminVehicles = list;
         STATE.vehicles = STATE.adminVehicles.filter(v => v.is_active !== false);
         const badge = document.getElementById('vehiclesCountBadge');
         if (badge) badge.textContent = `${STATE.adminVehicles.length} คัน`;
@@ -3597,18 +3598,20 @@
           tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400 text-xs">ยังไม่มีรายการรถยนต์ — กรอกทะเบียนรถด้านบนแล้วกด "💾 บันทึกรถ" ได้เลยครับ</td></tr>';
           return;
         }
-        tbody.innerHTML = STATE.adminVehicles.map(v => `
+        tbody.innerHTML = STATE.adminVehicles.map(v => {
+          const modelTxt = v.brand_model || v.remarks || '';
+          return `
           <tr class="hover:bg-slate-50/80">
             <td class="px-3 py-2.5 font-bold text-slate-800 whitespace-nowrap">🚚 ${escapeHtml(v.plate_no)}</td>
-            <td class="px-3 py-2.5 text-slate-700 text-xs">${escapeHtml(v.vehicle_type || '-')}${v.brand_model ? ' · ' + escapeHtml(v.brand_model) : ''}</td>
+            <td class="px-3 py-2.5 text-slate-700 text-xs">${escapeHtml(v.vehicle_type || '-')}${modelTxt ? ' · ' + escapeHtml(modelTxt) : ''}</td>
             <td class="px-3 py-2.5 text-slate-700 text-xs">${escapeHtml(v.default_driver || '-')}</td>
             <td class="px-3 py-2.5 text-xs ${v.is_active ? 'text-emerald-700 font-semibold' : 'text-slate-400'}">${v.is_active ? '🟢 ใช้งาน' : '⚪ ปิด'}</td>
             <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
               <button type="button" onclick="editVehicleRow('${escapeAttr(v.vehicle_id)}')" class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold">✏️ แก้ไข</button>
               <button type="button" onclick="deleteVehicleBtn('${escapeAttr(v.vehicle_id)}','${escapeAttr(v.plate_no)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">ลบ</button>
             </td>
-          </tr>
-        `).join('');
+          </tr>`;
+        }).join('');
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-rose-600 text-xs">${escapeHtml(err.message)}</td></tr>`;
       }
@@ -3629,7 +3632,7 @@
       document.getElementById('vehIdInput').value = v.vehicle_id || '';
       document.getElementById('vehPlateInput').value = v.plate_no || '';
       document.getElementById('vehTypeInput').value = v.vehicle_type || '';
-      document.getElementById('vehModelInput').value = v.brand_model || '';
+      document.getElementById('vehModelInput').value = v.brand_model || v.remarks || '';
       document.getElementById('vehDriverInput').value = v.default_driver || '';
       document.getElementById('vehPlateInput').focus();
     }
@@ -3644,6 +3647,7 @@
           plate_no: plate,
           vehicle_type: (document.getElementById('vehTypeInput').value || '').trim(),
           brand_model: (document.getElementById('vehModelInput').value || '').trim(),
+          remarks: (document.getElementById('vehModelInput').value || '').trim(),
           default_driver: document.getElementById('vehDriverInput').value || '',
           is_active: true
         });

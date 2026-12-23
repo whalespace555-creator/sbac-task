@@ -119,7 +119,7 @@ function saveVehicle(token, payload) {
   const vehicleType = String(p.vehicle_type || 'กระบะ').trim();
   const fuelDefault = String(p.fuel_type_default || 'ดีเซล').trim();
   const defaultDriver = String(p.default_driver || '').trim();
-  const remarks = String(p.remarks || '').trim();
+  const remarks = String(p.remarks || p.brand_model || '').trim();
   const isActive = (p.is_active === undefined) ? true : Boolean(p.is_active);
   if (!plateNo) throw new Error('กรุณาระบุเลขทะเบียนรถ');
 
