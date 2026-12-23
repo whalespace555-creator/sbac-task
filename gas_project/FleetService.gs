@@ -595,30 +595,46 @@ function getFleetReportBundle(token, dateStart, dateEnd) {
     };
   }).sort((a, b) => (b.totalFuelBaht + b.totalMaintBaht) - (a.totalFuelBaht + a.totalMaintBaht));
 
-  // 2) สรุปจำนวนเที่ยววิ่งต่อวัน / ต่อคนขับ (นับจาก TaskLogs ที่ step_type ขึ้นต้นด้วย "ส่งถึงปลายทาง")
+  // 2) สรุปจำนวนเที่ยววิ่งต่อวัน / ต่อคนขับ — แยก "เที่ยววิ่งรอบ (ส่งถึงปลายทาง)" กับ "เที่ยววิ่งทั่วไป (ส่งของเสร็จ (งานทั่วไป))"
   const allLogs = getSheetObjects_(SHEETS.TASK_LOGS);
   const subMap = {};
   getSheetObjects_(SHEETS.SUB_TASKS).forEach(t => { subMap[String(t.task_id)] = t; });
   const tripRows = [];
   const tripsByDriver = {};
   let totalTrips = 0;
+  let totalLoopTrips = 0;
+  let totalGeneralTrips = 0;
 
   allLogs.forEach(l => {
     const st = String(l.step_type || '').trim();
-    if (st.indexOf('ส่งถึงปลายทาง') !== 0) return;
+    const isLoop = st.indexOf('ส่งถึงปลายทาง') === 0;
+    const isGeneral = st.indexOf('ส่งของเสร็จ (งานทั่วไป)') === 0;
+    if (!isLoop && !isGeneral) return;
     const dIso = String(l.timestamp || '').slice(0, 10);
     if (startIso && dIso && dIso < startIso) return;
     if (endIso && dIso && dIso > endIso) return;
     const drv = String(l.updated_by || '-').trim();
     const task = subMap[String(l.task_id)] || {};
     totalTrips++;
-    if (!tripsByDriver[drv]) tripsByDriver[drv] = { driver: drv, totalTrips: 0, daysSet: {} };
+    if (isLoop) totalLoopTrips++;
+    else totalGeneralTrips++;
+    if (!tripsByDriver[drv]) {
+      tripsByDriver[drv] = { driver: drv, totalTrips: 0, loopTrips: 0, generalTrips: 0, daysSet: {} };
+    }
     tripsByDriver[drv].totalTrips++;
-    if (dIso) tripsByDriver[drv].daysSet[dIso] = (tripsByDriver[drv].daysSet[dIso] || 0) + 1;
+    if (isLoop) tripsByDriver[drv].loopTrips++;
+    else tripsByDriver[drv].generalTrips++;
+    if (dIso) {
+      if (!tripsByDriver[drv].daysSet[dIso]) tripsByDriver[drv].daysSet[dIso] = { total: 0, loop: 0, general: 0 };
+      tripsByDriver[drv].daysSet[dIso].total++;
+      if (isLoop) tripsByDriver[drv].daysSet[dIso].loop++;
+      else tripsByDriver[drv].daysSet[dIso].general++;
+    }
     tripRows.push({
       date: dIso,
       time: String(l.timestamp || '').slice(11, 16),
       driver: drv,
+      trip_kind: isLoop ? 'LOOP' : 'GENERAL',
       step: st,
       job_code: String(task.job_code || ''),
       description: String(task.description || l.task_id || ''),
@@ -629,10 +645,17 @@ function getFleetReportBundle(token, dateStart, dateEnd) {
   const driverTripSummary = Object.keys(tripsByDriver).map(k => {
     const x = tripsByDriver[k];
     const activeDays = Object.keys(x.daysSet).length;
-    const daily = Object.keys(x.daysSet).sort().reverse().map(dt => ({ date: dt, trips: x.daysSet[dt] }));
+    const daily = Object.keys(x.daysSet).sort().reverse().map(dt => ({
+      date: dt,
+      trips: x.daysSet[dt].total,
+      loop: x.daysSet[dt].loop,
+      general: x.daysSet[dt].general
+    }));
     return {
       driver: x.driver,
       totalTrips: x.totalTrips,
+      loopTrips: x.loopTrips,
+      generalTrips: x.generalTrips,
       activeDays: activeDays,
       avgPerDay: activeDays > 0 ? Math.round((x.totalTrips / activeDays) * 10) / 10 : x.totalTrips,
       daily: daily
@@ -654,6 +677,8 @@ function getFleetReportBundle(token, dateStart, dateEnd) {
       totalLiters: Math.round(grandLiters * 100) / 100,
       avgKmPerLiter: overallAvgKpl,
       totalTrips: totalTrips,
+      loopTrips: totalLoopTrips,
+      generalTrips: totalGeneralTrips,
       vehicleCount: vehicles.filter(v => v.is_active).length,
       fuelLogCount: fuelLogs.length
     },

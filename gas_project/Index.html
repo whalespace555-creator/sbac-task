@@ -143,7 +143,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v5.0.0</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v5.0.1</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -188,7 +188,7 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v5.0.0</span>
+                title="เวอร์ชันระบบ">v5.0.1</span>
             </div>
           </div>
         </div>
@@ -985,11 +985,22 @@
             class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
           <div id="stInitPhotoStatus" class="text-[11px] text-emerald-700 mt-1"></div>
         </div>
-        <div id="stVehicleWrap" class="hidden p-3 rounded-xl bg-amber-50/80 border border-amber-300">
-          <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (แสดงอัตโนมัติเมื่อเลือกคนขับรถ)</label>
-          <select id="stVehicleSelect" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
-            <option value="">-- ไม่ระบุทะเบียนรถ --</option>
-          </select>
+        <div id="stVehicleWrap" class="hidden p-3 rounded-xl bg-amber-50/80 border border-amber-300 space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้</label>
+              <select id="stVehicleSelect" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+                <option value="">-- ไม่ระบุทะเบียนรถ --</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-amber-900 mb-1">🔁 ประเภทการวิ่งรถ</label>
+              <select id="stTripModeSelect" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+                <option value="LOOP">🔁 งานวิ่งรอบ (ขนส่งไป-กลับหลายเที่ยว)</option>
+                <option value="SINGLE">🚗 งานวิ่งทั่วไป (เที่ยวเดียวจบ)</option>
+              </select>
+            </div>
+          </div>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุ / อาการเบื้องต้น</label>
@@ -3321,6 +3332,7 @@
         notify_lead_type: document.getElementById('stNotifyLeadType').value,
         remarks: document.getElementById('stRemarks').value.trim(),
         vehicle_plate: (document.getElementById('stVehicleSelect') && !document.getElementById('stVehicleWrap').classList.contains('hidden')) ? document.getElementById('stVehicleSelect').value : '',
+        trip_mode: (document.getElementById('stTripModeSelect') && !document.getElementById('stVehicleWrap').classList.contains('hidden')) ? document.getElementById('stTripModeSelect').value : '',
         initial_photo: !id ? STATE.pendingInitPhoto : null
       };
       try {
@@ -4154,7 +4166,7 @@
         ];
         const drvRow2 = [
           { x: 0, w: 833, icon: '📋', title: 'คิวงานของฉัน', sub: 'ดูงานขนส่งที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '🚚 เมนูคนขับรถ' },
-          { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานขนส่งด่วนวันนี้', c1: '#ea580c', c2: '#c2410c', badge: '🚚 เมนูคนขับรถ' },
+          { x: 833, w: 833, icon: '🔔', title: 'รอฉันดำเนินการ', sub: 'ยังไม่เริ่ม • ส่งใบเสร็จ • งานด่วน', c1: '#dc2626', c2: '#991b1b', badge: '🔔 ของฉัน', lightCircle: true },
           { x: 1666, w: 834, icon: '🔧', title: 'แจ้งซ่อมรถ', sub: 'เปลี่ยนน้ำมันเครื่อง • รถเสีย', c1: '#475569', c2: '#334155', badge: '🚚 เมนูคนขับรถ' }
         ];
         drvRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
@@ -4171,7 +4183,7 @@
         const staffRow2 = [
           { x: 0, w: 833, icon: '📋', title: 'งานของฉัน', sub: 'ดูงานค้างที่ได้รับมอบหมาย', c1: '#2563eb', c2: '#1d4ed8', badge: '👷 เมนูช่าง' },
           { x: 833, w: 833, icon: '🔥', title: 'งานด่วนของฉัน', sub: 'งานด่วนที่ฉันรับผิดชอบ', c1: '#ea580c', c2: '#c2410c', badge: '👷 เมนูช่าง' },
-          { x: 1666, w: 834, icon: '⏰', title: 'เกินกำหนดของฉัน', sub: 'งานของฉันที่เลยกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '👷 เมนูช่าง', lightCircle: true }
+          { x: 1666, w: 834, icon: '🔔', title: 'รอฉันดำเนินการ', sub: 'ยังไม่เริ่ม • ส่งใบเสร็จ • เกินกำหนด', c1: '#dc2626', c2: '#991b1b', badge: '🔔 ของฉัน', lightCircle: true }
         ];
         staffRow1.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
         staffRow2.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 843, t.w, 843, t));
@@ -4581,12 +4593,23 @@
             ).join('')}</div>
             <div id="advPlanSelectedSummary" class="text-[11px] text-indigo-700 font-semibold mt-1">ยังไม่ระบุช่าง</div>
           </div>
-          <div id="advPlanVehicleWrap" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300">
-            <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้ (อัตโนมัติตามคนขับ)</label>
-            <select id="advPlanVehicle" class="w-full px-3 py-1.5 border border-amber-300 rounded-lg text-sm bg-white">
-              <option value="">-- ไม่ระบุทะเบียนรถ --</option>
-              ${(STATE.vehicles || []).map(v => `<option value="${escapeAttr(v.plate_no)}">🚚 ${escapeHtml(v.plate_no)}${v.vehicle_type ? ' (' + escapeHtml(v.vehicle_type) + ')' : ''}${v.default_driver ? ' — ' + escapeHtml(v.default_driver) : ''}</option>`).join('')}
-            </select>
+          <div id="advPlanVehicleWrap" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-bold text-amber-900 mb-1">🚚 ทะเบียนรถสำหรับงานขนส่งนี้</label>
+                <select id="advPlanVehicle" class="w-full px-3 py-1.5 border border-amber-300 rounded-lg text-sm bg-white">
+                  <option value="">-- ไม่ระบุทะเบียนรถ --</option>
+                  ${(STATE.vehicles || []).map(v => `<option value="${escapeAttr(v.plate_no)}">🚚 ${escapeHtml(v.plate_no)}${v.vehicle_type ? ' (' + escapeHtml(v.vehicle_type) + ')' : ''}${v.default_driver ? ' — ' + escapeHtml(v.default_driver) : ''}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-amber-900 mb-1">🔁 ประเภทการวิ่งรถ</label>
+                <select id="advPlanTripMode" class="w-full px-3 py-1.5 border border-amber-300 rounded-lg text-sm bg-white">
+                  <option value="LOOP">🔁 งานวิ่งรอบ (ไป-กลับหลายเที่ยว)</option>
+                  <option value="SINGLE">🚗 งานวิ่งทั่วไป (เที่ยวเดียวจบ)</option>
+                </select>
+              </div>
+            </div>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">💬 หมายเหตุ (ไม่บังคับ)</label>
@@ -4722,6 +4745,7 @@
             location: ((document.getElementById('advPlanLoc') || {}).value || '').trim(),
             remarks: ((document.getElementById('advPlanRemarks') || {}).value || '').trim(),
             vehiclePlate: (document.getElementById('advPlanVehicle') && !document.getElementById('advPlanVehicleWrap').classList.contains('hidden')) ? document.getElementById('advPlanVehicle').value : '',
+            tripMode: (document.getElementById('advPlanTripMode') && !document.getElementById('advPlanVehicleWrap').classList.contains('hidden')) ? document.getElementById('advPlanTripMode').value : '',
             assignees: selectedPlanStaff.slice()
           };
         }
@@ -8241,7 +8265,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v5.0.0
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v5.0.1
           </div>
         </div>
       `;
@@ -8346,9 +8370,9 @@
               <div class="text-[11px] text-teal-700">คำนวณจากเลขไมล์จริง</div>
             </div>
             <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200">
-              <div class="text-[11px] font-bold text-blue-800">🚛 เที่ยววิ่งส่งของรวม</div>
+              <div class="text-[11px] font-bold text-blue-800">🚛 เที่ยววิ่งรถรวม</div>
               <div class="text-xl font-extrabold text-blue-950 mt-0.5">${Number(kpi.totalTrips || 0).toLocaleString()} <span class="text-xs font-normal">เที่ยว</span></div>
-              <div class="text-[11px] text-blue-700">นับจากปุ่มส่งถึงปลายทาง</div>
+              <div class="text-[11px] text-blue-700">🔁 รอบ ${Number(kpi.loopTrips || 0)} · 🚗 ทั่วไป ${Number(kpi.generalTrips || 0)}</div>
             </div>
             <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <div class="text-[11px] font-bold text-slate-700">🚚 จำนวนรถ / บันทึก</div>
@@ -8371,17 +8395,19 @@
 
         const drvRows = byDrv.length ? byDrv.map(d => {
           const dayBadges = (d.daily || []).slice(0, 10).map(dy =>
-            `<span class="inline-block px-2 py-0.5 mr-1 mb-1 rounded-full bg-blue-50 text-blue-800 text-[11px] font-semibold">${escapeHtml(dy.date)}: <b>${dy.trips} เที่ยว</b></span>`
+            `<span class="inline-block px-2 py-0.5 mr-1 mb-1 rounded-full bg-blue-50 text-blue-800 text-[11px] font-semibold">${escapeHtml(dy.date)}: <b>${dy.trips} เที่ยว</b>${dy.general ? ' (รอบ ' + (dy.loop || 0) + '/ทั่วไป ' + dy.general + ')' : ''}</span>`
           ).join('');
           return `
             <tr class="hover:bg-slate-50">
               <td class="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">🚚 ${escapeHtml(d.driver)}</td>
+              <td class="px-3 py-2 text-right font-bold text-indigo-700 whitespace-nowrap">${Number(d.loopTrips || 0)}</td>
+              <td class="px-3 py-2 text-right font-bold text-teal-700 whitespace-nowrap">${Number(d.generalTrips || 0)}</td>
               <td class="px-3 py-2 text-right font-extrabold text-blue-800 whitespace-nowrap">${Number(d.totalTrips || 0)} เที่ยว</td>
               <td class="px-3 py-2 text-right whitespace-nowrap">${Number(d.activeDays || 0)} วัน</td>
               <td class="px-3 py-2 text-xs">${dayBadges || '-'}</td>
             </tr>`;
         }).join('')
-          : '<tr><td colspan="4" class="px-4 py-6 text-center text-slate-400 text-xs">ยังไม่มีบันทึกเที่ยววิ่งคนขับรถในช่วงวันที่นี้</td></tr>';
+          : '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-400 text-xs">ยังไม่มีบันทึกเที่ยววิ่งคนขับรถในช่วงวันที่นี้</td></tr>';
 
         const logRows = logs.length ? logs.slice(0, 100).map(l => {
           const chkBadge = l.ocr_verified === 'CHECK'
@@ -8443,8 +8469,10 @@
                   <thead class="bg-slate-100 text-slate-600 text-xs">
                     <tr>
                       <th class="px-3 py-2">ชื่อคนขับรถ</th>
-                      <th class="px-3 py-2 text-right">เที่ยวรวม</th>
-                      <th class="px-3 py-2 text-right">จำนวนวันที่วิ่ง</th>
+                      <th class="px-3 py-2 text-right">🔁 วิ่งรอบ</th>
+                      <th class="px-3 py-2 text-right">🚗 ทั่วไป</th>
+                      <th class="px-3 py-2 text-right">รวมเที่ยว</th>
+                      <th class="px-3 py-2 text-right">วันที่วิ่ง</th>
                       <th class="px-3 py-2">รายละเอียดเที่ยววิ่งรายวัน</th>
                     </tr>
                   </thead>

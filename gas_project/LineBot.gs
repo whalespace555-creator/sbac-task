@@ -1273,6 +1273,8 @@ function handleLinePostback_(channelToken, ev) {
           text: '⚠️ ยังไม่ได้ตั้งค่า Photo Stamp LIFF ID ในหน้า "⚙️ ตั้งค่า & ทีมงาน" ครับ (หรือส่งภาพตรงเข้ามาในแชทนี้ได้เลย)'
         }]);
       }
+    } else if (queryType === 'MY_ACTION_INBOX') {
+      replyWorkerActionInbox_(channelToken, replyToken, senderStaff, senderName);
     } else if (queryType === 'RED_FLAG') {
       if (!isSup) {
         sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ เมนู Red Flag สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
@@ -4284,7 +4286,7 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
         },
         {
           bounds: { x: 833, y: 843, width: 833, height: 843 },
-          action: { type: 'postback', label: 'งานด่วนของฉัน', displayText: '✔ ดูงานด่วนของฉัน', data: 'MENU_ACT|URGENT' }
+          action: { type: 'postback', label: 'รอฉันดำเนินการ', displayText: '🔔 ตรวจรายการรอฉันดำเนินการ', data: 'MENU_ACT|MY_ACTION_INBOX' }
         },
         {
           bounds: { x: 1666, y: 843, width: 834, height: 843 },
@@ -4314,7 +4316,7 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
         },
         {
           bounds: { x: 1666, y: 843, width: 834, height: 843 },
-          action: { type: 'postback', label: 'เกินกำหนดของฉัน', displayText: '✔ ดูงานเกินกำหนดของฉัน', data: 'MENU_ACT|OVERDUE' }
+          action: { type: 'postback', label: 'รอฉันดำเนินการ', displayText: '🔔 ตรวจรายการรอฉันดำเนินการ', data: 'MENU_ACT|MY_ACTION_INBOX' }
         }
       ]
     };
@@ -5399,4 +5401,186 @@ function buildRedFlagDigestFlex_(inbox, optSettings, isScheduled, optSlot, optCa
       }
     }
   };
+}
+
+// ============================================================================
+// WORKER PERSONAL ACTION INBOX (🔔 รอฉันดำเนินการ — v5.0.1 สำหรับช่างและคนขับรถ)
+// ใช้ replyMessage ฟรีโควตา 100% แสดง: 1) งานใหม่ยังไม่เริ่ม 2) อนุมัติ/โอนแล้วรอส่งใบเสร็จ 3) เกินกำหนด/ตีกลับแก้ไข
+// ============================================================================
+function getWorkerActionInbox_(staffName) {
+  const me = String(staffName || '').trim().toLowerCase();
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const notStarted = [];
+  const overdueOrRework = [];
+  const pendingReceipts = [];
+
+  if (!me) {
+    return { notStarted: [], pendingReceipts: [], overdueOrRework: [], totalCount: 0 };
+  }
+
+  const openTasks = (typeof getFastOpenTasksForLine_ === 'function')
+    ? getFastOpenTasksForLine_()
+    : getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก');
+
+  openTasks.forEach(t => {
+    const assignees = parseAssignees_(t.assignee || '').map(n => n.toLowerCase());
+    if (assignees.indexOf(me) === -1) return;
+    const st = String(t.status || '').trim();
+    const dueD = String(t.due_date || '').slice(0, 10);
+    const isOverdue = Boolean(dueD && dueD < todayIso);
+    const isRework = Number(t.rework_count || 0) > 0;
+    if (st === 'รอดำเนินการ' || st === 'รอเริ่มงาน' || st === 'นัดหมายล่วงหน้า') {
+      notStarted.push(t);
+    }
+    if (isOverdue || isRework) {
+      overdueOrRework.push(Object.assign({ _isOverdue: isOverdue, _isRework: isRework }, t));
+    }
+  });
+
+  // ตรวจบิลที่หัวหน้าอนุมัติซื้อ/โอนเงินให้เราแล้ว แต่เรายังไม่กด "รับของเรียบร้อย / ส่งใบเสร็จ" (ดูย้อนหลัง 7 วัน)
+  try {
+    const logs = getSheetObjects_(SHEETS.TASK_LOGS);
+    const cutoffMs = Date.now() - 7 * 24 * 3600 * 1000;
+    const receiptDoneKeys = {};
+    for (let i = logs.length - 1; i >= 0; i--) {
+      const l = logs[i];
+      const step = String(l.step_type || '').trim();
+      const updBy = String(l.updated_by || '').trim().toLowerCase();
+      const tsStr = String(l.timestamp || '');
+      const tsMs = tsStr ? new Date(tsStr.replace(' ', 'T') + '+07:00').getTime() : 0;
+      if (tsMs && tsMs < cutoffMs) break;
+      const key = String(l.task_id || 'FINANCE') + '|' + updBy;
+      if (step === 'รับของเรียบร้อย') {
+        receiptDoneKeys[key] = true;
+      } else if (step === 'โอนเงินเรียบร้อย' || step === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+        const noteStr = String(l.note || '');
+        const matchTarget = noteStr.toLowerCase().indexOf('[แจ้งถึง:') > -1
+          ? noteStr.toLowerCase().indexOf(me) > -1
+          : (l.task_id && l.task_id !== 'FINANCE' && openTasks.some(ot => String(ot.task_id) === String(l.task_id) && parseAssignees_(ot.assignee).map(x => x.toLowerCase()).indexOf(me) > -1));
+        if (matchTarget && !receiptDoneKeys[String(l.task_id || 'FINANCE') + '|' + me]) {
+          pendingReceipts.push({
+            task_id: String(l.task_id || 'FINANCE'),
+            step_type: step,
+            note: noteStr.replace(/\[แจ้งถึง:[^\]]*\]/g, '').trim(),
+            timestamp: tsStr.slice(0, 16)
+          });
+          receiptDoneKeys[String(l.task_id || 'FINANCE') + '|' + me] = true;
+        }
+      }
+    }
+  } catch (e) { Logger.log('getWorkerActionInbox_ logs warn: ' + e.message); }
+
+  const totalCount = notStarted.length + pendingReceipts.length + overdueOrRework.length;
+  return {
+    notStarted: notStarted,
+    pendingReceipts: pendingReceipts,
+    overdueOrRework: overdueOrRework,
+    totalCount: totalCount
+  };
+}
+
+function buildWorkerActionInboxFlex_(staffName, staffRole, inbox, settings) {
+  const s = settings || getSettingsMap_();
+  const orgName = String(s['ORG_NAME'] || 'ระบบติดตามงาน').trim();
+  const psLiffId = String(s['PHOTO_STAMP_LIFF_ID'] || '').trim();
+  const liffBase = psLiffId ? ('https://liff.line.me/' + encodeURIComponent(psLiffId)) : '';
+  const isDrv = String(staffRole || '').toUpperCase() === 'DRIVER';
+
+  const bodyContents = [];
+  if (inbox.totalCount === 0) {
+    bodyContents.push({
+      type: 'text',
+      text: '🎉 เยี่ยมมากครับ! ตอนนี้ไม่มีรายการค้างที่รอคุณดำเนินการเลย',
+      size: 'sm', weight: 'bold', color: '#15803d', wrap: true, margin: 'sm'
+    });
+  } else {
+    const addSection = (headerText, colorHex, items, renderLine) => {
+      if (!items.length) return;
+      bodyContents.push({
+        type: 'text', text: headerText + ' (' + items.length + ')',
+        size: 'xs', weight: 'bold', color: colorHex, margin: 'md'
+      });
+      items.slice(0, 4).forEach(item => {
+        bodyContents.push({
+          type: 'text', text: '• ' + renderLine(item),
+          size: 'xs', color: '#334155', wrap: true, margin: 'xs'
+        });
+      });
+      if (items.length > 4) {
+        bodyContents.push({ type: 'text', text: '  …และอีก ' + (items.length - 4) + ' รายการ', size: 'xxs', color: '#64748b' });
+      }
+    };
+
+    addSection('💳 อนุมัติ/โอนแล้ว รอส่งใบเสร็จ', '#b45309', inbox.pendingReceipts, r =>
+      (r.step_type === 'โอนเงินเรียบร้อย' ? 'โอนแล้ว: ' : 'อนุมัติซื้อ: ') + truncateStr_(r.note || 'เบิกเงินทั่วไป', 52) + (r.timestamp ? ' (' + r.timestamp.slice(5) + ')' : '')
+    );
+    addSection('🟡 งานใหม่ที่ยังไม่กดเริ่ม', '#1d4ed8', inbox.notStarted, t =>
+      (t.job_code ? '[' + t.job_code + '] ' : '') + truncateStr_(t.description || '-', 54) + (t.location ? ' · 📍' + truncateStr_(t.location, 20) : '')
+    );
+    addSection('⏰ เกินกำหนด / ถูกตีกลับแก้ไข', '#dc2626', inbox.overdueOrRework, t =>
+      (t.job_code ? '[' + t.job_code + '] ' : '') + truncateStr_(t.description || '-', 50) + (t._isRework ? ' (ตีกลับ)' : ' (เลยกำหนด)')
+    );
+  }
+
+  const footerContents = [];
+  if (liffBase) {
+    if (inbox.pendingReceipts.length > 0) {
+      footerContents.push({
+        type: 'button', style: 'primary', color: '#15803d', height: 'sm', margin: 'xs',
+        action: { type: 'uri', label: '📦 ส่งใบเสร็จ / รับของเลย', uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('รับของเรียบร้อย') }
+      });
+    }
+    footerContents.push({
+      type: 'button', style: 'primary', color: '#0284c7', height: 'sm', margin: 'xs',
+      action: { type: 'uri', label: isDrv ? '📷 เปิดหน้าออกรถ / ส่งงาน' : '📷 เปิดหน้าถ่ายรูปทำงาน', uri: liffBase + '?tab=PROGRESS' }
+    });
+  }
+  footerContents.push({
+    type: 'button', style: 'secondary', height: 'sm', margin: 'xs',
+    action: { type: 'postback', label: '📋 ดูรายการงานของฉันทั้งหมด', displayText: '✔ ดูงานของฉันทั้งหมด', data: 'MENU_ACT|MY_TASKS' }
+  });
+
+  return {
+    type: 'flex',
+    altText: '🔔 รายการรอ ' + staffName + ' ดำเนินการ (' + inbox.totalCount + ' รายการ)',
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: inbox.totalCount > 0 ? '#dc2626' : '#0f766e',
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: '🔔 รอฉันดำเนินการ (' + inbox.totalCount + ')', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: (isDrv ? '🚚 ' : '👷 ') + staffName + ' · ' + orgName, color: '#fee2e2', size: 'xs', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        paddingAll: '14px',
+        contents: bodyContents
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '12px',
+        contents: footerContents
+      }
+    }
+  };
+}
+
+function replyWorkerActionInbox_(channelToken, replyToken, senderStaff, fallbackName) {
+  const staffName = (senderStaff && senderStaff.name) || fallbackName || '';
+  const staffRole = (senderStaff && senderStaff.role) || 'STAFF';
+  if (!staffName) {
+    sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⚠️ บัญชี LINE นี้ยังไม่ได้ผูกชื่อในระบบ กรุณาพิมพ์ /myid ส่งให้ Admin ครับ' }]);
+    return;
+  }
+  const inbox = getWorkerActionInbox_(staffName);
+  const flexMsg = buildWorkerActionInboxFlex_(staffName, staffRole, inbox, getSettingsMap_());
+  sendLineReply_(channelToken, replyToken, [flexMsg]);
 }

@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v5.0.0';
+const APP_VERSION = 'v5.0.1';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -2134,10 +2134,14 @@ function createSubTask(token, payload) {
       : (isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ');
     const leadTypeVal = payload.notify_lead_type || (isFutureAppt ? '1D_AND_1H' : 'NONE');
     const vehiclePlateTag = String(payload.vehicle_plate || '').trim();
+    const tripModeRaw = String(payload.trip_mode || '').trim().toUpperCase();
+    const tripTag = tripModeRaw === 'SINGLE' ? '[🚗 งานวิ่งทั่วไป]' : (tripModeRaw === 'LOOP' ? '[🔁 งานวิ่งรอบ]' : '');
     const rawRemarks = String(payload.remarks || '').trim();
-    const finalSubRemarks = (vehiclePlateTag && rawRemarks.indexOf(vehiclePlateTag) === -1)
-      ? ('[🚚 ' + vehiclePlateTag + '] ' + rawRemarks).trim()
-      : rawRemarks;
+    const prefixTags = [
+      (vehiclePlateTag && rawRemarks.indexOf(vehiclePlateTag) === -1) ? ('[🚚 ' + vehiclePlateTag + ']') : '',
+      (tripTag && rawRemarks.indexOf(tripTag) === -1) ? tripTag : ''
+    ].filter(Boolean).join(' ');
+    const finalSubRemarks = prefixTags ? (prefixTags + ' ' + rawRemarks).trim() : rawRemarks;
     const row = [
       taskId,
       payload.main_task_id,
@@ -4889,6 +4893,7 @@ function submitWebAdvancePlan(token, payload) {
     location: p.location,
     remarks: p.remarks,
     vehiclePlate: p.vehiclePlate || '',
+    tripMode: p.tripMode || '',
     priority: p.priority || 'ปกติ',
     assignees: p.assignees || [],
     actorRole: user.role,
@@ -4946,10 +4951,14 @@ function createAdvancePlanCore_(opts) {
   const assigneeDisplay = formatAssigneesDisplay_(assignees);
   const location = formatLocations_(p.location || '');
   const vehiclePlate = String(p.vehiclePlate || '').trim();
+  const tripModeRaw = String(p.tripMode || '').trim().toUpperCase();
+  const tripTag = tripModeRaw === 'SINGLE' ? '[🚗 งานวิ่งทั่วไป]' : (tripModeRaw === 'LOOP' ? '[🔁 งานวิ่งรอบ]' : '');
   const rawPlanRemarks = String(p.remarks || '').trim();
-  const remarks = (vehiclePlate && rawPlanRemarks.indexOf(vehiclePlate) === -1)
-    ? ('[🚚 ' + vehiclePlate + '] ' + rawPlanRemarks).trim()
-    : rawPlanRemarks;
+  const planPrefixTags = [
+    (vehiclePlate && rawPlanRemarks.indexOf(vehiclePlate) === -1) ? ('[🚚 ' + vehiclePlate + ']') : '',
+    (tripTag && rawPlanRemarks.indexOf(tripTag) === -1) ? tripTag : ''
+  ].filter(Boolean).join(' ');
+  const remarks = planPrefixTags ? (planPrefixTags + ' ' + rawPlanRemarks).trim() : rawPlanRemarks;
   const actorName = String(p.actorName || (actorRole === 'ADMIN' ? 'Admin' : 'หัวหน้างาน')).trim();
 
   const folderInfo = ensureMainTaskFolder_(mainTaskId);

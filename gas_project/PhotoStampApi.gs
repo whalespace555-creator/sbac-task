@@ -207,6 +207,7 @@ function psGetSharedBootstrapBundle_() {
         status: status,
         status_label: formatLineStatus_(status),
         due_date: dueStr,
+        remarks: String(r[9] || ''),
         scheduled_at: schedStr,
         location: colLoc > -1 ? String(r[colLoc] || '') : '',
         priority: String(r[5] || 'ปกติ')
@@ -808,11 +809,19 @@ function psHandleComplete_(body, settings, actor) {
       const isFutureAppt = Boolean(rawScheduled && rawScheduled.slice(0, 10) > todayIso);
       const initialStatus = isFutureAppt ? 'นัดหมายล่วงหน้า' : 'รอดำเนินการ';
       const leadType = psLimit_(body.notifyLeadType, 24) || (isFutureAppt ? '1D_AND_1H' : 'NONE');
+      const vPlateTag = psLimit_(body.vehiclePlate, 40);
+      const tModeRaw = psLimit_(body.tripMode, 16).toUpperCase();
+      const tModeTag = tModeRaw === 'SINGLE' ? '[🚗 งานวิ่งทั่วไป]' : (tModeRaw === 'LOOP' ? '[🔁 งานวิ่งรอบ]' : '');
+      const njPrefixTags = [
+        vPlateTag ? ('[🚚 ' + vPlateTag + ']') : '',
+        tModeTag
+      ].filter(Boolean).join(' ');
+      const njRemarksFinal = njPrefixTags ? (njPrefixTags + (finalNote ? ' ' + finalNote : '')).trim() : finalNote;
 
       subSheet.appendRow([
         taskId, mainTaskId, subNo, desc, assigneeStr,
         psLimit_(body.priority, 20) || 'ปกติ', initialStatus, 0, dueDate,
-        finalNote, nowStr, nowStr, rawScheduled, leadType, false, false, false, 0,
+        njRemarksFinal, nowStr, nowStr, rawScheduled, leadType, false, false, false, 0,
         fileUrls[0] || '', location, false, jobCode, '', '', actor.staffName || ''
       ]);
       invalidateStaffWorkloadCache_();
@@ -1198,6 +1207,8 @@ function psHandleComplete_(body, settings, actor) {
         newProgress = Math.max(newProgress, 60);
       } else if (statusTag === 'จบงานวันนี้') {
         stepType = 'หลังดำเนินการ (จบงานวันนี้)'; newStatus = 'รอตรวจรับ'; newProgress = 95;
+      } else if (statusTag === 'จบงานนี้') {
+        stepType = 'ส่งของเสร็จ (งานทั่วไป)'; newStatus = 'รอตรวจรับ'; newProgress = 95;
       } else if (statusTag === 'เสร็จแล้วคับ') {
         stepType = 'หลังดำเนินการ'; newStatus = 'รอตรวจรับ'; newProgress = 95;
       } else if (statusTag === 'รออะไหล่') {
@@ -1428,6 +1439,8 @@ function psHandleSubmitPlan_(body, settings, actor) {
       scheduledDate: psLimit_(body.scheduledDate, 20),
       location: formatLocations_(psLimit_(body.location, 240)),
       remarks: psLimit_(body.remarks, 500),
+      vehiclePlate: psLimit_(body.vehiclePlate, 40),
+      tripMode: psLimit_(body.tripMode, 16),
       priority: psLimit_(body.priority, 20) || 'ปกติ',
       assignees: Array.isArray(body.assignees) ? body.assignees : [],
       actorRole: role,
