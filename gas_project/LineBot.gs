@@ -4269,8 +4269,8 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
 
   if (variant === 'DRIVER') {
     const driverRepairAction = liffBase
-      ? { type: 'uri', label: 'แจ้งซ่อมรถ', uri: liffBase + '?tab=FINANCE&finTag=' + encodeURIComponent('ขอซื้ออะไหล่') + '&expType=' + encodeURIComponent('ซ่อมรถ') }
-      : { type: 'postback', label: 'แจ้งซ่อมรถ', displayText: '✔ แจ้งซ่อมรถ / เปลี่ยนน้ำมันเครื่อง', data: 'MENU_ACT|GROUP_FIN' };
+      ? { type: 'uri', label: 'แจ้งซ่อมรถ', uri: liffBase + '?tab=NEW_JOB' }
+      : { type: 'message', label: 'แจ้งซ่อมรถ', text: 'เปิดงานใหม่' };
     return {
       size: { width: 2500, height: 1686 },
       selected: true,
