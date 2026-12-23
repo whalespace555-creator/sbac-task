@@ -4286,11 +4286,11 @@ function buildRichMenuDefinition_(variant, photoStampLiffId) {
         },
         {
           bounds: { x: 833, y: 843, width: 833, height: 843 },
-          action: { type: 'postback', label: 'รอฉันดำเนินการ', displayText: '🔔 ตรวจรายการรอฉันดำเนินการ', data: 'MENU_ACT|MY_ACTION_INBOX' }
+          action: driverRepairAction
         },
         {
           bounds: { x: 1666, y: 843, width: 834, height: 843 },
-          action: driverRepairAction
+          action: { type: 'postback', label: 'รอฉันดำเนินการ', displayText: '🔔 ตรวจรายการรอฉันดำเนินการ', data: 'MENU_ACT|MY_ACTION_INBOX' }
         }
       ]
     };
