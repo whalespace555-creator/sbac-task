@@ -5189,6 +5189,9 @@
       payTypeFilter: 'ALL',
       galleryItems: [],
       galleryStepFilter: 'ALL',
+      lifecycleTaskIds: [],
+      lifecycleMultiOpen: false,
+      lifecycleSearch: '',
       csvExport: { filename: 'report.csv', headers: [], rows: [] }
     };
 
@@ -6245,6 +6248,55 @@
       return { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter };
     }
 
+    function selectLifecycleTask(taskId) {
+      REPORT.detailSubMode = 'lifecycle';
+      const tid = String(taskId || '').trim();
+      REPORT.lifecycleTaskIds = tid ? [tid] : [];
+      REPORT.lifecycleMultiOpen = false;
+      renderActiveReport();
+    }
+
+    function toggleLifecycleTaskId(taskId, checked) {
+      const tid = String(taskId || '').trim();
+      if (!tid) return;
+      const set = new Set((REPORT.lifecycleTaskIds || []).map(String));
+      if (checked) set.add(tid);
+      else set.delete(tid);
+      REPORT.lifecycleTaskIds = Array.from(set);
+      renderActiveReport();
+    }
+
+    function clearLifecycleSelection() {
+      REPORT.lifecycleTaskIds = [];
+      REPORT.lifecycleMultiOpen = false;
+      renderActiveReport();
+    }
+
+    function selectLifecycleTasksWithLogs() {
+      const { tasks } = getReportFilteredDataset();
+      const logTaskSet = new Set();
+      (REPORT.logs || []).forEach(l => {
+        const tid = String(l.task_id || '').trim();
+        if (tid && tid !== 'FINANCE') logTaskSet.add(tid);
+      });
+      const ids = tasks.filter(t => logTaskSet.has(String(t.task_id))).map(t => String(t.task_id));
+      if (!ids.length) {
+        showToast('ยังไม่มีงานที่มีบันทึกความคืบหน้าในช่วงนี้', 'info');
+        return;
+      }
+      REPORT.lifecycleTaskIds = ids;
+      renderActiveReport();
+    }
+
+    function filterLifecycleChecklist(query) {
+      REPORT.lifecycleSearch = String(query || '');
+      const q = REPORT.lifecycleSearch.trim().toLowerCase();
+      document.querySelectorAll('.lc-pick-item').forEach(el => {
+        const hay = String(el.getAttribute('data-search') || '');
+        el.style.display = (!q || hay.includes(q)) ? '' : 'none';
+      });
+    }
+
     function renderActiveReport() {
       const { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter } = getReportFilteredDataset();
       const showPhotosInline = document.getElementById('rptIncludePhotosPdf').checked;
@@ -6952,9 +7004,95 @@
             logsByTask[tid].push(l);
           });
 
-          const csvRows = [];
           const sortedTasks = tasks.slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
-          const cardsHtml = sortedTasks.map(t => {
+          const validIdSet = new Set(sortedTasks.map(t => String(t.task_id)));
+          let activeSelectedIds = (REPORT.lifecycleTaskIds || []).map(String).filter(id => validIdSet.has(id));
+          if ((REPORT.lifecycleTaskIds || []).length > 0 && activeSelectedIds.length === 0) {
+            REPORT.lifecycleTaskIds = [];
+          }
+          const activeSelSet = new Set(activeSelectedIds);
+          const displayTasks = activeSelectedIds.length > 0
+            ? sortedTasks.filter(t => activeSelSet.has(String(t.task_id)))
+            : sortedTasks;
+
+          // สร้างตัวเลือก Dropdown แยกตามงานหลัก
+          const byMainGroups = {};
+          sortedTasks.forEach(t => {
+            const k = t.main_task_id || '_other';
+            if (!byMainGroups[k]) byMainGroups[k] = [];
+            byMainGroups[k].push(t);
+          });
+          const selectVal = activeSelectedIds.length === 1
+            ? activeSelectedIds[0]
+            : (activeSelectedIds.length > 1 ? '__MULTI__' : '');
+          const optGroupsHtml = Object.keys(byMainGroups).map(mtId => {
+            const grpLabel = mtMap[mtId] || 'งานอื่น ๆ';
+            const opts = byMainGroups[mtId].map(t => {
+              const cnt = (logsByTask[t.task_id] || []).length;
+              const codePrefix = t.job_code ? `[${t.job_code}] ` : '';
+              const descShort = String(t.description || '').length > 55
+                ? String(t.description || '').slice(0, 55) + '…'
+                : String(t.description || '');
+              const selAttr = (selectVal === String(t.task_id)) ? ' selected' : '';
+              return `<option value="${escapeAttr(t.task_id)}"${selAttr}>${escapeHtml(codePrefix + descShort)} (${escapeHtml(t.status)} • ${cnt} ขั้นตอน)</option>`;
+            }).join('');
+            return `<optgroup label="📂 ${escapeAttr(grpLabel)}">${opts}</optgroup>`;
+          }).join('');
+
+          const multiListHtml = REPORT.lifecycleMultiOpen ? `
+            <div class="mt-2.5 pt-2.5 border-t border-blue-200/80">
+              <div class="flex flex-wrap items-center gap-2 mb-2">
+                <input type="text" value="${escapeAttr(REPORT.lifecycleSearch || '')}" oninput="filterLifecycleChecklist(this.value)" placeholder="🔎 พิมพ์ค้นหารหัสงาน / ชื่องาน / สถานที่ / ช่าง..." class="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs">
+                <button type="button" onclick="selectLifecycleTasksWithLogs()" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-semibold">📌 เฉพาะงานที่มีบันทึกประวัติ</button>
+                <button type="button" onclick="clearLifecycleSelection()" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold">🔄 ล้างการเลือก (แสดงทั้งหมด)</button>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
+                ${sortedTasks.map(t => {
+                  const tid = String(t.task_id);
+                  const checked = activeSelSet.has(tid);
+                  const cnt = (logsByTask[tid] || []).length;
+                  const hay = `${t.job_code || ''} ${t.description || ''} ${t.location || ''} ${t.assignee || ''} ${mtMap[t.main_task_id] || ''} ${t.status || ''}`.toLowerCase();
+                  const hiddenStyle = (REPORT.lifecycleSearch && !hay.includes(REPORT.lifecycleSearch.trim().toLowerCase())) ? ' style="display:none"' : '';
+                  return `
+                    <label class="lc-pick-item flex items-start gap-2 p-2 rounded-lg border ${checked ? 'bg-blue-50 border-blue-400' : 'bg-white border-slate-200 hover:bg-slate-50'} cursor-pointer text-xs" data-search="${escapeAttr(hay)}"${hiddenStyle}>
+                      <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleLifecycleTaskId('${escapeAttr(tid)}', this.checked)" class="mt-0.5 rounded border-slate-300 text-blue-700">
+                      <div class="min-w-0 flex-1">
+                        <div class="font-bold text-slate-800 truncate">${t.job_code ? `<span class="text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${escapeHtml(t.description)}</div>
+                        <div class="text-[11px] text-slate-500 truncate">${escapeHtml(mtMap[t.main_task_id] || '')} · 👷 ${escapeHtml(t.assignee || '-')} · ${cnt} ขั้นตอน</div>
+                      </div>
+                    </label>`;
+                }).join('')}
+              </div>
+            </div>` : '';
+
+          const pickerBarHtml = `
+            <div class="no-print p-3 rounded-xl bg-blue-50/70 border border-blue-200 mb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="text-xs font-bold text-blue-900 whitespace-nowrap">🎯 เลือกงานย่อย:</label>
+                <select onchange="if(this.value!=='__MULTI__') selectLifecycleTask(this.value);" class="flex-1 min-w-[240px] max-w-xl px-2.5 py-1.5 rounded-lg border border-blue-300 bg-white text-xs font-semibold text-slate-800">
+                  <option value=""${selectVal === '' ? ' selected' : ''}>📋 แสดงทุกงานย่อยทั้งหมด (${sortedTasks.length} งาน)</option>
+                  ${activeSelectedIds.length > 1 ? `<option value="__MULTI__" selected>☑️ กำลังแสดงที่เลือก ${activeSelectedIds.length} งาน (โหมดหลายงาน)</option>` : ''}
+                  ${optGroupsHtml}
+                </select>
+                <button type="button" onclick="REPORT.lifecycleMultiOpen=!REPORT.lifecycleMultiOpen;renderActiveReport();" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border ${REPORT.lifecycleMultiOpen || activeSelectedIds.length > 1 ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-blue-800 border-blue-300 hover:bg-blue-100'}">
+                  ☑️ เลือกหลายงาน${activeSelectedIds.length > 1 ? ` (${activeSelectedIds.length})` : ''}
+                </button>
+                ${activeSelectedIds.length > 0 ? `<button type="button" onclick="clearLifecycleSelection()" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold">🔄 แสดงทั้งหมด (${sortedTasks.length})</button>` : ''}
+              </div>
+              ${multiListHtml}
+            </div>`;
+
+          const scopeBannerHtml = activeSelectedIds.length === 1
+            ? `<div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 mb-3 flex flex-wrap items-center justify-between gap-2">
+                 <div>📖 <b>รายงานประวัติเฉพาะงาน:</b> ${displayTasks[0].job_code ? `<span class="font-bold text-blue-800">[${escapeHtml(displayTasks[0].job_code)}]</span> ` : ''}${escapeHtml(displayTasks[0].description)}</div>
+                 <button type="button" onclick="clearLifecycleSelection()" class="no-print text-[11px] font-bold text-indigo-700 underline">← ดูงานย่อยทั้งหมด (${sortedTasks.length} งาน)</button>
+               </div>`
+            : (activeSelectedIds.length > 1
+              ? `<div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 mb-3">📖 <b>แสดงประวัติงานย่อยที่เลือก:</b> ${activeSelectedIds.length} งาน (จากทั้งหมด ${sortedTasks.length} งาน) — กด <b>Export Excel</b> หรือ <b>พิมพ์ / PDF</b> จะออกเฉพาะงานที่เลือก</div>`
+              : '');
+
+          const csvRows = [];
+          const cardsHtml = displayTasks.map(t => {
             const tLogs = (logsByTask[t.task_id] || []).slice().sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
             const wh = whMap[t.task_id];
             const firstDay = (tLogs[0] && String(tLogs[0].timestamp || '').slice(0, 16)) || String(t.created_at || '').slice(0, 16) || '-';
@@ -6992,7 +7130,10 @@
                     <div class="text-xs text-slate-600 mt-0.5">👷 ${escapeHtml(t.assignee || 'ยังไม่ระบุ')}${t.location ? ' · 📍 ' + escapeHtml(t.location) : ''} · 📅 วันแรก: <b>${escapeHtml(firstDay)}</b> → ล่าสุด: <b>${escapeHtml(lastDay)}</b></div>
                   </div>
                   <div class="text-right">
-                    <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">${escapeHtml(t.status)} (${t.progress}%)</span>
+                    <div class="flex items-center justify-end gap-1.5">
+                      ${displayTasks.length > 1 ? `<button type="button" onclick="selectLifecycleTask('${escapeAttr(t.task_id)}')" class="no-print px-2 py-0.5 rounded-full bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">🎯 ดูเฉพาะงานนี้</button>` : ''}
+                      <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">${escapeHtml(t.status)} (${t.progress}%)</span>
+                    </div>
                     <div class="text-xs font-bold text-teal-800 mt-1">⏱️ รวม ${hrsText} · ${tLogs.length} ขั้นตอน</div>
                   </div>
                 </div>
@@ -7011,9 +7152,15 @@
               </div>`;
           }).join('');
 
-          bodyEl.innerHTML = subModeBarHtml + (cardsHtml || '<div class="p-8 text-center text-slate-400 text-sm">ไม่พบรายการงานในช่วงเวลาที่เลือก</div>');
+          bodyEl.innerHTML = subModeBarHtml + pickerBarHtml + scopeBannerHtml + (cardsHtml || '<div class="p-8 text-center text-slate-400 text-sm">ไม่พบรายการงานในช่วงเวลาที่เลือก</div>');
+          const singleCode = (displayTasks.length === 1)
+            ? String(displayTasks[0].job_code || displayTasks[0].task_id || '').replace(/[^a-zA-Z0-9_-]/g, '')
+            : '';
+          const csvName = (activeSelectedIds.length === 1 && singleCode)
+            ? ('SubTask_Lifecycle_' + singleCode)
+            : (activeSelectedIds.length > 1 ? ('SubTask_Lifecycle_Selected_' + activeSelectedIds.length) : 'SubTask_Lifecycle_History');
           REPORT.csvExport = {
-            filename: 'SubTask_Lifecycle_History',
+            filename: csvName,
             headers: ['งานหลัก', 'รหัสงาน', 'ชื่องานย่อย', 'ทีมช่าง', 'สถานะ', 'วัน-เวลา', 'ขั้นตอน', 'ผู้บันทึก', 'รายละเอียดการทำงาน', 'จำนวนภาพ'],
             rows: csvRows
           };
@@ -7058,7 +7205,7 @@
             rows += `
               <tr class="avoid-break hover:bg-slate-50">
                 ${idx === 0 ? `<td rowspan="${items.length}" class="px-3 py-2 font-bold bg-slate-50/70">${mt.seq_no}. ${escapeHtml(mt.title)}</td>` : ''}
-                <td class="px-3 py-2">${t.job_code ? `<span class="text-[11px] font-bold text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${t.sub_no}. ${escapeHtml(t.description)} ${t.location ? `<span class="text-[11px] text-teal-700">📍${escapeHtml(t.location)}</span>` : ''} ${t.remarks ? `<div class="text-xs text-amber-700 mt-0.5">หมายเหตุ: ${escapeHtml(t.remarks)}</div>` : ''}</td>
+                <td class="px-3 py-2">${t.job_code ? `<span class="text-[11px] font-bold text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${t.sub_no}. ${escapeHtml(t.description)} ${t.location ? `<span class="text-[11px] text-teal-700">📍${escapeHtml(t.location)}</span>` : ''} <button type="button" onclick="selectLifecycleTask('${escapeAttr(t.task_id)}')" class="no-print ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold border border-blue-200 align-middle">📖 ประวัติ</button>${t.remarks ? `<div class="text-xs text-amber-700 mt-0.5">หมายเหตุ: ${escapeHtml(t.remarks)}</div>` : ''}</td>
                 <td class="px-3 py-2 text-xs">${escapeHtml(t.assignee || '-')}</td>
                 <td class="px-2.5 py-2 text-center text-xs font-semibold">${escapeHtml(t.status)} (${t.progress}%)</td>
                 <td class="px-2.5 py-2 text-right text-xs font-bold text-teal-800">${wh && wh.hasHours ? fmtHoursDec(wh.jobMinutes) + ' ชม.' : '-'}</td>
