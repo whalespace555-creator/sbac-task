@@ -6965,7 +6965,7 @@
               csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', t.status, firstDay, 'เปิดงาน', t.updated_by || '-', t.remarks || '-', 0]);
             }
             const logRowsHtml = tLogs.length ? tLogs.map((l, li) => {
-              const imgs = parseLogImages(l);
+              const imgs = Array.isArray(l.images) ? l.images : [];
               csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', l.status_after || t.status, String(l.timestamp || '').slice(0, 16), l.step_type || '-', l.updated_by || '-', l.note || '-', imgs.length]);
               const imgHtml = imgs.length
                 ? (showPhotosInline
