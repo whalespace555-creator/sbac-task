@@ -7681,7 +7681,7 @@
         // 1a) โหมดไทม์ชีตลงเวลา + งานที่ทำรายวันของช่างแต่ละคน (v5.1.0 — 0 ms extra server read!)
         if (attSubMode === 'timesheet') {
           const taskById = {};
-          (REPORT.subTasks || []).forEach(t => { taskById[String(t.task_id)] = t; });
+          (STATE.subTasks || []).forEach(t => { taskById[String(t.task_id)] = t; });
           const workByStaffDay = {};
           const ensureSD = (nm, dIso) => {
             if (!workByStaffDay[nm]) workByStaffDay[nm] = {};
@@ -7708,19 +7708,23 @@
               };
             });
           });
-          // 2) ผูกใบงานที่ช่างทำจริงในแต่ละวัน (จาก TaskLogs + whMap.daySegments)
+          // 2) ผูกใบงานที่ช่างทำจริงในแต่ละวัน (จาก TaskLogs + whMap.dailyBreakdown + งานที่ได้รับมอบหมายในวันนั้น)
+          const passStaffFilters = nm => {
+            if (!nm) return false;
+            if (stFilter && nm !== stFilter) return false;
+            if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && getStaffPayTypeByName(nm) !== REPORT.payTypeFilter) return false;
+            return true;
+          };
           (REPORT.logs || []).forEach(l => {
             const dIso = String(l.timestamp || '').slice(0, 10);
-            if (!isDateInReportRange(dIso)) return;
+            if (!dIso || !isDateInReportRange(dIso)) return;
             const tid = String(l.task_id || '').trim();
             if (!tid || tid === 'FINANCE') return;
             const t = taskById[tid];
             if (!t) return;
             const actors = new Set([String(l.updated_by || '').trim(), ...parseAssignees(t.assignee)]);
             actors.forEach(nm => {
-              if (!nm) return;
-              if (stFilter && nm !== stFilter) return;
-              if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && getStaffPayTypeByName(nm) !== REPORT.payTypeFilter) return;
+              if (!passStaffFilters(nm)) return;
               const sd = ensureSD(nm, dIso);
               if (!sd.jobs[tid]) sd.jobs[tid] = { task: t, mins: 0, steps: [] };
               if (l.step_type && sd.jobs[tid].steps.indexOf(l.step_type) === -1) sd.jobs[tid].steps.push(l.step_type);
@@ -7729,17 +7733,36 @@
           Object.keys(whMap).forEach(tid => {
             const wh = whMap[tid];
             const t = taskById[tid];
-            if (!wh || !wh.daySegments || !t) return;
+            if (!wh || !Array.isArray(wh.dailyBreakdown) || !t) return;
             const assignees = parseAssignees(t.assignee);
-            wh.daySegments.forEach(seg => {
-              if (!isDateInReportRange(seg.date)) return;
+            wh.dailyBreakdown.forEach(seg => {
+              if (!seg || !seg.date || !isDateInReportRange(seg.date)) return;
               assignees.forEach(nm => {
-                if (!nm) return;
-                if (stFilter && nm !== stFilter) return;
-                if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && getStaffPayTypeByName(nm) !== REPORT.payTypeFilter) return;
+                if (!passStaffFilters(nm)) return;
                 const sd = ensureSD(nm, seg.date);
                 if (!sd.jobs[tid]) sd.jobs[tid] = { task: t, mins: 0, steps: [] };
-                sd.jobs[tid].mins += Number(seg.minutes || 0);
+                sd.jobs[tid].mins += Number(seg.workMin || 0);
+              });
+            });
+          });
+          (STATE.subTasks || []).forEach(t => {
+            if (mtFilter && t.main_task_id !== mtFilter) return;
+            const tid = String(t.task_id || '').trim();
+            if (!tid) return;
+            const datesSet = new Set([
+              String(t.scheduled_at || '').slice(0, 10),
+              String(t.updated_at || '').slice(0, 10),
+              String(t.created_at || '').slice(0, 10)
+            ].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && isDateInReportRange(d)));
+            const assignees = parseAssignees(t.assignee);
+            datesSet.forEach(dIso => {
+              assignees.forEach(nm => {
+                if (!passStaffFilters(nm)) return;
+                // แสดงใบงานในวันที่ช่างคนนั้นมีการลงเวลา หรือมีการสร้าง/อัปเดตใบงาน
+                if (workByStaffDay[nm] && workByStaffDay[nm][dIso]) {
+                  const sd = workByStaffDay[nm][dIso];
+                  if (!sd.jobs[tid]) sd.jobs[tid] = { task: t, mins: 0, steps: [] };
+                }
               });
             });
           });
