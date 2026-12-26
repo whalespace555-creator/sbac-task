@@ -4421,6 +4421,9 @@ function reviewAttendanceOtCore_(attId, decision, adjustedTimeHHmm, actorName, o
     if (cTs > -1 && newTsStr) {
       attSheet.getRange(targetRowIdx, cTs + 1).setNumberFormat('@').setValue(newTsStr);
     }
+    if (cClaim > -1) {
+      attSheet.getRange(targetRowIdx, cClaim + 1).setValue(cleanDecision === 'REJECTED' ? 'FORGOT_NORMAL' : 'OT_CLAIM');
+    }
     if (cStatus > -1) attSheet.getRange(targetRowIdx, cStatus + 1).setValue(cleanDecision);
     if (cBy > -1) attSheet.getRange(targetRowIdx, cBy + 1).setValue(actorName);
     if (cAt > -1) attSheet.getRange(targetRowIdx, cAt + 1).setNumberFormat('@').setValue(nowStr);

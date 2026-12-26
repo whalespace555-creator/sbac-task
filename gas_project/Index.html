@@ -5529,7 +5529,7 @@
       const approvedAt = String((clockOutRec && clockOutRec.ot_approved_at) || '').trim();
       const rawTs = String((clockOutRec && clockOutRec.raw_timestamp) || '').trim();
 
-      const isRejected = !otEligible ? false : (rawStatus === 'REJECTED' || claimType === 'FORGOT_NORMAL');
+      const isRejected = !otEligible ? false : (rawStatus === 'REJECTED' || (claimType === 'FORGOT_NORMAL' && rawStatus !== 'APPROVED' && rawStatus !== 'ADJUSTED'));
       const isApproved = otEligible && (rawStatus === 'APPROVED' || rawStatus === 'ADJUSTED');
       const effectiveOtMinutes = (!otEligible || isRejected) ? 0 : (ot && ot.hasCompletePair ? ot.totalOtMinutes : 0);
       const effectiveWeekdayOt = (!otEligible || isRejected) ? 0 : (ot && ot.hasCompletePair ? ot.weekdayOtMinutes : 0);
@@ -5672,6 +5672,7 @@
           dateIso: dayIso,
           notifyStaff: true
         });
+        REPORT._cachedAtMs = 0;
         await openReportCenter('attendance', true);
         Swal.fire({ icon: 'success', title: `ปรับเวลาออกเป็น ${formValues.adjustedTime} น. เรียบร้อย`, timer: 1600, showConfirmButton: false });
       } catch (err) {
@@ -7381,7 +7382,7 @@
 
             let outCellHtml = '<span class="text-slate-400 font-normal">-</span>';
             let outCsv = '-';
-            if (gov.claimType === 'FORGOT_NORMAL' && item.clockOut) {
+            if (gov.claimType === 'FORGOT_NORMAL' && gov.status === 'REJECTED' && item.clockOut) {
               const rawHm = gov.rawTs ? gov.rawTs.slice(11, 16) : '';
               outCellHtml = `<span class="text-teal-700 font-semibold">🏠 ${escapeHtml(cfg.workEnd)} น.</span><div class="text-[10px] text-slate-500">(ลืมกดกลับ${rawHm ? ` · กดจริง ${rawHm}` : ''})</div>${renderAttPhotoBtn(item.clockOut)}`;
               outCsv = `${cfg.workEnd} น. (ลืมกดกลับ${rawHm ? ' กดจริง ' + rawHm : ''})`;
@@ -7687,16 +7688,20 @@
             if (!workByStaffDay[nm][dIso]) workByStaffDay[nm][dIso] = { jobs: {}, att: null };
             return workByStaffDay[nm][dIso];
           };
-          // 1) ผูกข้อมูลลงเวลาเข้า–ออก & OT จาก dayEntries
-          Object.keys(byDay).forEach(day => {
-            Object.values(byDay[day]).forEach(item => {
+          // 1) ผูกข้อมูลลงเวลาเข้า–ออก & OT จาก evaluatedDays ที่คำนวณไว้แล้ว (แม่นยำ 100% และไม่คำนวณซ้ำ!)
+          evaluatedDays.forEach(evDay => {
+            const day = evDay.day;
+            (evDay.entries || []).forEach(ent => {
+              const item = ent.item;
               const sd = ensureSD(item.name, day);
-              const effOut = resolveEffectiveClockOut(item, day, cfg, todayIso, nowMinBkk, getStaffPayTypeByName(item.name));
-              const ot = calcDailyWorkAndOt(item.clockIn ? item.clockIn.timestamp : '', effOut.effectiveTs, day, cfg);
-              const gov = computeDailyOtGovernance(item, day, ot, effOut, getStaffPayTypeByName(item.name));
+              const inMs = item.clockIn ? parseTsLocalMs(item.clockIn.timestamp) : NaN;
+              const rawOutMs = item.clockOut ? parseTsLocalMs(item.clockOut.timestamp) : NaN;
+              const effOut = resolveEffectiveClockOut(day, inMs, rawOutMs, item.clockOut, cfg, null, ent.payType);
+              const ot = computeDayAttendanceOt(day, inMs, effOut.outMs, cfg, ent.payType);
+              const gov = evaluateOtGovernance(day, item.name, item.clockOut, effOut, ot, cfg, REPORT.logs, REPORT.workplaceGeo, ent.payType);
               sd.att = {
                 inHm: item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-',
-                outHm: effOut.effectiveTs ? formatTimeOnly(effOut.effectiveTs) : (item.leaves.length ? item.leaves.map(l => l.action).join(',') : '-'),
+                outHm: effOut.displayHm ? (effOut.displayHm + ' น.') : (item.leaves.length ? item.leaves.map(l => l.action).join(',') : '-'),
                 normalMin: ot.hasCompletePair ? ot.normalMinutes : 0,
                 otMin: ot.hasCompletePair ? gov.effectiveOtMinutes : 0,
                 leave: item.leaves.length ? item.leaves.map(l => l.action).join(', ') : ''
