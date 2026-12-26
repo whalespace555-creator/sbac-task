@@ -3476,13 +3476,13 @@ function sendNotification_(info) {
 
     // D) กฎการส่งหาหัวหน้างาน:
     // - หากมีชื่อหัวหน้างานผู้มอบหมายตรงกัน -> ส่งให้หัวหน้างานคนนั้น
-    // - หากเปิดงานโดย Admin หรือไม่พบชื่อหัวหน้างานใน assigned_by -> แจ้งหัวหน้างานที่ใช้งานอยู่ด้วย (ยกเว้นเบิกเงินทั่วไปไม่ผูกใบงาน)
+    // - หากเปิดงานโดย Admin, ช่างเปิดเอง, ไม่พบชื่อหัวหน้างานใน assigned_by หรือเป็นการเบิกเงิน/ขอซื้อทั่วไป -> แจ้งหัวหน้างานที่ใช้งานอยู่ทุกคนด้วย
     const assignerName = String(info.assignedBy || '').trim();
     const shouldCheckSupervisor =
       category === 'PROGRESS' ||
       category === 'NEW_JOB' ||
       category === 'ADVANCE_PLAN' ||
-      (category === 'FINANCE' && Boolean(info.isTaskLinked));
+      category === 'FINANCE';
 
     if (shouldCheckSupervisor && supStaff.length > 0) {
       const matchedSup = assignerName
@@ -3490,7 +3490,7 @@ function sendNotification_(info) {
         : null;
       if (matchedSup) {
         targetIds.add(String(matchedSup.line_user_id).trim());
-      } else if (category !== 'FINANCE') {
+      } else {
         supStaff.forEach(s => targetIds.add(String(s.line_user_id).trim()));
       }
     }
@@ -3501,19 +3501,26 @@ function sendNotification_(info) {
       if (isValidLineTargetId_(rawGroupId)) targetIds.add(rawGroupId);
     }
 
+    const adminIdSet = {};
     const managerIdSet = {};
     const staffIdSet = {};
     activeStaff.forEach(s => {
       const uid = String(s.line_user_id || '').trim();
       const r = String(s.role || '').trim().toUpperCase();
       if (!uid) return;
-      if (r === 'ADMIN' || r === 'SUPERVISOR') managerIdSet[uid] = true;
+      if (r === 'ADMIN') { adminIdSet[uid] = true; managerIdSet[uid] = true; }
+      else if (r === 'SUPERVISOR') managerIdSet[uid] = true;
       else staffIdSet[uid] = true;
     });
 
+    const actorUidClean = String(info.actorLineUserId || '').trim();
+    const finStatusHint = (String(info.statusTag || '') + ' ' + String(info.status || '')).trim();
+    const isFinanceSelfRequest = Boolean(isFinance && (info.isTransferRequest || finStatusHint.includes('ขอซื้ออะไหล่') || finStatusHint.includes('โอนเงินมาหน่อย')));
+
     const pushItems = Array.from(targetIds).map(toId => {
       const isPrivateUser = /^U[0-9a-fA-F]{10,}$/.test(toId);
-      const useManagerMsgs = Boolean(managerQuickAction && managerIdSet[toId]);
+      const blockSelfApproveBtn = Boolean(isFinanceSelfRequest && actorUidClean && toId === actorUidClean && !adminIdSet[toId]);
+      const useManagerMsgs = Boolean(managerQuickAction && managerIdSet[toId] && !blockSelfApproveBtn);
       const useStaffMsgs = Boolean(!managerIdSet[toId] && staffQuickAction && (staffIdSet[toId] || isPrivateUser));
       return {
         toId: toId,

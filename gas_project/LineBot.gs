@@ -931,17 +931,25 @@ function handleLinePostback_(channelToken, ev) {
     });
     sendLineReply_(channelToken, replyToken, [replyCard]);
 
-    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่งการ์ดปุ่มอนุมัติให้ Admin และหัวหน้างานที่มอบหมายงานนั้น
+    // กรณีแท็ก "ขอซื้ออะไหล่" -> ส่งการ์ดปุ่มอนุมัติให้ Admin และหัวหน้างาน (ถ้ามี assigned_by ส่งคนนั้น ถ้าไม่มีส่งหัวหน้างานที่ใช้งานทุกคน ยกเว้นผู้ขอเอง)
     if (triggerPartsApproval) {
       const approvalCard = buildPartsApprovalFlex_(taskId, draft.userId || chatId, folderInfo, taskRow[3], draft.senderName, draft.note, driveFileId);
       const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+      const reqUid = String(draft.userId || chatId || '').trim();
       const approverIds = new Set();
       activeStaff.forEach(s => {
         if (String(s.role || '').trim().toUpperCase() === 'ADMIN') approverIds.add(String(s.line_user_id).trim());
       });
-      if (taskAssigner) {
-        const supMatch = activeStaff.find(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === taskAssigner);
-        if (supMatch) approverIds.add(String(supMatch.line_user_id).trim());
+      const activeSups = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR');
+      const supMatch = taskAssigner ? activeSups.find(s => String(s.name || '').trim() === taskAssigner) : null;
+      if (supMatch) {
+        const sUid = String(supMatch.line_user_id).trim();
+        if (sUid !== reqUid) approverIds.add(sUid);
+      } else {
+        activeSups.forEach(s => {
+          const sUid = String(s.line_user_id).trim();
+          if (sUid !== reqUid) approverIds.add(sUid);
+        });
       }
       const pushItems = Array.from(approverIds).map(aid => ({ toId: aid, messages: [approvalCard], fallbackCard: approvalCard }));
       sendLinePushParallel_(channelToken, pushItems, { sentCount: 0, targetCount: 0, errors: [] });
@@ -1080,14 +1088,17 @@ function handleLinePostback_(channelToken, ev) {
       }
     });
     const taskAssigner = taskRowFound ? resolveTaskAssignerName_(taskRowFound, taskId) : '';
-    if (taskAssigner) {
-      const supMatch = activeStaffAll.find(s =>
-        String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' &&
-        String(s.name || '').trim() === taskAssigner
-      );
-      if (supMatch && String(supMatch.line_user_id).trim() !== String(chatId).trim()) {
+    const activeSupsAll = activeStaffAll.filter(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR');
+    const supMatch = taskAssigner ? activeSupsAll.find(s => String(s.name || '').trim() === taskAssigner) : null;
+    if (supMatch) {
+      if (String(supMatch.line_user_id).trim() !== String(chatId).trim()) {
         pushTargets.add(String(supMatch.line_user_id).trim());
       }
+    } else {
+      activeSupsAll.forEach(s => {
+        const sUid = String(s.line_user_id).trim();
+        if (sUid !== String(chatId).trim()) pushTargets.add(sUid);
+      });
     }
     const pushItems = Array.from(pushTargets).map(uid => {
       const cardToSend = managerUidSet[uid] ? resultCard : staffResultCard;

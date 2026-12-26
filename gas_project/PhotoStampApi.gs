@@ -1380,16 +1380,22 @@ function psDispatchPartsApproval_(channelToken, job, actorLineUserId) {
   });
 
   const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
+  const reqUid = String(job.requesterLineId || actorLineUserId || '').trim();
   const approverIds = new Set();
   activeStaff.forEach(s => {
     if (String(s.role || '').trim().toUpperCase() === 'ADMIN') approverIds.add(String(s.line_user_id).trim());
   });
+  const activeSups = activeStaff.filter(s => String(s.role || '').trim().toUpperCase() === 'SUPERVISOR');
   const assigner = String(job.assignedBy || '').trim();
-  if (assigner) {
-    const supMatch = activeStaff.find(s =>
-      String(s.role || '').trim().toUpperCase() === 'SUPERVISOR' && String(s.name || '').trim() === assigner
-    );
-    if (supMatch) approverIds.add(String(supMatch.line_user_id).trim());
+  const supMatch = assigner ? activeSups.find(s => String(s.name || '').trim() === assigner) : null;
+  if (supMatch) {
+    const sUid = String(supMatch.line_user_id).trim();
+    if (sUid !== reqUid) approverIds.add(sUid);
+  } else {
+    activeSups.forEach(s => {
+      const sUid = String(s.line_user_id).trim();
+      if (sUid !== reqUid) approverIds.add(sUid);
+    });
   }
 
   const infoIds = new Set();
