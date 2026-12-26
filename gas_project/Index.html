@@ -93,6 +93,28 @@
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
+
+      table.lifecycle-table {
+        table-layout: fixed !important;
+        width: 100% !important;
+      }
+
+      table.lifecycle-table th,
+      table.lifecycle-table td {
+        padding: 4px 5px !important;
+        word-wrap: break-word;
+        overflow-wrap: anywhere;
+      }
+    }
+
+    .lifecycle-thumb {
+      width: 44px;
+      height: 34px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid #cbd5e1;
+      display: inline-block;
+      flex-shrink: 0;
     }
 
     .print-only {
@@ -7104,25 +7126,35 @@
             }
             const logRowsHtml = tLogs.length ? tLogs.map((l, li) => {
               const imgs = Array.isArray(l.images) ? l.images : [];
-              csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', l.status_after || t.status, String(l.timestamp || '').slice(0, 16), l.step_type || '-', l.updated_by || '-', l.note || '-', imgs.length]);
-              const imgHtml = imgs.length
-                ? (showPhotosInline
-                  ? `<div class="flex flex-wrap gap-1">${imgs.slice(0, 3).map(im => `<img src="${escapeAttr(im.thumbUrl)}" onclick="openLightbox('${escapeAttr(im.thumbUrl)}','${escapeAttr(im.viewUrl)}')" class="w-12 h-10 object-cover rounded border cursor-pointer">`).join('')}</div>`
-                  : `<button type="button" onclick="openReportGallery('task','${escapeAttr(t.task_id)}')" class="no-print text-[11px] text-indigo-700 underline">📷 ${imgs.length} รูป</button><span class="hidden print:inline text-[11px]">${imgs.length} รูป</span>`)
+              const rawTs = String(l.timestamp || '').trim();
+              const tsDate = rawTs.slice(0, 10) || '-';
+              const tsTime = rawTs.length >= 16 ? rawTs.slice(11, 16) : '';
+              csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', l.status_after || t.status, rawTs.slice(0, 16), l.step_type || '-', l.updated_by || '-', l.note || '-', imgs.length]);
+              const thumbRowHtml = imgs.length
+                ? `<div class="flex flex-wrap gap-1 mt-1.5">${imgs.slice(0, 6).map(im => `<img src="${escapeAttr(im.thumbUrl)}" onclick="openLightbox('${escapeAttr(im.thumbUrl)}','${escapeAttr(im.viewUrl)}')" class="lifecycle-thumb cursor-pointer">`).join('')}${imgs.length > 6 ? `<span class="inline-flex items-center px-1.5 text-[10px] font-bold text-slate-600 bg-slate-100 rounded border border-slate-200">+${imgs.length - 6}</span>` : ''}</div>`
+                : '';
+              const imgCountHtml = imgs.length
+                ? `<button type="button" onclick="openReportGallery('task','${escapeAttr(t.task_id)}')" class="no-print text-[11px] text-indigo-700 hover:underline font-semibold whitespace-nowrap">📷 ${imgs.length} รูป</button><span class="hidden print:inline text-[11px] font-medium whitespace-nowrap">${imgs.length} รูป</span>`
                 : '<span class="text-slate-300">-</span>';
               return `
-                <tr class="hover:bg-slate-50 text-xs">
-                  <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-slate-600">${li + 1}. ${escapeHtml(String(l.timestamp || '').slice(0, 16))}</td>
-                  <td class="px-2.5 py-1.5 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(l.step_type || '-')}${l.status_after ? ` <span class="text-[10px] text-slate-500">(${escapeHtml(l.status_after)})</span>` : ''}</td>
-                  <td class="px-2.5 py-1.5 whitespace-nowrap text-slate-700">${escapeHtml(l.updated_by || '-')}</td>
-                  <td class="px-2.5 py-1.5 text-slate-700">${escapeHtml(l.note || '-')}</td>
-                  <td class="px-2.5 py-1.5 whitespace-nowrap">${imgHtml}</td>
+                <tr class="avoid-break hover:bg-slate-50 text-xs">
+                  <td class="px-2 py-1.5 font-mono text-slate-700 align-top">
+                    <div class="font-semibold whitespace-nowrap">${li + 1}. ${escapeHtml(tsDate)}</div>
+                    ${tsTime ? `<div class="text-[11px] text-slate-500 pl-3.5 mt-0.5 whitespace-nowrap">${escapeHtml(tsTime)} น.</div>` : ''}
+                  </td>
+                  <td class="px-2 py-1.5 align-top">
+                    <div class="font-semibold text-slate-800 leading-snug">${escapeHtml(l.step_type || '-')}${l.status_after ? ` <span class="text-[10px] font-normal text-slate-500">(${escapeHtml(l.status_after)})</span>` : ''}</div>
+                    ${thumbRowHtml}
+                  </td>
+                  <td class="px-2 py-1.5 text-slate-700 align-top break-words">${escapeHtml(l.updated_by || '-')}</td>
+                  <td class="px-2.5 py-1.5 text-slate-700 align-top break-words leading-relaxed">${escapeHtml(l.note || '-')}</td>
+                  <td class="px-1.5 py-1.5 text-center align-top">${imgCountHtml}</td>
                 </tr>`;
             }).join('')
               : `<tr><td colspan="5" class="px-3 py-3 text-center text-xs text-slate-400">สร้างเมื่อ ${escapeHtml(firstDay)} · ยังไม่มีบันทึกความคืบหน้าเพิ่มเติม</td></tr>`;
 
             return `
-              <div class="avoid-break mb-4 rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
+              <div class="${tLogs.length <= 8 ? 'avoid-break ' : ''}mb-4 rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
                 <div class="bg-slate-50 px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap justify-between items-start gap-2">
                   <div>
                     <div class="text-[11px] font-bold text-slate-500">📂 ${escapeHtml(mtMap[t.main_task_id] || t.main_task_id)}</div>
@@ -7137,14 +7169,21 @@
                     <div class="text-xs font-bold text-teal-800 mt-1">⏱️ รวม ${hrsText} · ${tLogs.length} ขั้นตอน</div>
                   </div>
                 </div>
-                <table class="report-table w-full text-left">
+                <table class="report-table lifecycle-table w-full text-left table-fixed">
+                  <colgroup>
+                    <col style="width:15%">
+                    <col style="width:27%">
+                    <col style="width:11%">
+                    <col style="width:39%">
+                    <col style="width:8%">
+                  </colgroup>
                   <thead class="bg-slate-100/80 text-slate-600 text-[11px]">
                     <tr>
-                      <th class="px-2.5 py-1.5 w-36">ลำดับ / วัน-เวลา</th>
-                      <th class="px-2.5 py-1.5 w-40">ขั้นตอน / สถานะ</th>
-                      <th class="px-2.5 py-1.5 w-28">ผู้บันทึก</th>
+                      <th class="px-2 py-1.5">ลำดับ / วัน-เวลา</th>
+                      <th class="px-2 py-1.5">ขั้นตอน / สถานะ</th>
+                      <th class="px-2 py-1.5">ผู้บันทึก</th>
                       <th class="px-2.5 py-1.5">รายละเอียดการทำงาน / หมายเหตุ</th>
-                      <th class="px-2.5 py-1.5 w-28">ภาพ</th>
+                      <th class="px-1.5 py-1.5 text-center">ภาพ</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100">${logRowsHtml}</tbody>
