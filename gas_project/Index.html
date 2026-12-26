@@ -143,7 +143,7 @@
         </button>
         <p class="text-xs text-center text-slate-400 pt-1">แยกสิทธิ์การใช้งานระหว่าง Admin, หัวหน้างาน และ ผู้ปฏิบัติงาน
           <span
-            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v5.0.1</span>
+            class="inline-block ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px]">v5.1.0</span>
         </p>
       </form>
       <form id="loginOtpForm" class="hidden p-6 space-y-4">
@@ -188,18 +188,21 @@
               <span id="navUserRoleBadge"
                 class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">-</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-blue-100"
-                title="เวอร์ชันระบบ">v5.0.1</span>
+                title="เวอร์ชันระบบ">v5.1.0</span>
             </div>
           </div>
         </div>
         <!-- กลุ่มเครื่องมือระบบ (แยกชัดเจนไว้ขวาบน) -->
         <div class="flex items-center gap-1.5">
           <button onclick="loadDashboard()" title="รีเฟรชข้อมูลล่าสุด"
-            class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-medium transition">🔄 รีเฟรช</button>
+            class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs sm:text-sm font-medium transition">🔄
+            รีเฟรช</button>
           <button id="btnOpenSettings" onclick="openSettingsModal()"
-            class="hidden px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">⚙️ ตั้งค่า & ทีมงาน</button>
+            class="hidden px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">⚙️
+            ตั้งค่า & ทีมงาน</button>
           <button onclick="handleLogout()" title="ออกจากระบบ"
-            class="px-2.5 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-700 border border-rose-400/30 text-xs sm:text-sm font-semibold transition">🚪 ออกจากระบบ</button>
+            class="px-2.5 py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-700 border border-rose-400/30 text-xs sm:text-sm font-semibold transition">🚪
+            ออกจากระบบ</button>
         </div>
       </div>
 
@@ -208,32 +211,43 @@
         <div class="max-w-7xl mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2">
           <!-- กลุ่มซ้าย: สั่งงาน & จัดการงาน (+ TECH-STOCK เมื่อเปิดสะพาน) -->
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">สั่งงาน:</span>
+            <span
+              class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">สั่งงาน:</span>
             <button id="btnNewJobTop" onclick="openSubTaskModal('')"
-              class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow transition">🆕 เปิดงานใหม่</button>
+              class="hidden px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow transition">🆕
+              เปิดงานใหม่</button>
             <button id="btnAdvancePlanTop" onclick="openAdvancePlanModal()"
-              class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📅 แผนงานล่วงหน้า</button>
+              class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📅
+              แผนงานล่วงหน้า</button>
             <button id="btnOpenProjects" onclick="openProjectsModal()"
-              class="hidden px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🏗️ โครงการ</button>
+              class="hidden px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🏗️
+              โครงการ</button>
             <button onclick="openRoutineModal()"
-              class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🔁 งานประจำ</button>
+              class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🔁
+              งานประจำ</button>
             <button id="btnAddMainTask" onclick="openMainTaskModal()"
-              class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-700/90 hover:bg-emerald-700 border border-emerald-400/30 text-white text-xs sm:text-sm font-semibold transition">+ งานหลัก</button>
+              class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-700/90 hover:bg-emerald-700 border border-emerald-400/30 text-white text-xs sm:text-sm font-semibold transition">+
+              งานหลัก</button>
             <div id="navBridgeDivider" class="hidden h-5 w-px bg-white/20 mx-0.5"></div>
             <button id="btnOpenTechStock" onclick="openTechStockSso()"
               class="hidden px-2.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition"
-              title="เปิดระบบคลังอะไหล่และเครื่องมือ TECH-STOCK อัตโนมัติไม่ต้องกรอกรหัสซ้ำ (1-Click SSO)">📦 TECH-STOCK</button>
+              title="เปิดระบบคลังอะไหล่และเครื่องมือ TECH-STOCK อัตโนมัติไม่ต้องกรอกรหัสซ้ำ (1-Click SSO)">📦
+              TECH-STOCK</button>
           </div>
 
           <!-- กลุ่มขวา: รายงาน (ชิดขวาสมดุลกับแถวบน เรียง ศูนย์รายงาน -> ลงเวลา & OT -> พิมพ์ด่วน) -->
           <div class="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-            <span class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">รายงาน:</span>
+            <span
+              class="hidden md:inline text-[10px] uppercase tracking-wider text-blue-300/80 font-bold mr-0.5">รายงาน:</span>
             <button onclick="openReportCenter()"
-              class="px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📊 ศูนย์รายงาน / PDF</button>
+              class="px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs sm:text-sm font-semibold shadow-sm transition">📊
+              ศูนย์รายงาน / PDF</button>
             <button onclick="openReportCenter('attendance')"
-              class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🕒 ลงเวลา & OT</button>
+              class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">🕒
+              ลงเวลา & OT</button>
             <button onclick="openPrintReport()"
-              class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm transition">🖨️ พิมพ์ด่วน</button>
+              class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm transition">🖨️
+              พิมพ์ด่วน</button>
           </div>
         </div>
       </div>
@@ -953,7 +967,9 @@
         </div>
         <!-- เลือกสถานที่ได้หลายจุด + อื่นๆ (ไม่เพิ่มเป็น Tag ถาวร) -->
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน <span class="font-normal text-slate-500">(แตะเลือกได้มากกว่า 1 จุด หรือกด "อื่นๆ" เพื่อพิมพ์เพิ่ม)</span></label>
+          <label class="block text-xs font-semibold text-slate-700">📍 สถานที่ของงาน <span
+              class="font-normal text-slate-500">(แตะเลือกได้มากกว่า 1 จุด หรือกด "อื่นๆ"
+              เพื่อพิมพ์เพิ่ม)</span></label>
           <div id="stLocationTagsWrap" class="flex flex-wrap gap-1.5"></div>
           <div id="stSelectedLocSummary" class="text-[11px] font-semibold text-sky-700 hidden"></div>
           <input id="stCustomLocation" type="text"
@@ -995,7 +1011,8 @@
             </div>
             <div>
               <label class="block text-xs font-bold text-amber-900 mb-1">🔁 ประเภทการวิ่งรถ</label>
-              <select id="stTripModeSelect" class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
+              <select id="stTripModeSelect"
+                class="w-full rounded-lg border border-amber-300 px-3 py-2 text-sm bg-white">
                 <option value="LOOP">🔁 งานวิ่งรอบ (ขนส่งไป-กลับหลายเที่ยว)</option>
                 <option value="SINGLE">🚗 งานวิ่งทั่วไป (เที่ยวเดียวจบ)</option>
               </select>
@@ -1271,6 +1288,12 @@
               <p class="text-[11px] text-rose-800">หากไม่มีรายการค้าง (โอนเงิน/ตรวจรับ/OT/ติดปัญหา = 0)
                 ระบบจะไม่ส่งข้อความ (ไม่เปลืองโควตา LINE)</p>
             </div>
+            <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-200">
+              <label class="flex items-start gap-2 text-xs text-sky-950 cursor-pointer">
+                <input id="setNotifyAdminAttendance" type="checkbox" class="w-4 h-4 mt-0.5 accent-sky-700">
+                <span><b>🕒 แจ้งเตือน Clock in / Clock out ของช่างเข้า LINE Admin ด้วย</b> — หากเปิดไว้ ทุกครั้งที่ช่างกดลงเวลาเข้า/ออกงานจะแจ้งถึง Admin ด้วยทันที <i>(หากไม่เปิด Admin ยังพิมพ์ <b>"ลงเวลาวันนี้"</b> ใน LINE เพื่อดูสรุปฟรี 0 โควตาได้ตลอดเวลา)</i></span>
+              </label>
+            </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="testNotif('LINE')"
                 class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold">📤
@@ -1380,8 +1403,10 @@
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-indigo-200/80">
               <label class="flex items-start gap-2 text-xs text-slate-700 cursor-pointer flex-1">
                 <input id="setEnableFleet" type="checkbox" class="w-4 h-4 mt-0.5 accent-amber-600">
-                <span><b>🚚 เปิดใช้งานระบบคนขับรถ &amp; จัดการน้ำมัน (Fleet &amp; Driver v5.0)</b> — รองรับตำแหน่งคนขับรถ (DRIVER),
-                  Rich Menu 6 ปุ่ม, AI อ่านตู้หัวจ่ายน้ำมัน + เลขไมล์ (กม./ลิตร), นับเที่ยววิ่งรายวัน และแท็บรายงานที่ 10</span>
+                <span><b>🚚 เปิดใช้งานระบบคนขับรถ &amp; จัดการน้ำมัน (Fleet &amp; Driver v5.0)</b> —
+                  รองรับตำแหน่งคนขับรถ (DRIVER),
+                  Rich Menu 6 ปุ่ม, AI อ่านตู้หัวจ่ายน้ำมัน + เลขไมล์ (กม./ลิตร), นับเที่ยววิ่งรายวัน และแท็บรายงานที่
+                  10</span>
               </label>
               <span id="fleetPluginStatusBadge"
                 class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">ตรวจสอบ...</span>
@@ -1436,10 +1461,17 @@
                 class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-semibold whitespace-nowrap">0
                 คน</span>
             </div>
-            <button type="button" onclick="openStaffEditorModal('')"
-              class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition whitespace-nowrap">
-              ➕ เพิ่มพนักงานใหม่
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openMergeStaffNameModal()"
+                class="px-3 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold shadow-sm transition whitespace-nowrap"
+                title="รวมประวัติงานและลงเวลาของชื่อเก่า (เช่น ภาษาอังกฤษ) เข้ากับชื่อปัจจุบัน">
+                🔗 รวมชื่อเก่า → ชื่อใหม่
+              </button>
+              <button type="button" onclick="openStaffEditorModal('')"
+                class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition whitespace-nowrap">
+                ➕ เพิ่มพนักงานใหม่
+              </button>
+            </div>
           </div>
 
           <div class="overflow-x-auto border border-slate-200 rounded-xl">
@@ -1579,9 +1611,11 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div class="font-bold text-sm text-amber-950">🚚 ฐานข้อมูลรถยนต์ &amp; ทะเบียน (Fleet Master v5.0)</div>
-                <div class="text-xs text-amber-800">กำหนดทะเบียน ประเภทรถ และคนขับประจำ เพื่อให้ระบบเลือกทะเบียนให้อัตโนมัติตอนเบิกน้ำมันและมอบหมายงาน</div>
+                <div class="text-xs text-amber-800">กำหนดทะเบียน ประเภทรถ และคนขับประจำ
+                  เพื่อให้ระบบเลือกทะเบียนให้อัตโนมัติตอนเบิกน้ำมันและมอบหมายงาน</div>
               </div>
-              <span id="vehiclesCountBadge" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">0 คัน</span>
+              <span id="vehiclesCountBadge"
+                class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">0 คัน</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
               <input id="vehIdInput" type="hidden">
@@ -1596,7 +1630,8 @@
               </select>
               <div class="flex gap-1.5">
                 <button type="button" onclick="saveVehicleBtn()"
-                  class="flex-1 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">💾 บันทึกรถ</button>
+                  class="flex-1 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">💾
+                  บันทึกรถ</button>
                 <button type="button" onclick="resetVehicleForm()"
                   class="px-2.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold">ล้าง</button>
               </div>
@@ -1614,7 +1649,9 @@
                 </tr>
               </thead>
               <tbody id="vehiclesTableBody" class="divide-y divide-slate-100">
-                <tr><td colspan="5" class="px-4 py-6 text-center text-slate-400 text-xs">กำลังโหลด...</td></tr>
+                <tr>
+                  <td colspan="5" class="px-4 py-6 text-center text-slate-400 text-xs">กำลังโหลด...</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -1769,7 +1806,8 @@
   <!-- ===================================================================== -->
   <!-- JAVASCRIPT APPLICATION LOGIC                                          -->
   <!-- ===================================================================== -->
-  <script id="preloadedInitJson" type="application/json"><?!= typeof publicInitJson !== 'undefined' ? publicInitJson : 'null' ?></script>
+  <script id="preloadedInitJson"
+    type="application/json"><?!= typeof publicInitJson !== 'undefined' ? publicInitJson : 'null' ?></script>
   <script>
     const STATE = {
       token: sessionStorage.getItem('SBAC_TOKEN') || '',
@@ -3469,6 +3507,9 @@
         if (document.getElementById('setRedFlagTimes')) {
           document.getElementById('setRedFlagTimes').value = s.REDFLAG_REMINDER_TIMES || '11:30, 16:30';
         }
+        if (document.getElementById('setNotifyAdminAttendance')) {
+          document.getElementById('setNotifyAdminAttendance').checked = String(s.NOTIFY_ADMIN_ATTENDANCE || 'FALSE').toUpperCase() === 'TRUE';
+        }
         if (document.getElementById('setWorkStartTime')) document.getElementById('setWorkStartTime').value = s.WORK_START_TIME || '08:00';
         if (document.getElementById('setWorkEndTime')) document.getElementById('setWorkEndTime').value = s.WORK_END_TIME || '17:00';
         if (document.getElementById('setLunchStartTime')) document.getElementById('setLunchStartTime').value = s.LUNCH_START_TIME || '12:00';
@@ -3969,6 +4010,7 @@
           SECURITY_ENABLE_LINE_OTP: (document.getElementById('setSecLineOtp') && document.getElementById('setSecLineOtp').checked) ? 'TRUE' : 'FALSE',
           ENABLE_PROJECTS: (document.getElementById('setEnableProjects') && document.getElementById('setEnableProjects').checked) ? 'TRUE' : 'FALSE',
           ENABLE_FLEET: (document.getElementById('setEnableFleet') && document.getElementById('setEnableFleet').checked) ? 'TRUE' : 'FALSE',
+          NOTIFY_ADMIN_ATTENDANCE: (document.getElementById('setNotifyAdminAttendance') && document.getElementById('setNotifyAdminAttendance').checked) ? 'TRUE' : 'FALSE',
           REDFLAG_REMINDER_ENABLED: (document.getElementById('setRedFlagEnabled') && document.getElementById('setRedFlagEnabled').checked) ? 'TRUE' : 'FALSE',
           REDFLAG_REMINDER_TIMES: (document.getElementById('setRedFlagTimes') && document.getElementById('setRedFlagTimes').value.trim()) || '11:30, 16:30',
           TECHSTOCK_BRIDGE_ENABLED: (document.getElementById('setBridgeEnabled') && document.getElementById('setBridgeEnabled').checked) ? 'TRUE' : 'FALSE',
@@ -4584,17 +4626,17 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">📍 สถานที่ <span class="font-normal text-slate-400">(แตะเลือกได้มากกว่า 1 จุด หรือพิมพ์คั่นด้วย ,)</span></label>
             <input id="advPlanLoc" type="text" class="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm" placeholder="แตะเลือกด้านล่างได้หลายจุด หรือพิมพ์เพิ่มคั่นด้วย ,">
             ${presets.length ? `<div id="advPlanLocChips" class="flex flex-wrap gap-1 mt-1.5">${presets.map(loc =>
-              `<button type="button" data-loc="${escapeAttr(loc)}" class="adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-sky-100 text-slate-700 border border-slate-200">📍 ${escapeHtml(loc)}</button>`
-            ).join('')}</div>` : ''}
+        `<button type="button" data-loc="${escapeAttr(loc)}" class="adv-loc-chip px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 hover:bg-sky-100 text-slate-700 border border-slate-200">📍 ${escapeHtml(loc)}</button>`
+      ).join('')}</div>` : ''}
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">👷 มอบหมายช่าง / ทีมช่าง <span class="font-normal text-slate-400">(คนแรกที่เลือก = หัวหน้าชุด ⭐)</span></label>
             ${teams.length ? `<div class="flex flex-wrap gap-1 mb-1.5">${teams.map(t =>
-              `<button type="button" data-team="${escapeAttr(t.team_id)}" class="adv-team-chip px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300">🤝 ${escapeHtml(t.team_name)}</button>`
-            ).join('')}</div>` : ''}
+        `<button type="button" data-team="${escapeAttr(t.team_id)}" class="adv-team-chip px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300">🤝 ${escapeHtml(t.team_name)}</button>`
+      ).join('')}</div>` : ''}
             <div id="advPlanStaffChips" class="flex flex-wrap gap-1.5">${staffNames.map(nm =>
-              `<button type="button" data-staff="${escapeAttr(nm)}" class="adv-staff-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300">${escapeHtml(nm)}</button>`
-            ).join('')}</div>
+        `<button type="button" data-staff="${escapeAttr(nm)}" class="adv-staff-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300">${escapeHtml(nm)}</button>`
+      ).join('')}</div>
             <div id="advPlanSelectedSummary" class="text-[11px] text-indigo-700 font-semibold mt-1">ยังไม่ระบุช่าง</div>
           </div>
           <div id="advPlanVehicleWrap" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
@@ -5029,6 +5071,10 @@
               <input id="swalSfActive" type="checkbox" ${curActive ? 'checked' : ''} class="w-4 h-4 accent-emerald-600">
               <span class="text-sm text-slate-700 font-medium">🟢 เปิดใช้งานบัญชีนี้ <span class="text-xs text-slate-500 font-normal">(อนุญาตให้เข้าสู่ระบบและรับแจ้งเตือน)</span></span>
             </label>
+            ${isEdit ? `<label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200 cursor-pointer select-none">
+              <input id="swalSfCascadeRename" type="checkbox" checked class="w-4 h-4 mt-0.5 accent-indigo-600">
+              <span class="text-xs text-indigo-950 font-medium leading-relaxed"><b>🔄 อัปเดตชื่อเก่าในประวัติงานและลงเวลาทั้งหมดเป็นชื่อใหม่ด้วย</b> (ป้องกันรายงานแสดงแยกเป็น 2 ชื่อเมื่อเปลี่ยนชื่อภาษาอังกฤษ → ไทย)</span>
+            </label>` : ''}
           </div>
         `,
         showCancelButton: true,
@@ -5047,6 +5093,7 @@
           const pay_type = document.getElementById('swalSfPayType').value || 'MONTHLY_OT';
           const line_user_id = (document.getElementById('swalSfLineUid').value || '').trim();
           const is_active = document.getElementById('swalSfActive').checked;
+          const cascade_rename = isEdit ? Boolean(document.getElementById('swalSfCascadeRename') && document.getElementById('swalSfCascadeRename').checked) : false;
 
           if (!name) {
             Swal.showValidationMessage('กรุณากรอกชื่อ-สกุล / ชื่อช่าง');
@@ -5067,7 +5114,8 @@
             pin,
             pay_type,
             line_user_id,
-            is_active
+            is_active,
+            cascade_rename
           };
         }
       });
@@ -5076,7 +5124,7 @@
 
       try {
         showLoader(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังเพิ่มพนักงานใหม่...');
-        await callServer('saveStaffMember', STATE.token, value);
+        const saveRes = await callServer('saveStaffMember', STATE.token, value);
         const bundle = await callServer('getAdminSettingsBundle', STATE.token);
         renderAdminStaffTable(bundle.staffList || []);
         await loadDashboard();
@@ -6873,9 +6921,104 @@
       }
 
       // ---------------------------------------------------------------------
-      // TAB 5: 📋 รายการงาน & ภาพ Before-After (+ ชม.ทำงานจริง)
+      // TAB 5: 📋 รายการงาน & ภาพ Before-After (+ 📖 ประวัติงานย่อยวันแรก -> วันสุดท้าย v5.1.0)
       // ---------------------------------------------------------------------
       else if (REPORT.activeTab === 'detail') {
+        const subMode = REPORT.detailSubMode || 'table';
+        const dModeBtnCls = m => subMode === m
+          ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-800 text-white shadow-sm'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100';
+        const subModeBarHtml = `
+          <div class="no-print flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 mb-4">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="REPORT.detailSubMode='table';renderActiveReport();" class="${dModeBtnCls('table')}">📋 ตารางรายการงาน &amp; ภาพ</button>
+              <button type="button" onclick="REPORT.detailSubMode='lifecycle';renderActiveReport();" class="${dModeBtnCls('lifecycle')}">📖 ประวัติงานย่อย (วันแรก → วันสุดท้าย)</button>
+            </div>
+            <div class="flex gap-1.5">
+              <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">📥 Export Excel</button>
+              <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
+            </div>
+          </div>`;
+
+        if (subMode === 'lifecycle') {
+          const mtMap = {};
+          STATE.mainTasks.forEach(m => { mtMap[m.main_task_id] = `${m.seq_no}. ${m.title}`; });
+          const logsByTask = {};
+          (REPORT.logs || []).forEach(l => {
+            const tid = String(l.task_id || '').trim();
+            if (!tid || tid === 'FINANCE') return;
+            if (!logsByTask[tid]) logsByTask[tid] = [];
+            logsByTask[tid].push(l);
+          });
+
+          const csvRows = [];
+          const sortedTasks = tasks.slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+          const cardsHtml = sortedTasks.map(t => {
+            const tLogs = (logsByTask[t.task_id] || []).slice().sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')));
+            const wh = whMap[t.task_id];
+            const firstDay = (tLogs[0] && String(tLogs[0].timestamp || '').slice(0, 16)) || String(t.created_at || '').slice(0, 16) || '-';
+            const lastDay = (tLogs.length && String(tLogs[tLogs.length - 1].timestamp || '').slice(0, 16)) || String(t.updated_at || '').slice(0, 16) || '-';
+            const hrsText = wh && wh.hasHours ? (fmtHoursDec(wh.jobMinutes) + ' ชม.') : '-';
+
+            if (!tLogs.length) {
+              csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', t.status, firstDay, 'เปิดงาน', t.updated_by || '-', t.remarks || '-', 0]);
+            }
+            const logRowsHtml = tLogs.length ? tLogs.map((l, li) => {
+              const imgs = parseLogImages(l);
+              csvRows.push([mtMap[t.main_task_id] || '', t.job_code || '', t.description, t.assignee || '-', l.status_after || t.status, String(l.timestamp || '').slice(0, 16), l.step_type || '-', l.updated_by || '-', l.note || '-', imgs.length]);
+              const imgHtml = imgs.length
+                ? (showPhotosInline
+                  ? `<div class="flex flex-wrap gap-1">${imgs.slice(0, 3).map(im => `<img src="${escapeAttr(im.thumbUrl)}" onclick="openLightbox('${escapeAttr(im.thumbUrl)}','${escapeAttr(im.viewUrl)}')" class="w-12 h-10 object-cover rounded border cursor-pointer">`).join('')}</div>`
+                  : `<button type="button" onclick="openReportGallery('task','${escapeAttr(t.task_id)}')" class="no-print text-[11px] text-indigo-700 underline">📷 ${imgs.length} รูป</button><span class="hidden print:inline text-[11px]">${imgs.length} รูป</span>`)
+                : '<span class="text-slate-300">-</span>';
+              return `
+                <tr class="hover:bg-slate-50 text-xs">
+                  <td class="px-2.5 py-1.5 whitespace-nowrap font-mono text-slate-600">${li + 1}. ${escapeHtml(String(l.timestamp || '').slice(0, 16))}</td>
+                  <td class="px-2.5 py-1.5 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(l.step_type || '-')}${l.status_after ? ` <span class="text-[10px] text-slate-500">(${escapeHtml(l.status_after)})</span>` : ''}</td>
+                  <td class="px-2.5 py-1.5 whitespace-nowrap text-slate-700">${escapeHtml(l.updated_by || '-')}</td>
+                  <td class="px-2.5 py-1.5 text-slate-700">${escapeHtml(l.note || '-')}</td>
+                  <td class="px-2.5 py-1.5 whitespace-nowrap">${imgHtml}</td>
+                </tr>`;
+            }).join('')
+              : `<tr><td colspan="5" class="px-3 py-3 text-center text-xs text-slate-400">สร้างเมื่อ ${escapeHtml(firstDay)} · ยังไม่มีบันทึกความคืบหน้าเพิ่มเติม</td></tr>`;
+
+            return `
+              <div class="avoid-break mb-4 rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
+                <div class="bg-slate-50 px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap justify-between items-start gap-2">
+                  <div>
+                    <div class="text-[11px] font-bold text-slate-500">📂 ${escapeHtml(mtMap[t.main_task_id] || t.main_task_id)}</div>
+                    <div class="text-sm font-extrabold text-slate-900 mt-0.5">${t.job_code ? `<span class="text-blue-700 mr-1">[${escapeHtml(t.job_code)}]</span>` : ''}${escapeHtml(t.description)}</div>
+                    <div class="text-xs text-slate-600 mt-0.5">👷 ${escapeHtml(t.assignee || 'ยังไม่ระบุ')}${t.location ? ' · 📍 ' + escapeHtml(t.location) : ''} · 📅 วันแรก: <b>${escapeHtml(firstDay)}</b> → ล่าสุด: <b>${escapeHtml(lastDay)}</b></div>
+                  </div>
+                  <div class="text-right">
+                    <span class="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">${escapeHtml(t.status)} (${t.progress}%)</span>
+                    <div class="text-xs font-bold text-teal-800 mt-1">⏱️ รวม ${hrsText} · ${tLogs.length} ขั้นตอน</div>
+                  </div>
+                </div>
+                <table class="report-table w-full text-left">
+                  <thead class="bg-slate-100/80 text-slate-600 text-[11px]">
+                    <tr>
+                      <th class="px-2.5 py-1.5 w-36">ลำดับ / วัน-เวลา</th>
+                      <th class="px-2.5 py-1.5 w-40">ขั้นตอน / สถานะ</th>
+                      <th class="px-2.5 py-1.5 w-28">ผู้บันทึก</th>
+                      <th class="px-2.5 py-1.5">รายละเอียดการทำงาน / หมายเหตุ</th>
+                      <th class="px-2.5 py-1.5 w-28">ภาพ</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${logRowsHtml}</tbody>
+                </table>
+              </div>`;
+          }).join('');
+
+          bodyEl.innerHTML = subModeBarHtml + (cardsHtml || '<div class="p-8 text-center text-slate-400 text-sm">ไม่พบรายการงานในช่วงเวลาที่เลือก</div>');
+          REPORT.csvExport = {
+            filename: 'SubTask_Lifecycle_History',
+            headers: ['งานหลัก', 'รหัสงาน', 'ชื่องานย่อย', 'ทีมช่าง', 'สถานะ', 'วัน-เวลา', 'ขั้นตอน', 'ผู้บันทึก', 'รายละเอียดการทำงาน', 'จำนวนภาพ'],
+            rows: csvRows
+          };
+          return;
+        }
+
         const mts = STATE.mainTasks.filter(m => !mtFilter || m.main_task_id === mtFilter);
         const csvRows = [];
         let rows = '';
@@ -6924,7 +7067,7 @@
           });
         });
 
-        bodyEl.innerHTML = `
+        bodyEl.innerHTML = subModeBarHtml + `
           <table class="report-table w-full text-sm text-left border border-slate-200">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
@@ -6990,7 +7133,7 @@
           `;
         }).join('');
 
-        bodyEl.innerHTML = `
+        bodyEl.innerHTML = subModeBarHtml + `
           <table class="report-table w-full text-sm text-left border border-slate-200">
             <thead class="bg-slate-100 text-slate-700 text-xs">
               <tr>
@@ -7297,7 +7440,9 @@
                 stSum.missingOutDays++;
                 normalHtml = '<span class="text-blue-700 font-semibold">กำลังปฏิบัติงาน</span>';
                 normalCsv = 'ยังไม่ลงกลับ';
-                otHtml = '<span class="text-[11px] text-slate-400">รอลงกลับ</span>';
+                otHtml = (canApproveOt
+                  ? `<div class="text-[11px] text-slate-400 mb-1">รอลงกลับ</div><button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(cfg.workEnd)}')" class="no-print px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ ใส่เวลาออก / OT</button>`
+                  : '<span class="text-[11px] text-slate-400">รอลงกลับ</span>');
               }
             } else if (ot.hasCompletePair) {
               if (ot.isSunday) stSum.sundayDays++; else stSum.weekdayDays++;
@@ -7364,11 +7509,11 @@
                   statusBadgeHtml = `<div class="inline-block px-1.5 py-0.5 rounded-full bg-amber-200 text-amber-900 text-[10px] font-bold">⏳ รอหัวหน้าอนุมัติ</div>`;
                 }
 
-                const actionBtnsHtml = (canApproveOt && (gov.effectiveOtMinutes > 0 || gov.status === 'REJECTED' || ot.isSunday || effOut.isAutoOut))
+                const actionBtnsHtml = canApproveOt
                   ? `<div class="no-print mt-1.5 flex flex-wrap justify-center gap-1">
                       ${gov.status !== 'APPROVED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','APPROVED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold">✅ อนุมัติ</button>` : ''}
                       ${gov.status !== 'REJECTED' && (gov.effectiveOtMinutes > 0 || ot.isSunday) ? `<button type="button" onclick="reviewOtAction('${escapeAttr(attIdVal)}','REJECTED','${escapeAttr(item.name)}','${escapeAttr(day)}')" class="px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold">🏠 ไม่คิด OT</button>` : ''}
-                      <button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(curOutHm)}')" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ แก้เวลา</button>
+                      <button type="button" onclick="openAdjustOtModal('${escapeAttr(attIdVal)}','${escapeAttr(item.name)}','${escapeAttr(day)}','${escapeAttr(curOutHm)}')" class="px-1.5 py-0.5 rounded bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold">✏️ แก้เวลา / OT</button>
                     </div>`
                   : '';
 
@@ -7527,8 +7672,164 @@
         const otFilterCls = (f) => REPORT.otFilter === f
           ? 'px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-white'
           : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100';
+        const attSubMode = REPORT.attSubMode || 'hr';
+        const attSubBtnCls = (m) => attSubMode === m
+          ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-900 text-white shadow-sm'
+          : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100';
+
+        // 1a) โหมดไทม์ชีตลงเวลา + งานที่ทำรายวันของช่างแต่ละคน (v5.1.0 — 0 ms extra server read!)
+        if (attSubMode === 'timesheet') {
+          const taskById = {};
+          (REPORT.subTasks || []).forEach(t => { taskById[String(t.task_id)] = t; });
+          const workByStaffDay = {};
+          const ensureSD = (nm, dIso) => {
+            if (!workByStaffDay[nm]) workByStaffDay[nm] = {};
+            if (!workByStaffDay[nm][dIso]) workByStaffDay[nm][dIso] = { jobs: {}, att: null };
+            return workByStaffDay[nm][dIso];
+          };
+          // 1) ผูกข้อมูลลงเวลาเข้า–ออก & OT จาก dayEntries
+          Object.keys(byDay).forEach(day => {
+            Object.values(byDay[day]).forEach(item => {
+              const sd = ensureSD(item.name, day);
+              const effOut = resolveEffectiveClockOut(item, day, cfg, todayIso, nowMinBkk, getStaffPayTypeByName(item.name));
+              const ot = calcDailyWorkAndOt(item.clockIn ? item.clockIn.timestamp : '', effOut.effectiveTs, day, cfg);
+              const gov = computeDailyOtGovernance(item, day, ot, effOut, getStaffPayTypeByName(item.name));
+              sd.att = {
+                inHm: item.clockIn ? formatTimeOnly(item.clockIn.timestamp) : '-',
+                outHm: effOut.effectiveTs ? formatTimeOnly(effOut.effectiveTs) : (item.leaves.length ? item.leaves.map(l => l.action).join(',') : '-'),
+                normalMin: ot.hasCompletePair ? ot.normalMinutes : 0,
+                otMin: ot.hasCompletePair ? gov.effectiveOtMinutes : 0,
+                leave: item.leaves.length ? item.leaves.map(l => l.action).join(', ') : ''
+              };
+            });
+          });
+          // 2) ผูกใบงานที่ช่างทำจริงในแต่ละวัน (จาก TaskLogs + whMap.daySegments)
+          (REPORT.logs || []).forEach(l => {
+            const dIso = String(l.timestamp || '').slice(0, 10);
+            if (!isDateInReportRange(dIso)) return;
+            const tid = String(l.task_id || '').trim();
+            if (!tid || tid === 'FINANCE') return;
+            const t = taskById[tid];
+            if (!t) return;
+            const actors = new Set([String(l.updated_by || '').trim(), ...parseAssignees(t.assignee)]);
+            actors.forEach(nm => {
+              if (!nm) return;
+              if (stFilter && nm !== stFilter) return;
+              if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && getStaffPayTypeByName(nm) !== REPORT.payTypeFilter) return;
+              const sd = ensureSD(nm, dIso);
+              if (!sd.jobs[tid]) sd.jobs[tid] = { task: t, mins: 0, steps: [] };
+              if (l.step_type && sd.jobs[tid].steps.indexOf(l.step_type) === -1) sd.jobs[tid].steps.push(l.step_type);
+            });
+          });
+          Object.keys(whMap).forEach(tid => {
+            const wh = whMap[tid];
+            const t = taskById[tid];
+            if (!wh || !wh.daySegments || !t) return;
+            const assignees = parseAssignees(t.assignee);
+            wh.daySegments.forEach(seg => {
+              if (!isDateInReportRange(seg.date)) return;
+              assignees.forEach(nm => {
+                if (!nm) return;
+                if (stFilter && nm !== stFilter) return;
+                if (REPORT.payTypeFilter && REPORT.payTypeFilter !== 'ALL' && getStaffPayTypeByName(nm) !== REPORT.payTypeFilter) return;
+                const sd = ensureSD(nm, seg.date);
+                if (!sd.jobs[tid]) sd.jobs[tid] = { task: t, mins: 0, steps: [] };
+                sd.jobs[tid].mins += Number(seg.minutes || 0);
+              });
+            });
+          });
+
+          const tsCsvRows = [];
+          const staffNamesSorted = Object.keys(workByStaffDay).sort((a, b) => a.localeCompare(b, 'th'));
+          const staffSectionsHtml = staffNamesSorted.map(nm => {
+            const daysMap = workByStaffDay[nm];
+            const dList = Object.keys(daysMap).sort((a, b) => b.localeCompare(a));
+            let totNorm = 0, totOt = 0, totJobMin = 0;
+            const dayRowsHtml = dList.map(dIso => {
+              const sd = daysMap[dIso];
+              const att = sd.att || { inHm: '-', outHm: '-', normalMin: 0, otMin: 0, leave: '' };
+              const jobArr = Object.values(sd.jobs);
+              const dayJobMins = jobArr.reduce((s, j) => s + (j.mins || 0), 0);
+              totNorm += att.normalMin; totOt += att.otMin; totJobMin += dayJobMins;
+
+              const jobsTextCsv = jobArr.length
+                ? jobArr.map(j => `${j.task.job_code ? '[' + j.task.job_code + '] ' : ''}${j.task.description} (${j.task.status}${j.mins > 0 ? ', ' + fmtHoursDec(j.mins) + ' ชม.' : ''})`).join(' | ')
+                : (att.leave || '-');
+              tsCsvRows.push([nm, dIso, att.inHm, att.outHm, fmtHoursDec(att.normalMin), fmtHoursDec(att.otMin), jobArr.length, jobsTextCsv, fmtHoursDec(dayJobMins)]);
+
+              const jobsHtml = jobArr.length
+                ? jobArr.map(j => `
+                  <div class="mb-1 last:mb-0 text-xs leading-snug">
+                    ${j.task.job_code ? `<span class="font-bold text-blue-700">[${escapeHtml(j.task.job_code)}]</span> ` : ''}<b>${escapeHtml(j.task.description)}</b>
+                    ${j.task.location ? `<span class="text-teal-700"> · 📍${escapeHtml(j.task.location)}</span>` : ''}
+                    <span class="inline-block ml-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">${escapeHtml(j.task.status)}</span>
+                    ${j.mins > 0 ? `<span class="text-indigo-700 font-bold ml-1">(${fmtHoursDec(j.mins)} ชม.)</span>` : ''}
+                  </div>`).join('')
+                : (att.leave ? `<span class="text-amber-700 font-semibold text-xs">📝 ${escapeHtml(att.leave)}</span>` : '<span class="text-slate-400 text-xs">- ไม่พบบันทึกใบงานในวันนี้ -</span>');
+
+              return `
+                <tr class="hover:bg-slate-50 text-xs">
+                  <td class="px-2.5 py-2 font-mono font-bold text-slate-700 whitespace-nowrap">${escapeHtml(dIso)}</td>
+                  <td class="px-2.5 py-2 whitespace-nowrap">🟢 ${escapeHtml(att.inHm)} · 🔴 ${escapeHtml(att.outHm)}</td>
+                  <td class="px-2.5 py-2 text-right whitespace-nowrap font-semibold text-teal-800">${att.normalMin > 0 ? fmtHoursDec(att.normalMin) + ' ชม.' : '-'}${att.otMin > 0 ? `<br><span class="text-orange-700">🔥 OT ${fmtHoursDec(att.otMin)} ชม.</span>` : ''}</td>
+                  <td class="px-2.5 py-2">${jobsHtml}</td>
+                  <td class="px-2.5 py-2 text-right whitespace-nowrap font-bold text-indigo-800">${dayJobMins > 0 ? fmtHoursDec(dayJobMins) + ' ชม.' : '-'}</td>
+                </tr>`;
+            }).join('');
+
+            return `
+              <div class="avoid-break mb-5 rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm">
+                <div class="bg-blue-950 text-white px-3.5 py-2 flex flex-wrap justify-between items-center gap-2">
+                  <div class="font-bold text-sm">👷 ${escapeHtml(nm)} <span class="text-xs font-normal text-blue-200">(${dList.length} วันที่มีข้อมูล)</span></div>
+                  <div class="text-xs flex flex-wrap gap-3">
+                    <span>⏱️ เข้างานปกติ: <b>${fmtHoursDec(totNorm)} ชม.</b></span>
+                    <span>🔥 OT: <b>${fmtHoursDec(totOt)} ชม.</b></span>
+                    <span>🛠️ ชม.ทำใบงาน: <b>${fmtHoursDec(totJobMin)} ชม.</b></span>
+                  </div>
+                </div>
+                <table class="report-table w-full text-left">
+                  <thead class="bg-slate-100 text-slate-700 text-[11px]">
+                    <tr>
+                      <th class="px-2.5 py-2 w-28">วันที่</th>
+                      <th class="px-2.5 py-2 w-36">เข้า – ออกงาน</th>
+                      <th class="px-2.5 py-2 text-right w-28">ชม.เข้างาน / OT</th>
+                      <th class="px-2.5 py-2">งานที่ทำในวันนั้น (รหัสงาน · ชื่องาน · สถานที่ · สถานะ)</th>
+                      <th class="px-2.5 py-2 text-right w-24">ชม.ใบงาน</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">${dayRowsHtml}</tbody>
+                </table>
+              </div>`;
+          }).join('');
+
+          bodyEl.innerHTML = `
+            <div class="no-print flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="REPORT.attSubMode='hr';renderActiveReport();" class="${attSubBtnCls('hr')}">🕒 สรุปลงเวลา &amp; OT (HR)</button>
+                <button type="button" onclick="REPORT.attSubMode='timesheet';renderActiveReport();" class="${attSubBtnCls('timesheet')}">📋 ไทม์ชีตลงเวลา + งานที่ทำรายวัน</button>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="setReportDatePreset('this_week')" class="${quickBtnCls('this_week')}">1 สัปดาห์</button>
+                <button type="button" onclick="setReportDatePreset('month')" class="${quickBtnCls('month')}">1 เดือน</button>
+                <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">📥 Export Excel ไทม์ชีต</button>
+                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
+              </div>
+            </div>
+            ${staffSectionsHtml || '<div class="p-8 text-center text-slate-400 text-sm">ไม่พบข้อมูลลงเวลาหรือบันทึกงานในช่วงวันที่เลือก</div>'}
+          `;
+          REPORT.csvExport = {
+            filename: 'Staff_Daily_Work_Timesheet',
+            headers: ['ชื่อช่าง', 'วันที่', 'เวลาเข้า', 'เวลาออก', 'ชม.เข้างานปกติ', 'ชม.OT', 'จำนวนงาน', 'งานที่ทำและสถานะ', 'ชม.ทำใบงานจริง'],
+            rows: tsCsvRows
+          };
+          return;
+        }
 
         bodyEl.innerHTML = `
+          <div class="no-print flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-slate-100 border border-slate-200 mb-3">
+            <button type="button" onclick="REPORT.attSubMode='hr';renderActiveReport();" class="${attSubBtnCls('hr')}">🕒 สรุปลงเวลา &amp; OT (HR)</button>
+            <button type="button" onclick="REPORT.attSubMode='timesheet';renderActiveReport();" class="${attSubBtnCls('timesheet')}">📋 ไทม์ชีตลงเวลา + งานที่ทำรายวัน</button>
+          </div>
           <div class="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-950 mb-4 space-y-2.5 no-print">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
@@ -8269,7 +8570,7 @@
           </div>
 
           <div style="background:#1e293b;color:#cbd5e1;font-size:11.5px;padding:12px 18px;text-align:center;">
-            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v5.0.1
+            ข้อมูลจากศูนย์รายงาน ${escapeHtml(r.orgName)} · เปรียบเทียบกับสัปดาห์ก่อน (${escapeHtml(r.prevWeekLabelTh)}) · อัปเดต ${escapeHtml(r.generatedAt)} (Bangkok) · v5.1.0
           </div>
         </div>
       `;
@@ -8532,6 +8833,67 @@
       a.href = URL.createObjectURL(blob);
       a.download = `FleetFuelReport_${REPORT.startDate || 'ALL'}_${REPORT.endDate || 'ALL'}.csv`;
       a.click();
+    }
+
+    async function openMergeStaffNameModal() {
+      try {
+        showLoader('กำลังค้นหาชื่อเดิมในประวัติงานและลงเวลา...');
+        const res = await callServer('getHistoricalStaffNames', STATE.token);
+        hideLoader();
+        const legacy = (res && Array.isArray(res.legacyNames)) ? res.legacyNames : [];
+        const currentStaff = (STATE.adminStaffList && STATE.adminStaffList.length ? STATE.adminStaffList : STATE.staffList) || [];
+        const targetOpts = currentStaff.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)} (${escapeHtml(s.role || 'STAFF')})</option>`).join('');
+        const legacyOpts = legacy.map(x => `<option value="${escapeAttr(x.name)}">${escapeHtml(x.name)} (${x.count} รายการ — ${escapeHtml(x.sources)})</option>`).join('');
+
+        const { isConfirmed, value } = await Swal.fire({
+          title: '🔗 รวมชื่อเก่า → ชื่อปัจจุบัน',
+          width: 'min(94vw, 520px)',
+          html: `
+            <div class="text-left space-y-3 text-sm pt-1">
+              <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+                ใช้สำหรับกรณีเปลี่ยนชื่อช่าง (เช่น ภาษาอังกฤษ → ภาษาไทย) แล้วรายงานแสดงแยกเป็น 2 ชื่อ ระบบจะย้ายประวัติงาน, ลงเวลา และบันทึกงานทั้งหมดให้มารวมเป็นคนเดียวกันโดยไม่เสียข้อมูลเดิม
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">1. เลือกชื่อเก่าที่พบในประวัติ (${legacy.length} ชื่อ)</label>
+                ${legacy.length
+                  ? `<select id="mergeOldSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">${legacyOpts}</select>`
+                  : `<div class="text-xs text-emerald-700 font-semibold mb-1">✅ ไม่พบชื่อเก่าตกค้างในประวัติ (หรือพิมพ์ชื่อที่ต้องการรวมด้านล่าง)</div>`}
+                <input id="mergeOldCustom" type="text" placeholder="หรือพิมพ์ชื่อเก่าเอง (กรณีต้องการรวมชื่อปัจจุบัน 2 ชื่อเข้าด้วยกัน)"
+                  class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white">
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">2. รวมเข้ากับชื่อพนักงานปัจจุบัน <span class="text-rose-500">*</span></label>
+                <select id="mergeNewSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">${targetOpts}</select>
+              </div>
+            </div>`,
+          showCancelButton: true,
+          confirmButtonText: '🔗 รวมข้อมูลทันที',
+          cancelButtonText: 'ยกเลิก',
+          confirmButtonColor: '#4338ca',
+          preConfirm: () => {
+            const customOld = ((document.getElementById('mergeOldCustom') || {}).value || '').trim();
+            const selOld = ((document.getElementById('mergeOldSelect') || {}).value || '').trim();
+            const oldName = customOld || selOld;
+            const newName = ((document.getElementById('mergeNewSelect') || {}).value || '').trim();
+            if (!oldName) { Swal.showValidationMessage('กรุณาเลือกหรือพิมพ์ชื่อเก่าที่ต้องการรวม'); return false; }
+            if (!newName) { Swal.showValidationMessage('กรุณาเลือกชื่อปัจจุบันปลายทาง'); return false; }
+            if (oldName === newName) { Swal.showValidationMessage('ชื่อเก่าและชื่อใหม่เหมือนกัน'); return false; }
+            return { oldName, newName };
+          }
+        });
+        if (!isConfirmed || !value) return;
+
+        showLoader(`กำลังรวมข้อมูล "${value.oldName}" → "${value.newName}" ...`);
+        const out = await callServer('mergeStaffHistoricalName', STATE.token, value.oldName, value.newName);
+        REPORT._cachedAtMs = 0;
+        await loadDashboard();
+        const detailTxt = Object.keys(out.bySheet || {}).map(k => `${k}: ${out.bySheet[k]} ช่อง`).join(', ') || 'ไม่มีรายการที่ต้องแก้';
+        Swal.fire('รวมชื่อเรียบร้อย!', `อัปเดต "${escapeHtml(value.oldName)}" → "${escapeHtml(value.newName)}" รวม <b>${out.totalUpdated || 0}</b> จุด (${escapeHtml(detailTxt)})`, 'success');
+      } catch (err) {
+        Swal.fire('รวมชื่อไม่สำเร็จ', err.message, 'error');
+      } finally {
+        hideLoader();
+      }
     }
 
     // -----------------------------------------------------------------------

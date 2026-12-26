@@ -276,6 +276,15 @@ function handleLineMessage_(channelToken, ev) {
     replyRedFlagActionInbox_(channelToken, replyToken);
     return;
   }
+  if (lowerText === 'ลงเวลาวันนี้' || lowerText === 'เข้างานวันนี้' || lowerText === 'สรุปลงเวลา' || lowerText === 'clockin') {
+    const r = senderStaff ? String(senderStaff.role || '').toUpperCase() : '';
+    if (r !== 'ADMIN' && r !== 'SUPERVISOR') {
+      sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ คำสั่งดูสรุปลงเวลาทั้งทีม สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
+      return;
+    }
+    replyTodayAttendanceSummary_(channelToken, replyToken);
+    return;
+  }
   if (lowerText === 'ชื่อช่าง' || lowerText === 'ดูงานตามชื่อช่าง') { replyMenuStaffPicker_(channelToken, replyToken); return; }
 
   // คำสั่งคู่มือ
@@ -1284,6 +1293,12 @@ function handleLinePostback_(channelToken, ev) {
           text: '⚠️ ยังไม่ได้ตั้งค่า Photo Stamp LIFF ID ในหน้า "⚙️ ตั้งค่า & ทีมงาน" ครับ (หรือส่งภาพตรงเข้ามาในแชทนี้ได้เลย)'
         }]);
       }
+    } else if (queryType === 'TODAY_ATTENDANCE') {
+      if (!isSup) {
+        sendLineReply_(channelToken, replyToken, [{ type: 'text', text: '⛔ เมนูสรุปลงเวลาทั้งทีม สงวนสิทธิ์เฉพาะหัวหน้างาน / Admin ครับ' }]);
+        return;
+      }
+      replyTodayAttendanceSummary_(channelToken, replyToken);
     } else if (queryType === 'MY_ACTION_INBOX') {
       replyWorkerActionInbox_(channelToken, replyToken, senderStaff, senderName);
     } else if (queryType === 'RED_FLAG') {
@@ -3532,6 +3547,7 @@ function buildMainMenuFlex_(senderStaff, isGroup, webAppUrl) {
       { type: 'button', style: 'primary', color: '#0f766e', height: 'sm', margin: 'xs', action: { type: 'postback', label: '👷 ดูงานตามชื่อช่าง', displayText: '✔ เลือกดูงานตามชื่อช่าง', data: 'MENU_ACT|BY_STAFF' } },
       { type: 'button', style: 'primary', color: '#db2777', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🩷 งานรอตรวจรับ', displayText: '✔ ดูงานรอตรวจรับ', data: 'MENU_ACT|REVIEW' } },
       { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🚧 งานติดขัด (อะไหล่/ปัญหา)', displayText: '✔ ดูงานติดขัด', data: 'MENU_ACT|BLOCKED' } },
+      { type: 'button', style: 'primary', color: '#0369a1', height: 'sm', margin: 'xs', action: { type: 'postback', label: '🕒 สรุปลงเวลาวันนี้ (Clock in/out)', displayText: '🕒 ดูสรุปลงเวลาวันนี้', data: 'MENU_ACT|TODAY_ATTENDANCE' } },
       { type: 'button', style: 'secondary', height: 'sm', margin: 'xs', action: { type: 'postback', label: '📊 สรุปภาพรวมวันนี้ + ลงเวลา', displayText: '✔ ดูสรุปภาพรวมวันนี้', data: 'MENU_ACT|SUMMARY' } }
     );
   }
@@ -5594,4 +5610,114 @@ function replyWorkerActionInbox_(channelToken, replyToken, senderStaff, fallback
   const inbox = getWorkerActionInbox_(staffName);
   const flexMsg = buildWorkerActionInboxFlex_(staffName, staffRole, inbox, getSettingsMap_());
   sendLineReply_(channelToken, replyToken, [flexMsg]);
+}
+
+// ============================================================================
+// TODAY ATTENDANCE SUMMARY FOR ADMIN & SUPERVISOR (v5.1.0 — Reply API 0 Push!)
+// ============================================================================
+function buildTodayAttendanceFlex_(todayIso, attRows, staffList, orgName) {
+  const byName = {};
+  (attRows || []).forEach(a => {
+    const ts = String(a.timestamp || '').trim();
+    if (ts.slice(0, 10) !== todayIso) return;
+    const nm = String(a.staff_name || '').trim();
+    if (!nm) return;
+    if (!byName[nm]) byName[nm] = { name: nm, inHm: '', outHm: '', leave: '', otStatus: '' };
+    const act = String(a.action || '').trim();
+    const low = act.toLowerCase();
+    const hm = ts.slice(11, 16);
+    if (low === 'มา' || low.indexOf('in') > -1) {
+      if (!byName[nm].inHm || (hm && hm < byName[nm].inHm)) byName[nm].inHm = hm;
+    } else if (low === 'กลับ' || low.indexOf('out') > -1) {
+      const eff = String(a.effective_out_time || '').trim() || hm;
+      if (!byName[nm].outHm || (eff && eff > byName[nm].outHm)) byName[nm].outHm = eff;
+      if (a.ot_status) byName[nm].otStatus = String(a.ot_status).trim();
+    } else {
+      byName[nm].leave = act;
+    }
+  });
+
+  const activeWorkers = (staffList || []).filter(s => {
+    const r = String(s.role || '').trim().toUpperCase();
+    return isTrue_(s.is_active) && r !== 'ADMIN';
+  });
+  const checkedIn = [];
+  const onLeave = [];
+  const notYet = [];
+  const seenNames = {};
+
+  activeWorkers.forEach(s => {
+    const nm = String(s.name || '').trim();
+    if (!nm) return;
+    seenNames[nm] = true;
+    const rec = byName[nm];
+    if (rec && (rec.inHm || rec.outHm)) checkedIn.push(rec);
+    else if (rec && rec.leave) onLeave.push(rec);
+    else notYet.push(nm);
+  });
+  Object.keys(byName).forEach(nm => {
+    if (seenNames[nm]) return;
+    const rec = byName[nm];
+    if (rec.inHm || rec.outHm) checkedIn.push(rec);
+    else if (rec.leave) onLeave.push(rec);
+  });
+
+  const bodyContents = [];
+  if (checkedIn.length) {
+    bodyContents.push({ type: 'text', text: '🟢 เข้างานแล้ว (' + checkedIn.length + ' คน)', size: 'xs', weight: 'bold', color: '#15803d', margin: 'sm' });
+    checkedIn.slice(0, 15).forEach(r => {
+      const otTag = r.otStatus === 'PENDING' ? ' 🔥รอOT' : (r.otStatus === 'APPROVED' || r.otStatus === 'ADJUSTED' ? ' ✅OT' : '');
+      const line = '• ' + r.name + '  |  เข้า ' + (r.inHm || '-') + ' · ออก ' + (r.outHm || 'กำลังทำงาน') + otTag;
+      bodyContents.push({ type: 'text', text: line, size: 'xs', color: '#1e293b', wrap: true, margin: 'xs' });
+    });
+    if (checkedIn.length > 15) bodyContents.push({ type: 'text', text: '…และอีก ' + (checkedIn.length - 15) + ' คน', size: 'xxs', color: '#64748b' });
+  }
+  if (onLeave.length) {
+    bodyContents.push({ type: 'text', text: '📝 ลางาน / อื่นๆ (' + onLeave.length + ' คน)', size: 'xs', weight: 'bold', color: '#d97706', margin: 'md' });
+    onLeave.slice(0, 8).forEach(r => {
+      bodyContents.push({ type: 'text', text: '• ' + r.name + ' (' + r.leave + ')', size: 'xs', color: '#78350f', wrap: true, margin: 'xs' });
+    });
+  }
+  if (notYet.length) {
+    bodyContents.push({ type: 'text', text: '⚪ ยังไม่ลงเวลา (' + notYet.length + ' คน)', size: 'xs', weight: 'bold', color: '#64748b', margin: 'md' });
+    bodyContents.push({ type: 'text', text: notYet.slice(0, 12).join(', ') + (notYet.length > 12 ? ' …' : ''), size: 'xs', color: '#475569', wrap: true, margin: 'xs' });
+  }
+  if (!bodyContents.length) {
+    bodyContents.push({ type: 'text', text: 'ยังไม่มีข้อมูลการลงเวลาสำหรับวันนี้ครับ', size: 'sm', color: '#64748b', margin: 'md' });
+  }
+
+  return {
+    type: 'flex',
+    altText: '🕒 สรุปลงเวลาวันนี้ (' + todayIso + ') เข้าแล้ว ' + checkedIn.length + ' · ลา ' + onLeave.length + ' · ยังไม่ลง ' + notYet.length,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#0369a1',
+        paddingAll: '14px',
+        contents: [
+          { type: 'text', text: '🕒 สรุป Clock in / Clock out วันนี้', color: '#ffffff', weight: 'bold', size: 'md' },
+          { type: 'text', text: todayIso + ' · ' + (orgName || 'ระบบติดตามงาน') + ' (เข้า ' + checkedIn.length + ' / ลา ' + onLeave.length + ' / ยังไม่ลง ' + notYet.length + ')', color: '#bae6fd', size: 'xs', margin: 'xs', wrap: true }
+        ]
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'xs',
+        paddingAll: '14px',
+        contents: bodyContents
+      }
+    }
+  };
+}
+
+function replyTodayAttendanceSummary_(channelToken, replyToken) {
+  const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const attRows = getSheetObjects_(SHEETS.ATTENDANCE);
+  const staffList = getCachedStaffList_();
+  const orgName = String(getSettingsMap_()['ORG_NAME'] || 'ระบบติดตามงาน').trim();
+  const flex = buildTodayAttendanceFlex_(todayIso, attRows, staffList, orgName);
+  sendLineReply_(channelToken, replyToken, [flex]);
 }

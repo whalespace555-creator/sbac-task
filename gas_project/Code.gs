@@ -17,7 +17,7 @@ const SHEETS = {
   ROUTINE_LOGS: 'RoutineLogs'
 };
 
-const APP_VERSION = 'v5.0.1';
+const APP_VERSION = 'v5.1.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
@@ -3022,6 +3022,7 @@ function saveStaffMember(token, payload) {
     for (let i = 1; i < data.length; i++) {
       if (String(data[i][0]) === String(payload.staff_id)) {
         const existingRole = String(data[i][2] || '').toUpperCase();
+        const oldName = String(data[i][1] || '').trim();
         if (existingRole === 'ADMIN' && !actorIsAdmin) {
           throw new Error('FORBIDDEN: เฉพาะ Admin เท่านั้นที่สามารถแก้ไขข้อมูลบัญชีระดับ Admin ได้');
         }
@@ -3038,10 +3039,14 @@ function saveStaffMember(token, payload) {
         sheet.getRange(i + 1, 7).setValue(isAct);
         sheet.getRange(i + 1, 8).setNumberFormat('@').setValue(lineUid);
         sheet.getRange(i + 1, 9).setValue(payType);
+        let cascadeStats = null;
+        if (oldName && oldName !== name && payload.cascade_rename !== false) {
+          try { cascadeStats = renameStaffReferencesAcrossSheets_(oldName, name); } catch (ce) { Logger.log('Cascade rename warn: ' + ce.message); }
+        }
         invalidateStaffWorkloadCache_();
         if (lineUid) { try { syncUserRichMenu_(lineUid, isAct ? role : 'INACTIVE'); } catch (e) {} }
         if (typeof BridgeService_autoSyncSingleStaff_ === 'function') { try { BridgeService_autoSyncSingleStaff_(payload.staff_id); } catch (e) {} }
-        return { success: true };
+        return { success: true, cascadeStats: cascadeStats };
       }
     }
   }
@@ -3071,6 +3076,128 @@ function saveStaffMember(token, payload) {
   return { success: true, staff_id: newId };
 }
 
+/**
+ * อัปเดตชื่อช่างเดิม -> ชื่อใหม่ across ทุกชีตประวัติ (Batch update เฉพาะชีตที่มีการเปลี่ยนแปลง — 0 ms ต่อการใช้งานประจำวัน!)
+ */
+function renameStaffReferencesAcrossSheets_(oldName, newName) {
+  const from = String(oldName || '').trim();
+  const to = String(newName || '').trim();
+  if (!from || !to || from === to) return { totalUpdated: 0, bySheet: {} };
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const fromLower = from.toLowerCase();
+  const stats = { totalUpdated: 0, bySheet: {} };
+
+  const replaceExact = raw => {
+    const s = String(raw || '').trim();
+    return (s && s.toLowerCase() === fromLower) ? to : raw;
+  };
+  const replaceList = raw => {
+    const s = String(raw || '').trim();
+    if (!s) return raw;
+    const parts = parseAssignees_(s);
+    let hit = false;
+    const mapped = parts.map(p => {
+      if (String(p || '').trim().toLowerCase() === fromLower) { hit = true; return to; }
+      return p;
+    });
+    if (!hit) return raw;
+    return formatAssignees_(mapped);
+  };
+
+  const sheetSpecs = [
+    { name: SHEETS.SUB_TASKS, cols: [{ h: 'assignee', mode: 'list' }, { h: 'assigned_by', mode: 'exact' }, { h: 'plan_submitted_by', mode: 'exact' }] },
+    { name: SHEETS.TASK_LOGS, cols: [{ h: 'updated_by', mode: 'exact' }] },
+    { name: SHEETS.ATTENDANCE, cols: [{ h: 'staff_name', mode: 'exact' }, { h: 'ot_approved_by', mode: 'exact' }] },
+    { name: SHEETS.ROUTINE_TEMPLATES, cols: [{ h: 'assignee', mode: 'list' }] },
+    { name: SHEETS.ROUTINE_LOGS, cols: [{ h: 'staff_name', mode: 'exact' }] },
+    { name: SHEETS.TEAMS, cols: [{ h: 'members', mode: 'list' }] },
+    { name: 'Vehicles', cols: [{ h: 'default_driver', mode: 'exact' }] },
+    { name: 'FuelLogs', cols: [{ h: 'driver_name', mode: 'exact' }] },
+    { name: 'ProjectSteps', cols: [{ h: 'assignees', mode: 'list' }] }
+  ];
+
+  sheetSpecs.forEach(spec => {
+    const sh = ss.getSheetByName(spec.name);
+    if (!sh || sh.getLastRow() <= 1) return;
+    const vals = sh.getDataRange().getValues();
+    const hdr = vals[0].map(x => String(x || '').trim());
+    const colPlans = spec.cols
+      .map(c => ({ idx: hdr.indexOf(c.h), mode: c.mode }))
+      .filter(c => c.idx > -1);
+    if (!colPlans.length) return;
+
+    let changedCells = 0;
+    for (let r = 1; r < vals.length; r++) {
+      for (let k = 0; k < colPlans.length; k++) {
+        const ci = colPlans[k].idx;
+        const before = vals[r][ci];
+        if (!before) continue;
+        const after = colPlans[k].mode === 'list' ? replaceList(before) : replaceExact(before);
+        if (after !== before) {
+          vals[r][ci] = after;
+          changedCells++;
+        }
+      }
+    }
+    if (changedCells > 0) {
+      sh.getRange(1, 1, vals.length, vals[0].length).setValues(vals);
+      stats.bySheet[spec.name] = changedCells;
+      stats.totalUpdated += changedCells;
+      delete _REQ_MEMO_['SH_' + spec.name];
+    }
+  });
+  return stats;
+}
+
+/** Web App RPC: ดึงรายชื่อเดิมที่ปรากฏในประวัติงาน/ลงเวลาแต่ไม่มีในรายชื่อทีมงานปัจจุบัน (เพื่อรวมชื่อเก่า -> ชื่อใหม่) */
+function getHistoricalStaffNames(token) {
+  requireAuth_(token, 'SUPERVISOR');
+  const currentSet = {};
+  getSheetObjects_(SHEETS.STAFF).forEach(s => {
+    const nm = String(s.name || '').trim();
+    if (nm) currentSet[nm.toLowerCase()] = true;
+  });
+  const legacyMap = {};
+  const addLegacy = (rawName, source) => {
+    const clean = String(rawName || '').trim();
+    if (!clean || currentSet[clean.toLowerCase()]) return;
+    if (!legacyMap[clean]) legacyMap[clean] = { name: clean, count: 0, sources: {} };
+    legacyMap[clean].count++;
+    legacyMap[clean].sources[source] = true;
+  };
+  getSheetObjects_(SHEETS.SUB_TASKS).forEach(t => {
+    parseAssignees_(t.assignee || '').forEach(n => addLegacy(n, 'ใบงาน'));
+  });
+  getSheetObjects_(SHEETS.ATTENDANCE).forEach(a => addLegacy(a.staff_name, 'ลงเวลา'));
+  getSheetObjects_(SHEETS.TASK_LOGS).forEach(l => addLegacy(l.updated_by, 'บันทึกงาน'));
+
+  const items = Object.keys(legacyMap).map(k => ({
+    name: legacyMap[k].name,
+    count: legacyMap[k].count,
+    sources: Object.keys(legacyMap[k].sources).join(', ')
+  })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { success: true, legacyNames: items };
+}
+
+/** Web App RPC: รวมชื่อเก่าเข้ากับชื่อพนักงานปัจจุบัน across ทุกชีตประวัติ */
+function mergeStaffHistoricalName(token, oldName, newName) {
+  requireAuth_(token, 'SUPERVISOR');
+  const from = String(oldName || '').trim();
+  const to = String(newName || '').trim();
+  if (!from || !to) throw new Error('กรุณาระบุชื่อเดิมและชื่อใหม่ให้ครบถ้วน');
+  if (from === to) throw new Error('ชื่อเดิมและชื่อใหม่เหมือนกันอยู่แล้ว');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const stats = renameStaffReferencesAcrossSheets_(from, to);
+    invalidateStaffWorkloadCache_();
+    return { success: true, oldName: from, newName: to, totalUpdated: stats.totalUpdated, bySheet: stats.bySheet };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function saveSystemSettings(token, payload) {
   requireAuth_(token, 'SUPERVISOR');
   const allowedKeys = [
@@ -3084,6 +3211,7 @@ function saveSystemSettings(token, payload) {
     'GEMINI_OCR_ENABLED', 'GEMINI_API_KEY', 'GEMINI_MODEL',
     'WEB_LOGIN_ADMIN_ONLY', 'SECURITY_NOTIFY_ADMIN_LOGIN', 'SECURITY_ENABLE_LINE_OTP',
     'ENABLE_PROJECTS', 'ENABLE_FLEET',
+    'NOTIFY_ADMIN_ATTENDANCE',
     'REDFLAG_REMINDER_ENABLED', 'REDFLAG_REMINDER_TIMES',
     'TECHSTOCK_BRIDGE_ENABLED', 'TECHSTOCK_BRIDGE_URL', 'TECHSTOCK_BRIDGE_SECRET'
   ];
@@ -3207,50 +3335,61 @@ function resolveTaskAssignerName_(taskRow, taskId) {
 }
 
 /**
- * หา LINE User ID ของหัวหน้างานที่มอบหมายงานให้ช่างคนนั้น (สำหรับแจ้งการมาทำงาน: ไม่ส่ง Admin และไม่ส่งหัวหน้าคนอื่น)
+ * หา LINE User ID ของผู้รับแจ้งเตือนการมาทำงาน (หัวหน้างานที่มอบหมายงาน + Admin เมื่อเปิด NOTIFY_ADMIN_ATTENDANCE=TRUE)
  */
 function resolveAttendanceSupervisorIds_(staffName) {
   const activeStaff = getSheetObjects_(SHEETS.STAFF).filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
   const supByName = {};
   const allSupIds = [];
+  const adminIds = [];
   activeStaff.forEach(s => {
     const r = String(s.role || '').trim().toUpperCase();
+    const uid = String(s.line_user_id).trim();
     if (r === 'SUPERVISOR') {
-      const uid = String(s.line_user_id).trim();
       supByName[String(s.name || '').trim()] = uid;
       allSupIds.push(uid);
+    } else if (r === 'ADMIN') {
+      adminIds.push(uid);
     }
   });
-  if (!allSupIds.length) return [];
+  const notifyAdminAtt = String(getSettingsMap_()['NOTIFY_ADMIN_ATTENDANCE'] || 'FALSE').trim().toUpperCase() === 'TRUE';
 
-  const matchedOpen = new Set();
-  const matchedAny = new Set();
-  const cleanStaff = String(staffName || '').trim();
-  if (cleanStaff) {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-    const activeMain = getActiveMainTaskIdMap_();
-    if (subSheet && subSheet.getLastRow() > 1) {
-      const data = subSheet.getDataRange().getValues();
-      for (let i = 1; i < data.length; i++) {
-        const r = data[i];
-        if (!activeMain[String(r[1] || '').trim()]) continue;
-        if (!isAssignedTo_(r[4], cleanStaff)) continue;
-        const assigner = String(r[24] || r[22] || '').trim();
-        if (assigner && supByName[assigner]) {
-          matchedAny.add(supByName[assigner]);
-          const st = String(r[6] || '').trim();
-          if (st !== 'เสร็จสิ้น' && st !== 'ยกเลิก') {
-            matchedOpen.add(supByName[assigner]);
+  const resultSet = new Set();
+  if (notifyAdminAtt) {
+    adminIds.forEach(uid => resultSet.add(uid));
+  }
+
+  if (allSupIds.length) {
+    const matchedOpen = new Set();
+    const matchedAny = new Set();
+    const cleanStaff = String(staffName || '').trim();
+    if (cleanStaff) {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+      const activeMain = getActiveMainTaskIdMap_();
+      if (subSheet && subSheet.getLastRow() > 1) {
+        const data = subSheet.getDataRange().getValues();
+        for (let i = 1; i < data.length; i++) {
+          const r = data[i];
+          if (!activeMain[String(r[1] || '').trim()]) continue;
+          if (!isAssignedTo_(r[4], cleanStaff)) continue;
+          const assigner = String(r[24] || r[22] || '').trim();
+          if (assigner && supByName[assigner]) {
+            matchedAny.add(supByName[assigner]);
+            const st = String(r[6] || '').trim();
+            if (st !== 'เสร็จสิ้น' && st !== 'ยกเลิก') {
+              matchedOpen.add(supByName[assigner]);
+            }
           }
         }
       }
     }
+    const supPicked = matchedOpen.size > 0
+      ? Array.from(matchedOpen)
+      : (matchedAny.size > 0 ? Array.from(matchedAny) : (allSupIds.length === 1 ? allSupIds : []));
+    supPicked.forEach(uid => resultSet.add(uid));
   }
-  if (matchedOpen.size > 0) return Array.from(matchedOpen);
-  if (matchedAny.size > 0) return Array.from(matchedAny);
-  // Fallback กรณีช่างยังไม่มีงานที่บันทึกชื่อผู้มอบหมาย (ยังคงไม่ส่งให้ Admin!)
-  return allSupIds.length === 1 ? allSupIds : [];
+  return Array.from(resultSet);
 }
 
 function sendNotification_(info) {
@@ -3625,12 +3764,17 @@ function ensureSheet_(ss, name, headers, headerBg) {
     headerRange.setBackground(headerBg).setFontColor('#ffffff').setFontWeight('bold');
     sheet.setFrozenRows(1);
   } else {
-    // อัปเกรดคอลัมน์ใหม่ให้อัตโนมัติหากชีตเดิมมีคอลัมน์ไม่ครบ
-    const existingHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    // อัปเกรดคอลัมน์ใหม่ให้อัตโนมัติหากชีตเดิมมีคอลัมน์ไม่ครบ (ขยาย MaxColumns ก่อนเสมอป้องกัน Out of bounds!)
+    const lastCol = Math.max(1, sheet.getLastColumn());
+    const existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
     headers.forEach(h => {
       if (existingHeaders.indexOf(h) === -1) {
         const nextCol = sheet.getLastColumn() + 1;
+        if (typeof sheet.getMaxColumns === 'function' && nextCol > sheet.getMaxColumns()) {
+          sheet.insertColumnsAfter(sheet.getMaxColumns(), nextCol - sheet.getMaxColumns());
+        }
         sheet.getRange(1, nextCol).setValue(h).setBackground(headerBg).setFontColor('#ffffff').setFontWeight('bold');
+        existingHeaders.push(h);
       }
     });
   }
@@ -7379,9 +7523,11 @@ function buildMobileTaskViewerData_(session, initialTaskId) {
 
     return {
       task_id: tid,
+      main_task_id: String(t.main_task_id || '').trim(),
       job_code: String(t.job_code || '').trim(),
       main_task_title: mt.title ? ((mt.seq_no ? mt.seq_no + '. ' : '') + mt.title) : String(t.main_task_id || ''),
       description: String(t.description || '').trim(),
+      assignee_raw: parseAssignees_(t.assignee || ''),
       assignee: formatAssigneesDisplay_(t.assignee) || 'ยังไม่มอบหมาย',
       assigned_by: String(t.assigned_by || '').trim(),
       priority: String(t.priority || 'ปกติ').trim(),
@@ -7412,17 +7558,119 @@ function buildMobileTaskViewerData_(session, initialTaskId) {
   const prioRank = p => (p === 'ด่วนมาก' ? 0 : (p === 'ด่วน' ? 1 : 2));
   enriched.sort((a, b) => (b.late_days - a.late_days) || (prioRank(a.priority) - prioRank(b.priority)));
 
+  let editMeta = null;
+  if (isSup) {
+    const activeMainArr = getSheetObjects_(SHEETS.MAIN_TASKS)
+      .filter(m => isTrue_(m.is_active))
+      .sort((a, b) => (Number(a.seq_no) || 0) - (Number(b.seq_no) || 0))
+      .map(m => ({ id: String(m.main_task_id || ''), title: (Number(m.seq_no) || 0) + '. ' + String(m.title || '') }));
+    const activeStaffNames = getCachedStaffList_()
+      .filter(s => isTrue_(s.is_active))
+      .map(s => String(s.name || '').trim())
+      .filter(Boolean);
+    editMeta = {
+      mainTasks: activeMainArr,
+      staffNames: activeStaffNames,
+      presetLocations: getPresetLocations_(settings)
+    };
+  }
+
   return {
     orgName: orgName,
     appVersion: APP_VERSION,
     viewerName: session.viewerName || '',
     viewerRole: role,
     isSup: isSup,
+    mtToken: session._rawToken || '',
+    editMeta: editMeta,
     title: session.title || 'รายการงาน',
     psLiffId: psLiffId,
     initialTaskId: reqTid && enriched.some(x => x.task_id === reqTid) ? reqTid : '',
     tasks: enriched
   };
+}
+
+/**
+ * Mobile Task Viewer Server RPC (v5.1.0): ให้หัวหน้างาน/Admin แก้ไขรายละเอียดงานย่อยตรงจากมือถือใน LINE
+ * ตรวจสิทธิ์ผ่าน signed mtToken (เฉพาะ ADMIN / SUPERVISOR เท่านั้น)
+ */
+function updateSubTaskFromMobileViewer(mtToken, payload) {
+  const session = resolveMobileTaskViewToken_(mtToken);
+  if (!session) throw new Error('ลิงก์หมดอายุแล้ว กรุณาเปิดจากแชท LINE ใหม่อีกครั้ง');
+  const role = String(session.viewerRole || '').trim().toUpperCase();
+  if (role !== 'ADMIN' && role !== 'SUPERVISOR') {
+    throw new Error('⛔ เฉพาะหัวหน้างานหรือ Admin เท่านั้นที่แก้ไขรายละเอียดงานได้ครับ');
+  }
+  const p = payload || {};
+  const taskId = String(p.task_id || '').trim();
+  const desc = String(p.description || '').trim();
+  if (!taskId) throw new Error('ไม่พบรหัสใบงาน');
+  if (!desc) throw new Error('กรุณากรอกรายละเอียดงาน');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    ensureSubTasksExtraColumns_();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    const data = sheet.getDataRange().getValues();
+    let rowIdx = -1, oldRow = null;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === taskId) { rowIdx = i + 1; oldRow = data[i]; break; }
+    }
+    if (rowIdx === -1) throw new Error('ไม่พบรายการงานที่ต้องการแก้ไข');
+
+    const now = formatDateTime_(new Date());
+    const newMtId = String(p.main_task_id || oldRow[1] || '').trim();
+    const newAssignee = formatAssignees_(p.assignees !== undefined ? p.assignees : (p.assignee || ''));
+    const newPriority = String(p.priority || oldRow[5] || 'ปกติ').trim();
+    const newStatus = String(p.status || oldRow[6] || 'รอดำเนินการ').trim();
+    const newProgress = newStatus === 'เสร็จสิ้น' ? 100 : (newStatus === 'รอตรวจรับ' ? 95 : (newStatus === 'กำลังดำเนินการ' ? Math.max(50, Number(oldRow[7]) || 0) : (Number(oldRow[7]) || 0)));
+    const newDueDate = normalizeDateInput_(p.due_date || '');
+    const newRemarks = String(p.remarks || '').trim();
+    const newLoc = formatLocations_(p.location || '');
+    const newJobCode = normalizeJobCode_(p.job_code || '') || String(oldRow[21] || '');
+
+    sheet.getRange(rowIdx, 2).setValue(newMtId);
+    sheet.getRange(rowIdx, 4, 1, 7).setValues([[desc, newAssignee, newPriority, newStatus, newProgress, newDueDate, newRemarks]]);
+    sheet.getRange(rowIdx, 12).setValue(now);
+    sheet.getRange(rowIdx, 20).setValue(newLoc);
+    if (newJobCode) sheet.getRange(rowIdx, 22).setValue(newJobCode);
+
+    const actorName = String(session.viewerName || (role === 'ADMIN' ? 'Admin' : 'หัวหน้างาน')).trim();
+    ss.getSheetByName(SHEETS.TASK_LOGS).appendRow([
+      'LOG-MV-' + Date.now(), taskId, newMtId,
+      'แก้ไขรายละเอียดงาน (LINE)', newStatus,
+      'แก้ไขโดย ' + actorName + (newRemarks ? ' — ' + newRemarks : ''),
+      actorName, '[]', '[]', now
+    ]);
+    invalidateStaffWorkloadCache_();
+
+    const mtObj = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => String(m.main_task_id) === newMtId) || {};
+    return {
+      success: true,
+      task: {
+        task_id: taskId,
+        main_task_id: newMtId,
+        main_task_title: mtObj.title ? ((mtObj.seq_no ? mtObj.seq_no + '. ' : '') + mtObj.title) : newMtId,
+        job_code: newJobCode,
+        description: desc,
+        assignee_raw: parseAssignees_(newAssignee),
+        assignee: formatAssigneesDisplay_(newAssignee) || 'ยังไม่มอบหมาย',
+        priority: newPriority,
+        status: newStatus,
+        status_label: (typeof formatLineStatus_ === 'function') ? formatLineStatus_(newStatus) : newStatus,
+        progress: newProgress,
+        due_date: newDueDate,
+        due_label: newDueDate ? wrFmtShortTh_(newDueDate) : '',
+        location: newLoc,
+        remarks: newRemarks,
+        updated_at: now.slice(0, 16)
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /**
@@ -7441,6 +7689,7 @@ function renderMobileTaskViewPage_(mtToken, taskId) {
     ).setTitle('ลิงก์หมดอายุ').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
 
+  session._rawToken = mtToken;
   const data = buildMobileTaskViewerData_(session, taskId);
   return HtmlService.createHtmlOutput(buildMobileTaskViewerHtml_(data))
     .setTitle((data.title || 'รายละเอียดงาน') + ' — ' + data.orgName)
@@ -7513,6 +7762,16 @@ function buildMobileTaskViewerHtml_(data) {
       '.lb-meta{color:#e2e8f0;font-size:13px;margin-top:10px;text-align:center;line-height:1.5;}' +
       '.lb-btns{display:flex;gap:10px;margin-top:12px;}' +
       '.lb-btn{border:none;border-radius:10px;padding:9px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none;}' +
+      '.edit-ov{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.65);display:none;align-items:flex-end;justify-content:center;}' +
+      '.edit-ov.show{display:flex;}' +
+      '.edit-sheet{background:#fff;width:100%;max-width:680px;max-height:88vh;overflow-y:auto;border-radius:20px 20px 0 0;padding:16px 16px 24px;box-shadow:0 -8px 30px rgba(0,0,0,.25);}' +
+      '.ef-lbl{display:block;font-size:12.5px;font-weight:800;color:#334155;margin:9px 0 4px;}' +
+      '.ef-inp,.ef-sel,.ef-ta{width:100%;padding:9px 11px;border-radius:10px;border:1.5px solid #cbd5e1;font-family:inherit;font-size:14.5px;background:#fff;outline:none;}' +
+      '.ef-ta{min-height:66px;resize:vertical;}' +
+      '.ef-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}' +
+      '.ef-chip{padding:5px 10px;border-radius:999px;border:1.5px solid #cbd5e1;background:#f8fafc;color:#334155;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}' +
+      '.ef-chip.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}' +
+      '.ef-chip.lead{background:#0f766e;border-color:#0f766e;color:#fff;}' +
       '.empty{text-align:center;padding:36px 16px;color:#64748b;font-size:15px;}' +
       '.foot-ver{text-align:center;font-size:11.5px;color:#94a3b8;padding:10px 0 4px;}' +
     '</style></head><body>' +
@@ -7531,6 +7790,15 @@ function buildMobileTaskViewerHtml_(data) {
       '<div class="lb-btns" onclick="event.stopPropagation()">' +
         '<a id="lbDrive" href="#" target="_blank" class="lb-btn" style="background:#0284c7;color:#fff;">🔗 เปิดต้นฉบับ Drive</a>' +
         '<button class="lb-btn" style="background:#334155;color:#fff;" onclick="closeLb()">✕ ปิดภาพ</button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="editModal" class="edit-ov" onclick="closeEditModal()">' +
+      '<div class="edit-sheet" onclick="event.stopPropagation()">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+          '<b style="font-size:16px;color:#0f172a;">✏️ แก้ไขรายละเอียดงานย่อย</b>' +
+          '<button type="button" onclick="closeEditModal()" style="border:none;background:#f1f5f9;border-radius:999px;width:32px;height:32px;font-size:18px;cursor:pointer;">×</button>' +
+        '</div>' +
+        '<div id="editFormBody"></div>' +
       '</div>' +
     '</div>' +
     '<script>' +
@@ -7633,7 +7901,9 @@ function buildMobileTaskViewerHtml_(data) {
         ').join(""):\'<div style="color:#64748b;font-size:14px;">ยังไม่มีประวัติการอัปเดต</div>\';' +
         'document.getElementById("appRoot").innerHTML=' +
           '\'<div class="card">\'+' +
-            '\'<div class="badges">\'+bdgs+\'</div>\'+' +
+            '\'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><div class="badges" style="flex:1;">\'+bdgs+\'</div>\'+' +
+            '(DATA.isSup&&DATA.mtToken?\'<button type="button" onclick="openEditModal()" style="flex:0 0 auto;border:none;border-radius:10px;padding:6px 11px;background:#fef3c7;color:#92400e;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;">✏️ แก้ไขงาน</button>\':"")+' +
+            '\'</div>\'+' +
             '\'<div style="font-size:12.5px;color:#64748b;font-weight:700;">📂 \'+esc(t.main_task_title)+\'</div>\'+' +
             '\'<div class="dt-title">\'+esc(t.description)+\'</div>\'+' +
             '\'<div class="info-grid">\'+' +
@@ -7661,6 +7931,54 @@ function buildMobileTaskViewerHtml_(data) {
         'inner.innerHTML=\'<a class="act-btn act-primary" target="_top" rel="noopener noreferrer" style="background:\'+pColor+\';" href="\'+esc(pUrl)+\'">\'+esc(pLabel)+\'</a>\'+' +
           '(pTag?\'<a class="act-btn act-sec" target="_top" rel="noopener noreferrer" href="\'+esc(otherUrl)+\'">📷 สถานะอื่น</a>\':"");' +
         'bar.style.display="block";' +
+      '}' +
+      'let editAssignees=[];' +
+      'function openEditModal(){' +
+        'const t=DATA.tasks.find(x=>x.task_id===curTaskId);if(!t||!DATA.isSup)return;' +
+        'const em=DATA.editMeta||{mainTasks:[],staffNames:[],presetLocations:[]};' +
+        'editAssignees=Array.isArray(t.assignee_raw)?t.assignee_raw.slice():[];' +
+        'const mtOpts=(em.mainTasks||[]).map(m=>\'<option value="\'+esc(m.id)+\'" \'+(m.id===t.main_task_id?"selected":"")+\'>\'+esc(m.title)+\'</option>\').join("");' +
+        'const stOpts=["รอดำเนินการ","กำลังดำเนินการ","รออะไหล่","รอตัดสินใจ","ติดปัญหา","รอตรวจรับ","เสร็จสิ้น","ยกเลิก"].map(s=>\'<option value="\'+s+\'" \'+(s===t.status?"selected":"")+\'>\'+s+\'</option>\').join("");' +
+        'const prOpts=["ปกติ","ด่วน","ด่วนมาก"].map(p=>\'<option value="\'+p+\'" \'+(p===t.priority?"selected":"")+\'>\'+p+\'</option>\').join("");' +
+        'const locChips=(em.presetLocations||[]).map(l=>\'<button type="button" class="ef-chip" onclick="toggleEditLoc(\\\'\'+esc(l)+\'\\\')">📍 \'+esc(l)+\'</button>\').join("");' +
+        'document.getElementById("editFormBody").innerHTML=' +
+          '\'<label class="ef-lbl">📂 งานหลัก</label><select id="efMain" class="ef-sel">\'+mtOpts+\'</select>\'+' +
+          '\'<label class="ef-lbl">📝 รายละเอียดงาน *</label><textarea id="efDesc" class="ef-ta">\'+esc(t.description)+\'</textarea>\'+' +
+          '\'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">\'+' +
+            '\'<div><label class="ef-lbl">🏷️ รหัสงาน</label><input id="efCode" class="ef-inp" value="\'+esc(t.job_code)+\'"></div>\'+' +
+            '\'<div><label class="ef-lbl">📅 กำหนดเสร็จ</label><input id="efDue" type="date" class="ef-inp" value="\'+esc(t.due_date)+\'"></div>\'+' +
+          '\'</div>\'+' +
+          '\'<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">\'+' +
+            '\'<div><label class="ef-lbl">⚡ ความเร่งด่วน</label><select id="efPrio" class="ef-sel">\'+prOpts+\'</select></div>\'+' +
+            '\'<div><label class="ef-lbl">📊 สถานะงาน</label><select id="efStat" class="ef-sel">\'+stOpts+\'</select></div>\'+' +
+          '\'</div>\'+' +
+          '\'<label class="ef-lbl">📍 สถานที่ (แตะเลือกได้หลายจุด หรือพิมพ์คั่นด้วย ,)</label><input id="efLoc" class="ef-inp" value="\'+esc(t.location)+\'"><div class="ef-chips">\'+locChips+\'</div>\'+' +
+          '\'<label class="ef-lbl">👷 ทีมช่างผู้รับผิดชอบ (คนแรก = หัวหน้าชุด ⭐)</label><div id="efStaffWrap" class="ef-chips"></div>\'+' +
+          '\'<label class="ef-lbl">💬 หมายเหตุ / คำสั่งเพิ่มเติม</label><textarea id="efRem" class="ef-ta">\'+esc(t.remarks)+\'</textarea>\'+' +
+          '\'<div id="efErr" style="color:#dc2626;font-size:13px;font-weight:700;margin-top:8px;"></div>\'+' +
+          '\'<div style="display:flex;gap:8px;margin-top:14px;"><button type="button" onclick="closeEditModal()" style="flex:0 0 auto;border:1.5px solid #cbd5e1;background:#fff;border-radius:12px;padding:11px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;">ยกเลิก</button>' +
+          '<button id="efSaveBtn" type="button" onclick="saveEditModal()" style="flex:1;border:none;background:#0f766e;color:#fff;border-radius:12px;padding:11px 16px;font-family:inherit;font-size:15px;font-weight:800;cursor:pointer;">💾 บันทึกการแก้ไข</button></div>\';' +
+        'renderEditStaffChips();' +
+        'document.getElementById("editModal").classList.add("show");' +
+      '}' +
+      'function closeEditModal(){document.getElementById("editModal").classList.remove("show");}' +
+      'function toggleEditLoc(loc){const el=document.getElementById("efLoc");if(!el)return;const arr=String(el.value||"").split(/[,，、\\n]+/).map(x=>x.trim()).filter(Boolean);const i=arr.findIndex(x=>x.toLowerCase()===loc.toLowerCase());if(i>-1)arr.splice(i,1);else arr.push(loc);el.value=arr.join(", ");}' +
+      'function renderEditStaffChips(){const em=DATA.editMeta||{};const names=Array.from(new Set([...(em.staffNames||[]),...editAssignees]));const w=document.getElementById("efStaffWrap");if(!w)return;w.innerHTML=names.map(n=>{const pos=editAssignees.indexOf(n);const cls=pos===0?"lead":(pos>0?"on":"");return \'<button type="button" class="ef-chip \'+cls+\'" onclick="toggleEditStaff(\\\'\'+esc(n)+\'\\\')">\'+(pos===0?"⭐ ":(pos>0?"✓ ":""))+esc(n)+\'</button>\';}).join("");}' +
+      'function toggleEditStaff(n){const i=editAssignees.indexOf(n);if(i>-1)editAssignees.splice(i,1);else editAssignees.push(n);renderEditStaffChips();}' +
+      'function saveEditModal(){' +
+        'const desc=(document.getElementById("efDesc").value||"").trim();' +
+        'const errEl=document.getElementById("efErr");' +
+        'if(!desc){errEl.textContent="กรุณากรอกรายละเอียดงาน";return;}' +
+        'errEl.textContent="";const btn=document.getElementById("efSaveBtn");btn.disabled=true;btn.textContent="⏳ กำลังบันทึก...";' +
+        'const payload={task_id:curTaskId,main_task_id:document.getElementById("efMain").value,description:desc,job_code:document.getElementById("efCode").value.trim(),due_date:document.getElementById("efDue").value,priority:document.getElementById("efPrio").value,status:document.getElementById("efStat").value,location:document.getElementById("efLoc").value.trim(),assignees:editAssignees.slice(),remarks:document.getElementById("efRem").value.trim()};' +
+        'google.script.run.withSuccessHandler(function(res){' +
+          'btn.disabled=false;btn.textContent="💾 บันทึกการแก้ไข";' +
+          'if(res&&res.success&&res.task){const idx=DATA.tasks.findIndex(x=>x.task_id===curTaskId);if(idx>-1)Object.assign(DATA.tasks[idx],res.task);closeEditModal();render();}' +
+          'else{errEl.textContent="บันทึกไม่สำเร็จ";}' +
+        '}).withFailureHandler(function(err){' +
+          'btn.disabled=false;btn.textContent="💾 บันทึกการแก้ไข";' +
+          'errEl.textContent=(err&&err.message)?err.message:"เกิดข้อผิดพลาดขณะบันทึก";' +
+        '}).updateSubTaskFromMobileViewer(DATA.mtToken,payload);' +
       '}' +
       'render();' +
     '</script></body></html>';

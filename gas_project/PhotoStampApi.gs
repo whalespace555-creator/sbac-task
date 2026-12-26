@@ -100,7 +100,8 @@ function handlePhotoStampPost_(body) {
     if (err && err.code) {
       return psErr_(err.code, err.userMessage || 'เกิดข้อผิดพลาด');
     }
-    return psErr_('SERVER_ERROR', 'เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง');
+    const rawErrMsg = String(err && err.message ? err.message : err).slice(0, 120);
+    return psErr_('SERVER_ERROR', 'เกิดข้อผิดพลาดภายในระบบ (' + rawErrMsg + ')');
   }
 }
 
@@ -994,6 +995,12 @@ function psHandleComplete_(body, settings, actor) {
 
       const attNote = [note, extraNoteTag, (received > 1 ? '(' + received + ' รูป) ' : '') + stampMetaNote].filter(Boolean).join(' ');
       const newAttRow = attSheet.getLastRow() + 1;
+      if (typeof attSheet.getMaxRows === 'function' && newAttRow > attSheet.getMaxRows()) {
+        attSheet.insertRowsAfter(attSheet.getMaxRows(), 20);
+      }
+      if (typeof attSheet.getMaxColumns === 'function' && attSheet.getMaxColumns() < 17) {
+        attSheet.insertColumnsAfter(attSheet.getMaxColumns(), 17 - attSheet.getMaxColumns());
+      }
       attSheet.getRange(newAttRow, 8).setNumberFormat('@');
       attSheet.getRange(newAttRow, 13, 1, 2).setNumberFormat('@');
       attSheet.getRange(newAttRow, 1, 1, 17).setValues([[
