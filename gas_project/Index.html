@@ -45,22 +45,22 @@
         color: #0f172a !important;
       }
 
-      body:not(.printing-report) .print-only {
-        display: block !important;
-      }
-
-      body.printing-report .print-only {
+      #quickPrintSection {
         display: none !important;
       }
 
-      body.printing-report #reportView {
+      #quickPrintSection.quick-print-active {
+        display: block !important;
+      }
+
+      #reportView:not(.hidden) {
         display: block !important;
         padding: 0 !important;
         margin: 0 !important;
         max-width: 100% !important;
       }
 
-      body.printing-report #reportPrintableArea {
+      #reportView:not(.hidden) #reportPrintableArea {
         box-shadow: none !important;
         border: none !important;
         padding: 0 !important;
@@ -115,7 +115,7 @@
         gap: 4px !important;
       }
 
-      #rptKpiStrip > div {
+      #rptKpiStrip>div {
         padding: 5px 2px !important;
       }
 
@@ -143,8 +143,8 @@
       flex-shrink: 0;
     }
 
-    .print-only {
-      display: none;
+    #quickPrintSection {
+      display: none !important;
     }
   </style>
 </head>
@@ -734,7 +734,8 @@
           <div class="min-w-0 flex-1">
             <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่
             </div>
-            <h3 id="rptDocTitle" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
+            <h3 id="rptDocTitle" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
+              รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
             <p id="rptDocPeriod" class="text-xs text-slate-600 mt-0.5">ช่วงเวลา: ข้อมูลทั้งหมด</p>
           </div>
           <div class="text-[11px] text-slate-500 sm:text-right shrink-0 whitespace-nowrap">
@@ -775,8 +776,8 @@
       </div>
     </div>
 
-    <!-- PRINT REPORT VIEW (VISIBLE ONLY WHEN PRINTING) -->
-    <section class="print-only p-4">
+    <!-- PRINT REPORT VIEW (VISIBLE ONLY WHEN CLICKING DASHBOARD QUICK PRINT) -->
+    <section id="quickPrintSection" class="p-4">
       <div class="text-center mb-4">
         <h2 id="printOrgTitle" class="text-xl font-bold">งานอาคารสถานที่</h2>
         <p id="printDateSubtitle" class="text-xs text-slate-600"></p>
@@ -1339,7 +1340,9 @@
             <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-200">
               <label class="flex items-start gap-2 text-xs text-sky-950 cursor-pointer">
                 <input id="setNotifyAdminAttendance" type="checkbox" class="w-4 h-4 mt-0.5 accent-sky-700">
-                <span><b>🕒 แจ้งเตือน Clock in / Clock out ของช่างเข้า LINE Admin ด้วย</b> — หากเปิดไว้ ทุกครั้งที่ช่างกดลงเวลาเข้า/ออกงานจะแจ้งถึง Admin ด้วยทันที <i>(หากไม่เปิด Admin ยังพิมพ์ <b>"ลงเวลาวันนี้"</b> ใน LINE เพื่อดูสรุปฟรี 0 โควตาได้ตลอดเวลา)</i></span>
+                <span><b>🕒 แจ้งเตือน Clock in / Clock out ของช่างเข้า LINE Admin ด้วย</b> — หากเปิดไว้
+                  ทุกครั้งที่ช่างกดลงเวลาเข้า/ออกงานจะแจ้งถึง Admin ด้วยทันที <i>(หากไม่เปิด Admin ยังพิมพ์
+                    <b>"ลงเวลาวันนี้"</b> ใน LINE เพื่อดูสรุปฟรี 0 โควตาได้ตลอดเวลา)</i></span>
               </label>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -5214,7 +5217,14 @@
       });
 
       tbody.innerHTML = rowsHtml;
+      const qpSec = document.getElementById('quickPrintSection');
+      if (qpSec) qpSec.classList.add('quick-print-active');
       document.body.classList.remove('printing-report');
+      const cleanupQuickPrint = () => {
+        if (qpSec) qpSec.classList.remove('quick-print-active');
+        window.removeEventListener('afterprint', cleanupQuickPrint);
+      };
+      window.addEventListener('afterprint', cleanupQuickPrint);
       window.print();
     }
 
@@ -5272,6 +5282,8 @@
 
         document.getElementById('dashboardView').classList.add('hidden');
         document.getElementById('reportView').classList.remove('hidden');
+        const qpSec = document.getElementById('quickPrintSection');
+        if (qpSec) qpSec.classList.remove('quick-print-active');
         document.body.classList.add('printing-report');
         switchReportTab(initialTab || REPORT.activeTab || 'executive');
       } catch (err) {
@@ -7098,12 +7110,12 @@
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
                 ${sortedTasks.map(t => {
-                  const tid = String(t.task_id);
-                  const checked = activeSelSet.has(tid);
-                  const cnt = (logsByTask[tid] || []).length;
-                  const hay = `${t.job_code || ''} ${t.description || ''} ${t.location || ''} ${t.assignee || ''} ${mtMap[t.main_task_id] || ''} ${t.status || ''}`.toLowerCase();
-                  const hiddenStyle = (REPORT.lifecycleSearch && !hay.includes(REPORT.lifecycleSearch.trim().toLowerCase())) ? ' style="display:none"' : '';
-                  return `
+            const tid = String(t.task_id);
+            const checked = activeSelSet.has(tid);
+            const cnt = (logsByTask[tid] || []).length;
+            const hay = `${t.job_code || ''} ${t.description || ''} ${t.location || ''} ${t.assignee || ''} ${mtMap[t.main_task_id] || ''} ${t.status || ''}`.toLowerCase();
+            const hiddenStyle = (REPORT.lifecycleSearch && !hay.includes(REPORT.lifecycleSearch.trim().toLowerCase())) ? ' style="display:none"' : '';
+            return `
                     <label class="lc-pick-item flex items-start gap-2 p-2 rounded-lg border ${checked ? 'bg-blue-50 border-blue-400' : 'bg-white border-slate-200 hover:bg-slate-50'} cursor-pointer text-xs" data-search="${escapeAttr(hay)}"${hiddenStyle}>
                       <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleLifecycleTaskId('${escapeAttr(tid)}', this.checked)" class="mt-0.5 rounded border-slate-300 text-blue-700">
                       <div class="min-w-0 flex-1">
@@ -7111,7 +7123,7 @@
                         <div class="text-[11px] text-slate-500 truncate">${escapeHtml(mtMap[t.main_task_id] || '')} · 👷 ${escapeHtml(t.assignee || '-')} · ${cnt} ขั้นตอน</div>
                       </div>
                     </label>`;
-                }).join('')}
+          }).join('')}
               </div>
             </div>` : '';
 
@@ -8280,6 +8292,8 @@
     }
 
     function printReportCenterPdf() {
+      const qpSec = document.getElementById('quickPrintSection');
+      if (qpSec) qpSec.classList.remove('quick-print-active');
       document.body.classList.add('printing-report');
       window.print();
     }
@@ -9097,8 +9111,8 @@
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">1. เลือกชื่อเก่าที่พบในประวัติ (${legacy.length} ชื่อ)</label>
                 ${legacy.length
-                  ? `<select id="mergeOldSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">${legacyOpts}</select>`
-                  : `<div class="text-xs text-emerald-700 font-semibold mb-1">✅ ไม่พบชื่อเก่าตกค้างในประวัติ (หรือพิมพ์ชื่อที่ต้องการรวมด้านล่าง)</div>`}
+              ? `<select id="mergeOldSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">${legacyOpts}</select>`
+              : `<div class="text-xs text-emerald-700 font-semibold mb-1">✅ ไม่พบชื่อเก่าตกค้างในประวัติ (หรือพิมพ์ชื่อที่ต้องการรวมด้านล่าง)</div>`}
                 <input id="mergeOldCustom" type="text" placeholder="หรือพิมพ์ชื่อเก่าเอง (กรณีต้องการรวมชื่อปัจจุบัน 2 ชื่อเข้าด้วยกัน)"
                   class="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white">
               </div>
