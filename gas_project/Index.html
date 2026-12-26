@@ -1985,7 +1985,10 @@
         ).join('');
     }
 
-    window.addEventListener('DOMContentLoaded', async () => {
+    let _appBooted = false;
+    async function bootWebApp_() {
+      if (_appBooted) return;
+      _appBooted = true;
       try {
         if (PRELOADED_INIT_INFO && Array.isArray(PRELOADED_INIT_INFO.staffList)) {
           // แสดงรายชื่อผู้ใช้งานทันทีใน 0.0 วินาทีโดยไม่ต้องยิง RPC รอบแรก!
@@ -2013,11 +2016,18 @@
         }
         showLoginView();
       } catch (err) {
-        Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
+        if (typeof Swal !== 'undefined') Swal.fire('เกิดข้อผิดพลาด', err.message, 'error');
+        else alert('เกิดข้อผิดพลาด: ' + (err && err.message ? err.message : err));
       } finally {
         hideLoader();
       }
-    });
+    }
+
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', bootWebApp_);
+    } else {
+      bootWebApp_();
+    }
 
     let _loginOtpChallengeId = '';
     let _loginOtpInterval = null;
