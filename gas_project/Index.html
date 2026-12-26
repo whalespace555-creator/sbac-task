@@ -5272,6 +5272,7 @@
 
         document.getElementById('dashboardView').classList.add('hidden');
         document.getElementById('reportView').classList.remove('hidden');
+        document.body.classList.add('printing-report');
         switchReportTab(initialTab || REPORT.activeTab || 'executive');
       } catch (err) {
         Swal.fire('เปิดศูนย์รายงานไม่สำเร็จ', err.message, 'error');
@@ -5283,6 +5284,7 @@
     function closeReportCenter() {
       document.getElementById('reportView').classList.add('hidden');
       document.getElementById('dashboardView').classList.remove('hidden');
+      document.body.classList.remove('printing-report');
     }
 
     function toIsoDateLocal(d) {
@@ -7037,7 +7039,7 @@
             </div>
             <div class="flex gap-1.5">
               <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">📥 Export Excel</button>
-              <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
+              <button type="button" onclick="printReportCenterPdf()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
             </div>
           </div>`;
 
@@ -8052,7 +8054,7 @@
                 <button type="button" onclick="setReportDatePreset('this_week')" class="${quickBtnCls('this_week')}">1 สัปดาห์</button>
                 <button type="button" onclick="setReportDatePreset('month')" class="${quickBtnCls('month')}">1 เดือน</button>
                 <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">📥 Export Excel ไทม์ชีต</button>
-                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
+                <button type="button" onclick="printReportCenterPdf()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold">🖨️ พิมพ์ / PDF</button>
               </div>
             </div>
             ${staffSectionsHtml || '<div class="p-8 text-center text-slate-400 text-sm">ไม่พบข้อมูลลงเวลาหรือบันทึกงานในช่วงวันที่เลือก</div>'}
@@ -8083,7 +8085,7 @@
               <div class="flex flex-wrap items-center gap-1.5">
                 <button type="button" onclick="exportOtSummaryCsv()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-sm">📥 Excel สรุปรายบุคคล</button>
                 <button type="button" onclick="exportActiveReportCsv()" class="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm">📥 Excel รายวัน</button>
-                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow-sm">🖨️ พิมพ์ / บันทึก PDF (ส่ง HR)</button>
+                <button type="button" onclick="printReportCenterPdf()" class="px-3 py-1.5 rounded-lg bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow-sm">🖨️ พิมพ์ / บันทึก PDF (ส่ง HR)</button>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-orange-200/70">
@@ -8280,7 +8282,6 @@
     function printReportCenterPdf() {
       document.body.classList.add('printing-report');
       window.print();
-      setTimeout(() => document.body.classList.remove('printing-report'), 500);
     }
 
     // -----------------------------------------------------------------------
