@@ -1852,7 +1852,11 @@ function sendRedFlagDigestNow(token) {
 /**
  * ดึงข้อมูลทั้งหมดสำหรับศูนย์รายงาน (รวมประวัติและรูปภาพแต่ละขั้นตอน)
  */
-function getReportData(token) {
+/**
+ * ข้อมูลศูนย์รายงาน ส่งเฉพาะช่วงวันที่ที่เลือก (yyyy-MM-dd, ว่าง = ไม่จำกัด)
+ * งานที่มีความเคลื่อนไหวในช่วงนั้นจะได้ Log ครบทั้งประวัติ เพราะการคิดชั่วโมงงานต้องใช้ตั้งแต่เริ่มจนจบ
+ */
+function getReportData(token, startDate, endDate) {
   requireAuth_(token, false);
   const settings = getSettingsMap_();
 
@@ -1872,7 +1876,42 @@ function getReportData(token) {
       is_hidden: isTrue_(t.is_hidden)
     }));
 
-  const logs = getSheetObjects_(SHEETS.TASK_LOGS).map(l => {
+  const startIso = String(startDate || '').slice(0, 10);
+  const endIso = String(endDate || '').slice(0, 10);
+  const hasRange = Boolean(startIso || endIso);
+  const inRange = ts => {
+    if (!hasRange) return true;
+    const day = String(ts || '').slice(0, 10);
+    return Boolean(day) && (!startIso || day >= startIso) && (!endIso || day <= endIso);
+  };
+
+  let logRows = getSheetObjects_(SHEETS.TASK_LOGS);
+  let isAttendanceNeeded = a => true;
+  if (hasRange) {
+    const activeTaskIds = {};
+    subTasks.forEach(t => {
+      if (inRange(t.updated_at) || inRange(t.created_at)) activeTaskIds[String(t.task_id)] = true;
+    });
+    logRows.forEach(l => { if (inRange(l.timestamp)) activeTaskIds[String(l.task_id)] = true; });
+    logRows = logRows.filter(l => inRange(l.timestamp) ||
+      (String(l.task_id) !== 'FINANCE' && activeTaskIds[String(l.task_id)]));
+
+    // เวลาเข้าออกงานต้องครอบคลุมตั้งแต่ Log แรกถึง Log สุดท้ายของงานที่เลือกด้วย
+    let firstDay = startIso;
+    let lastDay = endIso;
+    logRows.forEach(l => {
+      const day = String(l.timestamp || '').slice(0, 10);
+      if (!day) return;
+      if (firstDay && day < firstDay) firstDay = day;
+      if (lastDay && day > lastDay) lastDay = day;
+    });
+    isAttendanceNeeded = a => {
+      const day = String(a.timestamp || '').slice(0, 10);
+      return Boolean(day) && (!firstDay || day >= firstDay) && (!lastDay || day <= lastDay);
+    };
+  }
+
+  const logs = logRows.map(l => {
     let fileIds = [];
     let urls = [];
     try { fileIds = l.image_file_ids ? JSON.parse(l.image_file_ids) : []; } catch (e) {}
@@ -1897,7 +1936,7 @@ function getReportData(token) {
       pay_type: normalizePayType_(s.pay_type)
     }));
 
-  const attendance = getSheetObjects_(SHEETS.ATTENDANCE).map(a => ({
+  const attendance = getSheetObjects_(SHEETS.ATTENDANCE).filter(isAttendanceNeeded).map(a => ({
     ...a,
     thumbUrl: a.photo_file_id ? ('https://drive.google.com/thumbnail?id=' + a.photo_file_id + '&sz=w800') : '',
     viewUrl: a.photo_url || (a.photo_file_id ? ('https://drive.google.com/file/d/' + a.photo_file_id + '/view') : '')
@@ -1922,7 +1961,7 @@ function getReportData(token) {
         }));
     }
     if (ss.getSheetByName(SHEETS.ROUTINE_LOGS)) {
-      routineLogs = getSheetObjects_(SHEETS.ROUTINE_LOGS).map(l => {
+      routineLogs = getSheetObjects_(SHEETS.ROUTINE_LOGS).filter(l => inRange(l.work_date)).map(l => {
         let pUrls = [];
         try { pUrls = l.photo_urls ? JSON.parse(l.photo_urls) : []; } catch (e) {
           if (l.photo_urls) pUrls = [String(l.photo_urls)];
