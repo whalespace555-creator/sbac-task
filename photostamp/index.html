@@ -1371,7 +1371,8 @@
       MAX_PHOTOS: 10,
       MAX_EDGE_PX: 1280,
       JPEG_QUALITY: 0.75,
-      MAX_RETRIES: 3
+      MAX_RETRIES: 3,
+      PARALLEL_UPLOADS: 3
     };
 
     const BACKOFF_MS = [1000, 3000, 7000];
@@ -1493,6 +1494,8 @@
       uploading: false,
       activeBatch: null,
       refreshTimer: null,
+      refreshPending: false,
+      refreshRun: 0,
       authPromise: null,
       uiHydrated: false,
       hasRealData: false,
@@ -3089,12 +3092,16 @@
       if (!STATE.photos.length) return;
       STATE.refreshPending = true;
       clearTimeout(STATE.refreshTimer);
+      const run = ++STATE.refreshRun;
       STATE.refreshTimer = setTimeout(async () => {
         STATE.refreshTimer = null;
-        STATE.refreshPending = false;
         for (let i = 0; i < STATE.photos.length; i++) {
           await buildLivePreviewForPhoto(STATE.photos[i], i + 1);
+          // มีการแก้ไขใหม่กว่า หรือกดส่งแล้ว -> หยุดรอบนี้
+          if (run !== STATE.refreshRun) return;
         }
+        // ถือว่าลายน้ำล่าสุดครบทุกรูปเมื่อวาดจบทั้งรอบเท่านั้น
+        STATE.refreshPending = false;
       }, 220);
     }
 
@@ -3144,6 +3151,7 @@
       if (idx === -1) return;
       try { URL.revokeObjectURL(STATE.photos[idx].rawThumbUrl); } catch (e) { }
       try { if (STATE.photos[idx].stampedPreviewUrl) URL.revokeObjectURL(STATE.photos[idx].stampedPreviewUrl); } catch (e) { }
+      STATE.photos[idx].baseCanvas = null;
       STATE.photos.splice(idx, 1);
       renderThumbnails();
       updateSendButtonState();
@@ -3403,21 +3411,36 @@
       return `🏷️ ${STATE.selectedStatus || "อัปเดตงาน"}${jPart}`;
     }
 
-    async function renderStampedJpeg(photoObj, photoCode, refDate, addressText) {
-      if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) { } }
-
+    // ย่อภาพต้นฉบับครั้งเดียวต่อรูป แล้วใช้ซ้ำทุกครั้งที่ลายน้ำเปลี่ยน (ไม่ต้องเปิดไฟล์เต็มขนาดใหม่)
+    async function getBaseCanvas(photoObj) {
+      if (photoObj.baseCanvas) return photoObj.baseCanvas;
       const decoded = await decodeImageRespectingOrientation(photoObj.file);
       try {
         const maxEdge = Math.max(decoded.width, decoded.height);
         const scale = maxEdge > CONFIG.MAX_EDGE_PX ? (CONFIG.MAX_EDGE_PX / maxEdge) : 1;
-        const targetW = Math.max(1, Math.round(decoded.width * scale));
-        const targetH = Math.max(1, Math.round(decoded.height * scale));
+        const base = document.createElement("canvas");
+        base.width = Math.max(1, Math.round(decoded.width * scale));
+        base.height = Math.max(1, Math.round(decoded.height * scale));
+        base.getContext("2d").drawImage(decoded.source, 0, 0, base.width, base.height);
+        photoObj.baseCanvas = base;
+        return base;
+      } finally {
+        decoded.cleanup();
+      }
+    }
 
-        const canvas = document.createElement("canvas");
+    async function renderStampedJpeg(photoObj, photoCode, refDate, addressText) {
+      if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) { } }
+
+      const base = await getBaseCanvas(photoObj);
+      const targetW = base.width;
+      const targetH = base.height;
+      const canvas = document.createElement("canvas");
+      try {
         canvas.width = targetW;
         canvas.height = targetH;
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(decoded.source, 0, 0, targetW, targetH);
+        ctx.drawImage(base, 0, 0);
 
         // โหมดเบิกเงิน: ไม่ประทับลายน้ำบนภาพจากแกลเลอรี (กันบัง QR Code / สลิปโอนเงิน) เมื่อเปิดสวิตช์ไว้
         const skipWmEl = document.getElementById("finSkipGalleryWatermark");
@@ -3517,7 +3540,9 @@
         const base64 = await blobToBase64NoPrefix(blob);
         return { blob, base64, width: targetW, height: targetH, bytes: blob.size };
       } finally {
-        decoded.cleanup();
+        // คืนหน่วยความจำ Canvas ทันที (สำคัญบน iPhone)
+        canvas.width = 0;
+        canvas.height = 0;
       }
     }
 
@@ -3641,6 +3666,9 @@
         STATE.refreshTimer = null;
       }
       STATE.refreshPending = false;
+      STATE.refreshRun++;
+      // รอภาพที่กำลังวาดค้างอยู่ให้จบก่อน กันลายน้ำเก่าเขียนทับหลังล้างค่า
+      if (needsFreshRender) await Promise.all(STATE.photos.map(p => p.renderPromise));
 
       // ใช้พิกัดที่จับไว้ตั้งแต่เปิดหน้าแล้วทันที (ไม่บล็อกรอ GPS 15 วิ และไม่ยิง address ซ้ำ!)
       // ยกเว้นหาก GPS ยังอยู่ในสถานะ pending จริงๆ รอแค่ 200ms แล้วลุยส่งเลย
@@ -3817,14 +3845,12 @@
 
       document.getElementById("uploadHeading").textContent = total <= 1
         ? "📤 กำลังส่งภาพและบันทึกเข้าระบบ..."
-        : "📤 กำลังส่งภาพเข้าโฟลเดอร์งานหลักทีละรูป...";
+        : "📤 กำลังส่งภาพเข้าโฟลเดอร์งานหลัก...";
       let authExpired = false;
       let inlineCompleteResult = null;
 
-      for (let i = 0; i < total; i++) {
+      const uploadOne = async i => {
         const photo = STATE.photos[i];
-        if (photo.status === "ok") continue;
-
         const photoIndex = i + 1;
         const photoCode = `${batch.verificationCode}-${String(photoIndex).padStart(2, "0")}`;
         photo.status = "send";
@@ -3895,6 +3921,7 @@
           if (ok) {
             photo.status = "ok";
             photo.stampedData = null;
+            photo.baseCanvas = null;
             if (lastRes && lastRes.completed === true && lastRes.completeResult && lastRes.completeResult.ok) {
               inlineCompleteResult = lastRes.completeResult;
             }
@@ -3907,8 +3934,17 @@
           photo.errorMsg = procErr && procErr.message ? procErr.message : "ประมวลผลภาพไม่สำเร็จ";
         }
         renderUploadList();
-        if (authExpired) break;
-      }
+      };
+
+      // รูปแรกส่งเดี่ยว (สร้างโฟลเดอร์/งานหลักใหม่ครั้งเดียว) → รูปกลางส่งพร้อมกันหลายรูป → รูปสุดท้ายส่งเดี่ยวพร้อมบันทึกจบงาน
+      const queue = STATE.photos.map((p, i) => i).filter(i => STATE.photos[i].status !== "ok");
+      const lastIdx = queue.length > 1 ? queue.pop() : -1;
+      if (queue.length) await uploadOne(queue.shift());
+      const worker = async () => {
+        while (queue.length && !authExpired) await uploadOne(queue.shift());
+      };
+      await Promise.all(Array.from({ length: CONFIG.PARALLEL_UPLOADS }, worker));
+      if (lastIdx > -1 && !authExpired) await uploadOne(lastIdx);
 
       const failedCount = STATE.photos.filter(p => p.status !== "ok").length;
       if (failedCount === 0) {
