@@ -1311,13 +1311,16 @@
         LIFF_ID: "2013154371-cWUgcjJh",
         API_URL: "https://script.google.com/macros/s/AKfycbxH4Sk195VIRwxtGimnY3AGv1NdR7ZoiWw2IOGIO8gq2d2csGTIF2_lXD35saLqxy28/exec",
         DEFAULT_ORG_NAME: "งานอาคารสถานที่ SBAC",
-        DEFAULT_CODE_PREFIX: "SB"
+        DEFAULT_CODE_PREFIX: "SB",
+        // ส่งพร้อมกันได้เฉพาะบริษัทที่ Apps Script เป็นโค้ดที่อัปโหลดรูปนอกล็อกแล้ว
+        PARALLEL_UPLOADS: 3
       },
       spcsmarttask: {
         LIFF_ID: "2013245502-2tRkYXU8",
         API_URL: "https://script.google.com/macros/s/AKfycbzcpiRXQil48Mxvp7d83d_TRxGhLiab_x26Vt4Uz0X3Y67kJnY_hvaXbPuwam6a6oBJoA/exec",
         DEFAULT_ORG_NAME: "ส.พิชิต Smart Task",
         DEFAULT_CODE_PREFIX: "SPC"
+        // ยังส่งทีละรูป: เพิ่ม PARALLEL_UPLOADS: 3 หลังอัปเดต Apps Script ของ SPC แล้ว
       }
       // ตัวอย่างการเพิ่มบริษัทถัดไป (นำเครื่องหมาย /* */ ออก แล้วกรอก LIFF_ID และ API_URL ของบริษัทใหม่):
       /*
@@ -1372,7 +1375,8 @@
       MAX_EDGE_PX: 1280,
       JPEG_QUALITY: 0.75,
       MAX_RETRIES: 3,
-      PARALLEL_UPLOADS: 3
+      // จำนวนรูปที่ส่งพร้อมกัน: บริษัทที่ไม่ได้ตั้งค่าไว้จะส่งทีละรูป
+      PARALLEL_UPLOADS: Math.max(1, Number(ACTIVE_TENANT.PARALLEL_UPLOADS) || 1)
     };
 
     const BACKOFF_MS = [1000, 3000, 7000];
