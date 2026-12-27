@@ -66,6 +66,10 @@
         padding: 0 !important;
       }
 
+      #reportLayoutShell {
+        display: block !important;
+      }
+
       .avoid-break {
         break-inside: avoid;
         page-break-inside: avoid;
@@ -145,6 +149,89 @@
 
     #quickPrintSection {
       display: none !important;
+    }
+
+    /* Report Center Dual-Layout (Side Menu / Top Menu) & Toggle Switch */
+    .rpt-switch-track {
+      position: relative;
+      display: inline-block;
+      width: 34px;
+      height: 18px;
+      background-color: #cbd5e1;
+      border-radius: 9999px;
+      transition: background-color 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .rpt-switch-track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      background-color: #ffffff;
+      border-radius: 9999px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+      transition: transform 0.18s ease;
+    }
+
+    input:checked + .rpt-switch-track {
+      background-color: #2563eb;
+    }
+
+    input:checked + .rpt-switch-track::after {
+      transform: translateX(16px);
+    }
+
+    /* Default mobile/tablet (<1024px): always Top Menu so tables stay full width */
+    #rptSideMenu {
+      display: none;
+    }
+    #rptTopMenuWrap {
+      display: block;
+    }
+    #rptTopBackBtn {
+      display: inline-flex;
+    }
+    #rptSidePresetWrap {
+      display: none;
+    }
+    #rptTopPresetWrap {
+      display: flex;
+    }
+
+    @media (min-width: 1024px) {
+      #reportView[data-menu-layout="side"] #rptSideMenu {
+        display: block;
+      }
+      #reportView[data-menu-layout="side"] #rptTopMenuWrap {
+        display: none;
+      }
+      #reportView[data-menu-layout="side"] #rptTopBackBtn {
+        display: none;
+      }
+      #reportView[data-menu-layout="side"] #rptSidePresetWrap {
+        display: flex;
+      }
+      #reportView[data-menu-layout="side"] #rptTopPresetWrap {
+        display: none;
+      }
+      #reportView[data-menu-layout="top"] #rptSideMenu {
+        display: none;
+      }
+      #reportView[data-menu-layout="top"] #rptTopMenuWrap {
+        display: block;
+      }
+      #reportView[data-menu-layout="top"] #rptTopBackBtn {
+        display: inline-flex;
+      }
+      #reportView[data-menu-layout="top"] #rptSidePresetWrap {
+        display: none;
+      }
+      #reportView[data-menu-layout="top"] #rptTopPresetWrap {
+        display: flex;
+      }
     }
 
     .whale-brand-logo {
@@ -614,149 +701,208 @@
     </main>
 
     <!-- ===================================================================== -->
-    <!-- REPORT CENTER VIEW (DATE FILTER + 4 REPORTS + PHOTO GALLERY + PDF)    -->
+    <!-- REPORT CENTER VIEW (DUAL LAYOUT: SIDE MENU / TOP MENU + PDF / CSV)    -->
     <!-- ===================================================================== -->
-    <section id="reportView" class="hidden max-w-7xl w-full mx-auto px-4 py-5 flex-1 space-y-4">
-      <!-- Top Control Bar (Hidden when printing) -->
-      <div class="no-print bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div class="flex items-center gap-3">
-            <button onclick="closeReportCenter()"
-              class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition">←
-              กลับหน้ากระดานงาน</button>
-            <div>
-              <h2 class="text-lg font-bold text-slate-800">📊 ศูนย์รายงานและสรุปผลการดำเนินงาน</h2>
-              <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที
-              </p>
+    <section id="reportView" data-menu-layout="side" class="hidden max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-4 flex-1">
+      <div id="reportLayoutShell" class="flex flex-col lg:flex-row gap-4 items-start">
+
+        <!-- LEFT SIDEBAR MENU (Visible in Side Mode on >= 1024px, hidden when printing) -->
+        <aside id="rptSideMenu" class="no-print w-64 shrink-0 lg:sticky lg:top-20">
+          <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-3 space-y-3">
+            <button type="button" onclick="closeReportCenter()"
+              class="w-full inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+              กลับหน้ากระดานงาน
+            </button>
+
+            <div class="flex items-center gap-2.5 px-1 pb-2.5 border-b border-slate-100">
+              <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-bold text-slate-900 leading-tight">ศูนย์รายงาน</div>
+                <div id="rptSideOrgName" class="text-[11px] text-slate-500 truncate">งานอาคารสถานที่</div>
+              </div>
+            </div>
+
+            <!-- 4 Pastel Category Groups (rendered by JS) -->
+            <div id="rptSideMenuGroups" class="space-y-2.5"></div>
+          </div>
+        </aside>
+
+        <!-- MAIN REPORT COLUMN -->
+        <div class="flex-1 min-w-0 w-full space-y-3.5">
+
+          <!-- TOP CONTROL HEADER + OPTIONAL TOP MENU (Hidden when printing) -->
+          <div id="rptHeaderCard" class="no-print bg-white rounded-2xl p-4 shadow-sm border border-slate-200/90 space-y-3.5">
+            <!-- Row 1: Back (Top mode) + Breadcrumb/Title + Switches + Layout Switcher + Export/Print -->
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 space-y-0.5">
+                <button id="rptTopBackBtn" type="button" onclick="closeReportCenter()"
+                  class="items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 mb-1 transition">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+                  กลับหน้ากระดานงาน
+                </button>
+                <div id="rptBreadcrumbRow" class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                  <span>ศูนย์รายงานและสรุปผลการดำเนินงาน</span>
+                  <span id="rptCategoryBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>ภาพรวม
+                  </span>
+                </div>
+                <h2 id="rptHeaderTitle" class="text-xl font-bold text-slate-900 leading-tight">สรุปผู้บริหาร</h2>
+                <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที</p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <!-- Sleek Toggle Switches Pill Container -->
+                <div class="inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/90">
+                  <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                    <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()" class="sr-only">
+                    <span class="rpt-switch-track"></span>
+                    <span>แสดงภาพในตาราง/PDF</span>
+                  </label>
+                  <label title="หักช่วงเวลาที่ใบงานค้างสถานะ รออะไหล่ / ติดปัญหา / รอตัดสินใจ ออกจากชั่วโมงทำงานจริงของช่าง"
+                    class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                    <input id="rptExcludeWait" type="checkbox" checked onchange="renderActiveReport()" class="sr-only">
+                    <span class="rpt-switch-track"></span>
+                    <span>หักเวลารออะไหล่/ติดปัญหา</span>
+                  </label>
+                </div>
+
+                <!-- Wireframe Layout Switcher (Side Menu / Top Menu) — Desktop >= 1024px -->
+                <div class="hidden lg:inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200" role="group" aria-label="เลือกรูปแบบเมนูรายงาน">
+                  <button type="button" id="rptLayoutBtn-side" onclick="setReportMenuLayout('side')"
+                    title="เมนูด้านข้าง (Side Menu)"
+                    class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-700 bg-white shadow-sm transition">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="5.5" y="5.5" width="4.5" height="13" rx="1" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                  <button type="button" id="rptLayoutBtn-top" onclick="setReportMenuLayout('top')"
+                    title="เมนูด้านบน (Top Menu)"
+                    class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 transition">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="5.5" y="5.5" width="13" height="4.5" rx="1" fill="currentColor" stroke="none"/></svg>
+                  </button>
+                </div>
+
+                <!-- Export Excel & Print PDF -->
+                <button type="button" onclick="exportActiveReportCsv()"
+                  class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-300 hover:border-emerald-400 text-xs font-semibold shadow-sm transition">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/></svg>
+                  Excel (CSV)
+                </button>
+                <button type="button" onclick="printReportCenterPdf()"
+                  class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  พิมพ์ / PDF
+                </button>
+              </div>
+            </div>
+
+            <!-- TOP HORIZONTAL 4-GROUP MENU (Shown in Top Mode & Mobile/Tablet) -->
+            <div id="rptTopMenuWrap" class="pt-1 border-t border-slate-100">
+              <div id="rptTopMenuGroups" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <!-- UNIFIED FILTER BAR -->
+            <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+              <!-- Left: Date Preset (Side Dropdown OR Top Pills + More) + Custom Dates -->
+              <div class="flex flex-wrap items-center gap-2">
+                <!-- Side Mode: Compact Preset Select -->
+                <div id="rptSidePresetWrap" class="items-center gap-1.5">
+                  <select id="rptPresetSelect" onchange="if(this.value!=='custom') setReportDatePreset(this.value);"
+                    class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none">
+                    <option value="all">ช่วงเวลา: ทั้งหมด</option>
+                    <option value="today">ช่วงเวลา: วันนี้</option>
+                    <option value="3days">ช่วงเวลา: 3 วันล่าสุด</option>
+                    <option value="this_week">ช่วงเวลา: สัปดาห์นี้</option>
+                    <option value="last_week">ช่วงเวลา: สัปดาห์ที่แล้ว</option>
+                    <option value="week">ช่วงเวลา: 7 วันล่าสุด</option>
+                    <option value="month">ช่วงเวลา: เดือนนี้</option>
+                    <option value="last_month">ช่วงเวลา: เดือนที่แล้ว</option>
+                    <option value="year">ช่วงเวลา: ปีนี้</option>
+                    <option value="custom">ช่วงเวลา: กำหนดเอง</option>
+                  </select>
+                </div>
+
+                <!-- Top Mode: 5 Primary Pills + More Dropdown -->
+                <div id="rptTopPresetWrap" class="flex-wrap items-center gap-1">
+                  <button type="button" data-preset="all" onclick="setReportDatePreset('all')"
+                    class="rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition">ทั้งหมด</button>
+                  <button type="button" data-preset="today" onclick="setReportDatePreset('today')"
+                    class="rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">วันนี้</button>
+                  <button type="button" data-preset="week" onclick="setReportDatePreset('week')"
+                    class="rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">7 วันล่าสุด</button>
+                  <button type="button" data-preset="this_week" onclick="setReportDatePreset('this_week')"
+                    class="rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">สัปดาห์นี้</button>
+                  <button type="button" data-preset="month" onclick="setReportDatePreset('month')"
+                    class="rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">เดือนนี้</button>
+                  <select id="rptMorePresetSelect" onchange="if(this.value) setReportDatePreset(this.value);"
+                    class="rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 px-2 py-1.5 text-xs font-semibold outline-none cursor-pointer">
+                    <option value="">เพิ่มเติม</option>
+                    <option value="3days">3 วันล่าสุด</option>
+                    <option value="last_week">สัปดาห์ที่แล้ว</option>
+                    <option value="last_month">เดือนที่แล้ว</option>
+                    <option value="year">ปีนี้</option>
+                  </select>
+                </div>
+
+                <!-- Custom Date Range -->
+                <div class="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50/70 text-xs">
+                  <span class="text-slate-500 font-medium inline-flex items-center gap-1">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    กำหนดเอง
+                  </span>
+                  <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()"
+                    class="rounded-lg border border-slate-200 px-2 py-0.5 text-xs bg-white text-slate-700">
+                  <span class="text-slate-400">–</span>
+                  <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()"
+                    class="rounded-lg border border-slate-200 px-2 py-0.5 text-xs bg-white text-slate-700">
+                </div>
+              </div>
+
+              <!-- Right: Main Task & Staff Filters -->
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex items-center gap-1.5 text-xs">
+                  <span class="text-slate-500 hidden sm:inline">งานหลัก</span>
+                  <select id="rptFilterMain" onchange="renderActiveReport()"
+                    class="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white text-slate-700 max-w-[190px]">
+                    <option value="">ทุกงานหลัก</option>
+                  </select>
+                </div>
+                <div class="inline-flex items-center gap-1.5 text-xs">
+                  <span class="text-slate-500 hidden sm:inline">ผู้รับผิดชอบ</span>
+                  <select id="rptFilterStaff" onchange="renderActiveReport()"
+                    class="rounded-xl border border-slate-300 px-2.5 py-1.5 text-xs font-medium bg-white text-slate-700 max-w-[170px]">
+                    <option value="">ผู้รับผิดชอบทั้งหมด</option>
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <label
-              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800 cursor-pointer">
-              <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()"
-                class="w-4 h-4 accent-blue-700">
-              📷 แสดงภาพในตาราง/PDF
-            </label>
-            <label title="หักช่วงเวลาที่ใบงานค้างสถานะ รออะไหล่ / ติดปัญหา / รอตัดสินใจ ออกจากชั่วโมงทำงานจริงของช่าง"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 cursor-pointer">
-              <input id="rptExcludeWait" type="checkbox" checked onchange="renderActiveReport()"
-                class="w-4 h-4 accent-amber-600">
-              ⏸️ หักเวลารออะไหล่/ติดปัญหา
-            </label>
-            <button onclick="exportActiveReportCsv()"
-              class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow transition">
-              📥 Excel (CSV)
-            </button>
-            <button onclick="printReportCenterPdf()"
-              class="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs sm:text-sm font-semibold shadow transition">
-              🖨️ พิมพ์ / PDF
-            </button>
-          </div>
-        </div>
 
-        <!-- Date Range Presets + Custom Date Picker -->
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-xs font-semibold text-slate-600 mr-1">📅 ช่วงเวลา:</span>
-          <button type="button" data-preset="all" onclick="setReportDatePreset('all')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white">ทั้งหมด</button>
-          <button type="button" data-preset="today" onclick="setReportDatePreset('today')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">วันนี้</button>
-          <button type="button" data-preset="3days" onclick="setReportDatePreset('3days')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">3
-            วันล่าสุด</button>
-          <button type="button" data-preset="this_week" onclick="setReportDatePreset('this_week')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">สัปดาห์นี้</button>
-          <button type="button" data-preset="last_week" onclick="setReportDatePreset('last_week')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">สัปดาห์ที่แล้ว</button>
-          <button type="button" data-preset="week" onclick="setReportDatePreset('week')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">7
-            วันล่าสุด</button>
-          <button type="button" data-preset="month" onclick="setReportDatePreset('month')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนนี้</button>
-          <button type="button" data-preset="last_month" onclick="setReportDatePreset('last_month')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">เดือนที่แล้ว</button>
-          <button type="button" data-preset="year" onclick="setReportDatePreset('year')"
-            class="rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100">ปีนี้</button>
-
-          <div class="flex flex-wrap items-center gap-1.5 ml-auto">
-            <span class="text-xs text-slate-500">กำหนดเอง:</span>
-            <input id="rptStartDate" type="date" onchange="onCustomReportDateChange()"
-              class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
-            <span class="text-xs text-slate-400">ถึง</span>
-            <input id="rptEndDate" type="date" onchange="onCustomReportDateChange()"
-              class="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white">
-          </div>
-        </div>
-
-        <!-- Secondary Filters & Report Tabs -->
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div class="flex flex-wrap gap-1.5">
-            <button onclick="switchReportTab('executive')" id="rptTabBtn-executive"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-900 text-white">👔 1. สรุปผู้บริหาร</button>
-            <button onclick="switchReportTab('summary')" id="rptTabBtn-summary"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📂 2.
-              วิเคราะห์งานหลัก</button>
-            <button onclick="switchReportTab('staff')" id="rptTabBtn-staff"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">⏱️ 3.
-              ชั่วโมงทำงาน & ผลงานช่าง</button>
-            <button onclick="switchReportTab('routine')" id="rptTabBtn-routine"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🔁 4.
-              งานประจำ</button>
-            <button onclick="switchReportTab('detail')" id="rptTabBtn-detail"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">📋 5.
-              รายการงาน & ภาพ</button>
-            <button onclick="switchReportTab('issues')" id="rptTabBtn-issues"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🚨 6.
-              งานค้าง / ติดปัญหา</button>
-            <button onclick="switchReportTab('finance')" id="rptTabBtn-finance"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">💰 7.
-              เบิกเงิน / เติมน้ำมัน</button>
-            <button onclick="switchReportTab('attendance')" id="rptTabBtn-attendance"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">🕒 8.
-              ลงเวลา & OT</button>
-            <button onclick="switchReportTab('weekly')" id="rptTabBtn-weekly"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100">🗓️
-              9.
-              สรุปรายสัปดาห์ (Infographic)</button>
-            <button onclick="switchReportTab('fleet')" id="rptTabBtn-fleet"
-              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100">⛽
-              10. น้ำมัน &amp; เที่ยววิ่งรถ</button>
-          </div>
-          <div class="flex gap-2">
-            <select id="rptFilterMain" onchange="renderActiveReport()"
-              class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
-              <option value="">ทุกงานหลัก</option>
-            </select>
-            <select id="rptFilterStaff" onchange="renderActiveReport()"
-              class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
-              <option value="">ผู้รับผิดชอบทั้งหมด</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- Printable Report Container -->
-      <div id="reportPrintableArea" class="bg-white rounded-xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
-        <!-- Document Header (Visible on Screen & PDF) -->
-        <div class="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-          <div class="min-w-0 flex-1">
-            <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่
+          <!-- Printable Report Container -->
+          <div id="reportPrintableArea" class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200/90 space-y-4">
+            <!-- Document Header (Visible on Screen & PDF) -->
+            <div class="border-b-2 border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div id="rptDocOrg" class="text-xs font-semibold text-blue-800 uppercase tracking-wide">งานอาคารสถานที่
+                </div>
+                <h3 id="rptDocTitle" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
+                  รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
+                <p id="rptDocPeriod" class="text-xs text-slate-600 mt-0.5">ช่วงเวลา: ข้อมูลทั้งหมด</p>
+              </div>
+              <div class="text-[11px] text-slate-500 sm:text-right shrink-0 whitespace-nowrap">
+                <div id="rptDocPrintedAt">วันที่ออกรายงาน: -</div>
+                <div id="rptDocPrintedBy">ผู้ออกรายงาน: -</div>
+              </div>
             </div>
-            <h3 id="rptDocTitle" class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
-              รายงานสรุปความคืบหน้าแยกตามงานหลัก</h3>
-            <p id="rptDocPeriod" class="text-xs text-slate-600 mt-0.5">ช่วงเวลา: ข้อมูลทั้งหมด</p>
-          </div>
-          <div class="text-[11px] text-slate-500 sm:text-right shrink-0 whitespace-nowrap">
-            <div id="rptDocPrintedAt">วันที่ออกรายงาน: -</div>
-            <div id="rptDocPrintedBy">ผู้ออกรายงาน: -</div>
+
+            <!-- Report Summary KPI Strip -->
+            <div id="rptKpiStrip" class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center"></div>
+
+            <!-- Active Report Table / Content -->
+            <div id="rptContentBody" class="overflow-x-auto"></div>
           </div>
         </div>
-
-        <!-- Report Summary KPI Strip -->
-        <div id="rptKpiStrip" class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center"></div>
-
-        <!-- Active Report Table / Content -->
-        <div id="rptContentBody" class="overflow-x-auto"></div>
       </div>
     </section>
 
@@ -1976,6 +2122,7 @@
       STATE.orgName = initInfo.orgName;
       STATE.otpEnabled = Boolean(initInfo.otpEnabled);
       STATE.projectsEnabled = Boolean(initInfo.projectsEnabled);
+      STATE.fleetEnabled = Boolean(initInfo.fleetEnabled);
       STATE.bridgeEnabled = Boolean(initInfo.bridgeEnabled);
       document.getElementById('loginOrgName').textContent = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
       document.title = initInfo.orgName || 'ระบบบันทึกและติดตามงาน';
@@ -4090,7 +4237,12 @@
           STATE.orgName = newOrgName;
           document.getElementById('navOrgName').textContent = newOrgName;
           document.getElementById('loginOrgName').textContent = newOrgName;
+          const sideOrg = document.getElementById('rptSideOrgName');
+          if (sideOrg) sideOrg.textContent = newOrgName;
           document.title = newOrgName;
+        }
+        if (document.getElementById('setEnableFleet')) {
+          STATE.fleetEnabled = Boolean(document.getElementById('setEnableFleet').checked);
         }
         Swal.fire({ icon: 'success', title: 'บันทึกการตั้งค่าเรียบร้อย', timer: 1500, showConfirmButton: false });
       } catch (err) {
@@ -5268,8 +5420,257 @@
       lifecycleTaskIds: [],
       lifecycleMultiOpen: false,
       lifecycleSearch: '',
+      menuLayout: (function () {
+        try { return localStorage.getItem('REPORT_MENU_LAYOUT') === 'top' ? 'top' : 'side'; } catch (e) { return 'side'; }
+      })(),
       csvExport: { filename: 'report.csv', headers: [], rows: [] }
     };
+
+    const REPORT_MENU_THEMES = {
+      emerald: {
+        card: 'bg-emerald-50/75 border border-emerald-200/80',
+        dot: 'bg-emerald-500',
+        heading: 'text-emerald-800',
+        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        activeBtn: 'bg-emerald-600 text-white shadow-sm',
+        idleBtn: 'text-slate-700 hover:bg-emerald-100/70 hover:text-emerald-950'
+      },
+      rose: {
+        card: 'bg-rose-50/75 border border-rose-200/80',
+        dot: 'bg-rose-500',
+        heading: 'text-rose-800',
+        badge: 'bg-rose-50 text-rose-700 border-rose-200',
+        activeBtn: 'bg-rose-600 text-white shadow-sm',
+        idleBtn: 'text-slate-700 hover:bg-rose-100/70 hover:text-rose-950'
+      },
+      sky: {
+        card: 'bg-sky-50/75 border border-sky-200/80',
+        dot: 'bg-sky-500',
+        heading: 'text-sky-800',
+        badge: 'bg-sky-50 text-sky-700 border-sky-200',
+        activeBtn: 'bg-sky-600 text-white shadow-sm',
+        idleBtn: 'text-slate-700 hover:bg-sky-100/70 hover:text-sky-950'
+      },
+      amber: {
+        card: 'bg-amber-50/75 border border-amber-200/80',
+        dot: 'bg-amber-500',
+        heading: 'text-amber-800',
+        badge: 'bg-amber-50 text-amber-800 border-amber-200',
+        activeBtn: 'bg-amber-600 text-white shadow-sm',
+        idleBtn: 'text-slate-700 hover:bg-amber-100/70 hover:text-amber-950'
+      }
+    };
+
+    const REPORT_MENU_GROUPS = [
+      {
+        id: 'overview',
+        label: 'ภาพรวม',
+        theme: 'emerald',
+        items: [
+          {
+            id: 'executive',
+            label: 'สรุปผู้บริหาร',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>'
+          },
+          {
+            id: 'weekly',
+            label: 'สรุปรายสัปดาห์ (Infographic)',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>'
+          }
+        ]
+      },
+      {
+        id: 'progress',
+        label: 'ความก้าวหน้าของงาน',
+        theme: 'rose',
+        items: [
+          {
+            id: 'summary',
+            label: 'วิเคราะห์งานหลัก',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>'
+          },
+          {
+            id: 'detail',
+            label: 'รายการงาน & ภาพ',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
+          },
+          {
+            id: 'issues',
+            label: 'งานค้าง / ติดปัญหา',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+          },
+          {
+            id: 'routine',
+            label: 'งานประจำ',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>'
+          }
+        ]
+      },
+      {
+        id: 'team',
+        label: 'ทีมงานและเวลา',
+        theme: 'sky',
+        items: [
+          {
+            id: 'staff',
+            label: 'ชั่วโมงทำงาน & ผลงานช่าง',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>'
+          },
+          {
+            id: 'attendance',
+            label: 'ลงเวลา & OT',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+          }
+        ]
+      },
+      {
+        id: 'cost',
+        label: 'ค่าใช้จ่ายและรถ',
+        labelNoFleet: 'ค่าใช้จ่าย / เบิกเงิน',
+        theme: 'amber',
+        items: [
+          {
+            id: 'finance',
+            label: 'เบิกเงิน / เติมน้ำมัน',
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>'
+          },
+          {
+            id: 'fleet',
+            label: 'น้ำมัน & เที่ยววิ่งรถ',
+            fleetOnly: true,
+            icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13" rx="1"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>'
+          }
+        ]
+      }
+    ];
+
+    function setReportMenuLayout(layout) {
+      const mode = layout === 'top' ? 'top' : 'side';
+      REPORT.menuLayout = mode;
+      try { localStorage.setItem('REPORT_MENU_LAYOUT', mode); } catch (e) {}
+      const rv = document.getElementById('reportView');
+      if (rv) rv.setAttribute('data-menu-layout', mode);
+
+      const btnSide = document.getElementById('rptLayoutBtn-side');
+      const btnTop = document.getElementById('rptLayoutBtn-top');
+      const activeCls = 'inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-700 bg-white shadow-sm transition';
+      const idleCls = 'inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 transition';
+      if (btnSide) btnSide.className = mode === 'side' ? activeCls : idleCls;
+      if (btnTop) btnTop.className = mode === 'top' ? activeCls : idleCls;
+
+      renderReportMenuChrome();
+    }
+
+    function renderReportMenuChrome() {
+      const fleetOn = Boolean(STATE.fleetEnabled);
+      const sideOrg = document.getElementById('rptSideOrgName');
+      if (sideOrg) sideOrg.textContent = STATE.orgName || 'งานอาคารสถานที่';
+
+      let activeGroup = REPORT_MENU_GROUPS[0];
+      let activeItem = REPORT_MENU_GROUPS[0].items[0];
+      REPORT_MENU_GROUPS.forEach(g => {
+        g.items.forEach(it => {
+          if (it.id === REPORT.activeTab) {
+            activeGroup = g;
+            activeItem = it;
+          }
+        });
+      });
+
+      // 1) Side Menu 4 Pastel Cards
+      const sideEl = document.getElementById('rptSideMenuGroups');
+      if (sideEl) {
+        sideEl.innerHTML = REPORT_MENU_GROUPS.map(g => {
+          const th = REPORT_MENU_THEMES[g.theme] || REPORT_MENU_THEMES.emerald;
+          const visibleItems = g.items.filter(it => !it.fleetOnly || fleetOn);
+          if (!visibleItems.length) return '';
+          const grpTitle = (!fleetOn && g.labelNoFleet) ? g.labelNoFleet : g.label;
+          const btnsHtml = visibleItems.map(it => {
+            const isAct = it.id === REPORT.activeTab;
+            return `
+              <button type="button" id="rptSideBtn-${it.id}" onclick="switchReportTab('${it.id}')"
+                class="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold text-left transition ${isAct ? th.activeBtn : th.idleBtn}">
+                <span class="shrink-0 opacity-90">${it.icon}</span>
+                <span class="truncate">${escapeHtml(it.label)}</span>
+              </button>`;
+          }).join('');
+          return `
+            <div class="rounded-xl p-2 ${th.card} space-y-1">
+              <div class="flex items-center gap-1.5 px-1.5 pb-0.5 text-[11px] font-bold ${th.heading}">
+                <span class="w-1.5 h-1.5 rounded-full ${th.dot}"></span>
+                <span>${escapeHtml(grpTitle)}</span>
+              </div>
+              <div class="space-y-0.5">${btnsHtml}</div>
+            </div>`;
+        }).join('');
+      }
+
+      // 2) Top Menu 4 Pastel Cards (Horizontal)
+      const topEl = document.getElementById('rptTopMenuGroups');
+      if (topEl) {
+        topEl.innerHTML = REPORT_MENU_GROUPS.map(g => {
+          const th = REPORT_MENU_THEMES[g.theme] || REPORT_MENU_THEMES.emerald;
+          const visibleItems = g.items.filter(it => !it.fleetOnly || fleetOn);
+          if (!visibleItems.length) return '';
+          const grpTitle = (!fleetOn && g.labelNoFleet) ? g.labelNoFleet : g.label;
+          const btnsHtml = visibleItems.map(it => {
+            const isAct = it.id === REPORT.activeTab;
+            return `
+              <button type="button" id="rptTopBtn-${it.id}" onclick="switchReportTab('${it.id}')"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${isAct ? th.activeBtn : th.idleBtn}">
+                <span class="shrink-0 opacity-85">${it.icon}</span>
+                <span>${escapeHtml(it.label)}</span>
+              </button>`;
+          }).join('');
+          return `
+            <div class="rounded-xl px-2.5 py-2 ${th.card} flex flex-col gap-1.5">
+              <div class="flex items-center gap-1.5 px-0.5 text-[11px] font-bold ${th.heading}">
+                <span class="w-1.5 h-1.5 rounded-full ${th.dot}"></span>
+                <span>${escapeHtml(grpTitle)}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">${btnsHtml}</div>
+            </div>`;
+        }).join('');
+      }
+
+      // 3) Header Title & Category Pill Badge
+      const thAct = REPORT_MENU_THEMES[activeGroup.theme] || REPORT_MENU_THEMES.emerald;
+      const grpLabel = (!fleetOn && activeGroup.labelNoFleet) ? activeGroup.labelNoFleet : activeGroup.label;
+      const catBadge = document.getElementById('rptCategoryBadge');
+      if (catBadge) {
+        catBadge.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${thAct.badge}`;
+        catBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${thAct.dot}"></span>${escapeHtml(grpLabel)}`;
+      }
+      const headerTitle = document.getElementById('rptHeaderTitle');
+      const bcRow = document.getElementById('rptBreadcrumbRow');
+      const isTopLayout = REPORT.menuLayout === 'top';
+      if (headerTitle) {
+        headerTitle.textContent = isTopLayout ? 'ศูนย์รายงานและสรุปผลการดำเนินงาน' : activeItem.label;
+      }
+      if (bcRow) {
+        bcRow.classList.toggle('hidden', isTopLayout);
+      }
+    }
+
+    function syncReportPresetControls(preset) {
+      const sel = document.getElementById('rptPresetSelect');
+      if (sel) sel.value = preset || 'all';
+      const extraPresets = ['3days', 'last_week', 'last_month', 'year'];
+      const moreSel = document.getElementById('rptMorePresetSelect');
+      if (moreSel) {
+        const isExtra = extraPresets.includes(preset);
+        moreSel.value = isExtra ? preset : '';
+        moreSel.className = isExtra
+          ? 'rounded-lg border border-slate-900 bg-slate-900 text-white px-2 py-1.5 text-xs font-semibold outline-none cursor-pointer'
+          : 'rounded-lg border border-blue-200 bg-blue-50/70 text-blue-700 px-2 py-1.5 text-xs font-semibold outline-none cursor-pointer';
+      }
+      document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
+        const active = btn.dataset.preset === preset;
+        btn.className = active
+          ? 'rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-white transition'
+          : 'rpt-preset-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition';
+      });
+    }
 
     async function openReportCenter(initialTab, forceRefresh) {
       try {
@@ -5303,6 +5704,8 @@
         const qpSec = document.getElementById('quickPrintSection');
         if (qpSec) qpSec.classList.remove('quick-print-active');
         document.body.classList.add('printing-report');
+        setReportMenuLayout(REPORT.menuLayout || 'side');
+        syncReportPresetControls(REPORT.preset || 'all');
         switchReportTab(initialTab || REPORT.activeTab || 'executive');
       } catch (err) {
         Swal.fire('เปิดศูนย์รายงานไม่สำเร็จ', err.message, 'error');
@@ -5373,12 +5776,7 @@
       document.getElementById('rptStartDate').value = start;
       document.getElementById('rptEndDate').value = end;
 
-      document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
-        const active = btn.dataset.preset === preset;
-        btn.className = active
-          ? 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-blue-700 bg-blue-700 text-white'
-          : 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
-      });
+      syncReportPresetControls(preset);
       renderActiveReport();
     }
 
@@ -5386,26 +5784,16 @@
       REPORT.preset = 'custom';
       REPORT.startDate = document.getElementById('rptStartDate').value;
       REPORT.endDate = document.getElementById('rptEndDate').value;
-      document.querySelectorAll('.rpt-preset-btn').forEach(btn => {
-        btn.className = 'rpt-preset-btn px-2.5 py-1 rounded-full text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-100';
-      });
+      syncReportPresetControls('custom');
       renderActiveReport();
     }
 
     function switchReportTab(tab) {
       const validTabs = ['executive', 'summary', 'staff', 'routine', 'detail', 'issues', 'finance', 'attendance', 'weekly', 'fleet'];
-      REPORT.activeTab = validTabs.includes(tab) ? tab : 'executive';
-      validTabs.forEach(t => {
-        const btn = document.getElementById('rptTabBtn-' + t);
-        if (!btn) return;
-        btn.className = t === REPORT.activeTab
-          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-900 text-white shadow-sm'
-          : (t === 'weekly'
-            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100'
-            : (t === 'fleet'
-              ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
-              : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200'));
-      });
+      let target = validTabs.includes(tab) ? tab : 'executive';
+      if (target === 'fleet' && !STATE.fleetEnabled) target = 'executive';
+      REPORT.activeTab = target;
+      renderReportMenuChrome();
       renderActiveReport();
     }
 
