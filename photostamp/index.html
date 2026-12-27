@@ -1798,20 +1798,22 @@
       document.getElementById("orgBadge").textContent = STATE.orgName;
       document.title = `ถ่ายภาพประทับตรา & ส่งงาน — ${STATE.orgName}`;
       const uRole = String((STATE.staff && STATE.staff.role) || "STAFF").toUpperCase();
-      const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : (uRole === "DRIVER" ? "คนขับรถ" : "ช่าง")));
+      const roleLabel = uRole === "ADMIN" ? "Admin" : (uRole === "SUPERVISOR" ? "หัวหน้างาน" : (uRole === "HOUSEKEEPER" ? "แม่บ้าน" : (uRole === "DRIVER" ? "คนขับรถ" : (uRole === "EMPLOYEE" ? "พนักงานประจำ" : "ช่าง"))));
       document.getElementById("staffLabel").textContent = `👤 ${STATE.staff.staffName} (${roleLabel})`;
 
-      // ปรับหน้าตาแท็บสำหรับตำแหน่งแม่บ้านและคนขับรถ
+      // ปรับหน้าตาแท็บสำหรับตำแหน่งแม่บ้าน, คนขับรถ และพนักงานประจำ (EMPLOYEE: แจ้งซ่อม / ลงเวลา / เบิกเงิน)
       const isHk = (uRole === "HOUSEKEEPER");
       const isDrv = (uRole === "DRIVER");
+      const isEmp = (uRole === "EMPLOYEE");
       document.querySelectorAll(".mode-tab").forEach(btn => {
         const m = btn.dataset.mode;
         if (isHk && (m === "PROGRESS" || m === "FINANCE")) btn.classList.add("hidden");
+        else if (isEmp && (m === "PROGRESS" || m === "ROUTINE" || m === "PLAN")) btn.classList.add("hidden");
         else if (isDrv && m === "ROUTINE") btn.classList.add("hidden");
         else btn.classList.remove("hidden");
       });
       const njTabBtn = document.getElementById("tabBtnNewJob");
-      if (njTabBtn) njTabBtn.innerHTML = isHk ? "🚨<br>แจ้งซ่อม" : "🆕<br>เปิดงานใหม่";
+      if (njTabBtn) njTabBtn.innerHTML = (isHk || isEmp) ? "🚨<br>แจ้งซ่อม" : "🆕<br>เปิดงานใหม่";
 
       // ตั้งค่าตัวกรองงานตามสิทธิ์: ช่างเห็นเฉพาะงานของตัวเอง / หัวหน้างานสลับ "งานของฉัน" กับ "งานทั้งหมด" ได้
       const sup = isSupOrAdmin();
@@ -1869,7 +1871,9 @@
       }
 
       if (preserve) {
-        STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE" || prevMode === "PLAN")) ? "ROUTINE" : prevMode;
+        STATE.mode = (isHk && (prevMode === "PROGRESS" || prevMode === "FINANCE" || prevMode === "PLAN"))
+          ? "ROUTINE"
+          : ((isEmp && (prevMode === "PROGRESS" || prevMode === "ROUTINE" || prevMode === "PLAN")) ? "ATTENDANCE" : prevMode);
         // ตรวจสอบว่าสถานะที่เลือกไว้ยังได้รับอนุญาตตามสิทธิ์จริงหรือไม่
         const activeProgBtns = getActiveProgressButtons();
         const allowedList = STATE.mode === "PROGRESS"
@@ -1902,10 +1906,13 @@
       } else {
         const requestedTab = resolveRequestedTab();
         const targetTab = (keepActiveTab && prevMode) ? prevMode : requestedTab;
-        if (targetTab && !(isHk && (targetTab === "PROGRESS" || targetTab === "FINANCE" || targetTab === "PLAN"))) {
+        const empBlocked = isEmp && (targetTab === "PROGRESS" || targetTab === "ROUTINE" || targetTab === "PLAN");
+        if (targetTab && !(isHk && (targetTab === "PROGRESS" || targetTab === "FINANCE" || targetTab === "PLAN")) && !empBlocked) {
           switchMode(targetTab);
         } else if (isHk) {
           switchMode("ROUTINE");
+        } else if (isEmp) {
+          switchMode("ATTENDANCE");
         } else {
           renderStatusButtons();
         }
@@ -2863,13 +2870,16 @@
         tmWrap.classList.add("hidden");
       }
 
-      document.getElementById("njStaffChips").innerHTML = STATE.staffList.map((s, i) => {
-        const pos = STATE.njAssignees.indexOf(s.name);
-        const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");
-        const dot = s.workload === 0 ? "🟢" : (s.workload <= 3 ? "🟡" : "🔴");
-        const drvTag = String(s.role || "").toUpperCase() === "DRIVER" ? "🚚" : "";
-        return `<button type="button" class="chip-btn ${cls}" onclick="toggleNjStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${drvTag}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
-      }).join("");
+      document.getElementById("njStaffChips").innerHTML = STATE.staffList
+        .map((s, i) => ({ s, i }))
+        .filter(({ s }) => String(s.role || "").toUpperCase() !== "EMPLOYEE")
+        .map(({ s, i }) => {
+          const pos = STATE.njAssignees.indexOf(s.name);
+          const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");
+          const dot = s.workload === 0 ? "🟢" : (s.workload <= 3 ? "🟡" : "🔴");
+          const drvTag = String(s.role || "").toUpperCase() === "DRIVER" ? "🚚" : "";
+          return `<button type="button" class="chip-btn ${cls}" onclick="toggleNjStaff(${i})">${pos === 0 ? "⭐ " : (pos > 0 ? "✓ " : "")}${drvTag}${escapeHtml(s.name)} ${dot}${s.workload}</button>`;
+        }).join("");
       renderAssigneeVehiclePicker("njVehicleWrap", "njVehicleChips", STATE.njAssignees, STATE.njVehiclePlate, "pickNjVehicle");
     }
 
@@ -2956,7 +2966,7 @@
       const q = ((document.getElementById("plStaffSearch") && document.getElementById("plStaffSearch").value) || "").trim().toLowerCase();
       document.getElementById("plStaffChips").innerHTML = STATE.staffList
         .map((s, i) => ({ s, i }))
-        .filter(({ s }) => !q || String(s.name || "").toLowerCase().includes(q))
+        .filter(({ s }) => String(s.role || "").toUpperCase() !== "EMPLOYEE" && (!q || String(s.name || "").toLowerCase().includes(q)))
         .map(({ s, i }) => {
           const pos = STATE.plAssignees.indexOf(s.name);
           const cls = pos === 0 ? "lead-on" : (pos > 0 ? "staff-on" : "");

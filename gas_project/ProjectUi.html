@@ -370,7 +370,7 @@
     const arr = mode === 'create' ? PRJ_STATE.createSteps : PRJ_STATE.tplSteps;
     const tbody = document.getElementById(mode === 'create' ? 'prjCreateStepsBody' : 'prjTplStepsBody');
     const badge = document.getElementById(mode === 'create' ? 'prjCreateWeightBadge' : 'prjTplWeightBadge');
-    const staffOpts = PRJ_STATE.staffList.map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+    const staffOpts = PRJ_STATE.staffList.filter(s => String(s.role || '').toUpperCase() !== 'EMPLOYEE').map(s => `<option value="${escapeAttr(s.name)}">${escapeHtml(s.name)}</option>`).join('');
     const teamOpts = PRJ_STATE.teams.map(t => `<option value="${escapeAttr((t.members || []).join(', '))}">🤝 ${escapeHtml(t.name)}</option>`).join('');
     tbody.innerHTML = arr.map((st, idx) => `
       <tr>

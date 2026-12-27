@@ -2133,7 +2133,7 @@
           ? (initInfo.otpEnabled ? 'สำหรับ Admin / หัวหน้างาน (รองรับยืนยันตัวตน LINE OTP)' : 'สำหรับ Admin และหัวหน้างาน — เข้าสู่ระบบด้วยรหัสผ่าน / PIN')
           : (initInfo.otpEnabled ? 'เข้าสู่ระบบด้วยรหัสผ่าน / PIN + ยืนยัน LINE OTP' : 'เข้าสู่ระบบด้วยรายชื่อและรหัสผ่าน / PIN');
       }
-      const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : (r === 'DRIVER' ? 'คนขับรถ' : 'ผู้ปฏิบัติงาน')));
+      const roleName = r => r === 'ADMIN' ? 'Admin' : (r === 'SUPERVISOR' ? 'หัวหน้างาน' : (r === 'HOUSEKEEPER' ? 'แม่บ้าน' : (r === 'DRIVER' ? 'คนขับรถ' : (r === 'EMPLOYEE' ? 'พนักงานประจำ' : 'ผู้ปฏิบัติงาน'))));
       const sel = document.getElementById('loginStaffSelect');
       sel.innerHTML = '<option value="">-- เลือกรายชื่อผู้ใช้งาน --</option>' +
         (initInfo.staffList || []).map(s =>
@@ -2310,7 +2310,7 @@
 
       const isAdmin = STATE.user.role === 'ADMIN';
       const isManager = canManageTasks();
-      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : (STATE.user.role === 'HOUSEKEEPER' ? '🧹 แม่บ้าน' : (STATE.user.role === 'DRIVER' ? '🚚 คนขับรถ' : '👷 ผู้ปฏิบัติงาน')));
+      const roleBadgeText = isAdmin ? '🛡️ Admin (ผู้ดูแลระบบ)' : (STATE.user.role === 'SUPERVISOR' ? '👑 หัวหน้างาน' : (STATE.user.role === 'HOUSEKEEPER' ? '🧹 แม่บ้าน' : (STATE.user.role === 'DRIVER' ? '🚚 คนขับรถ' : (STATE.user.role === 'EMPLOYEE' ? '💼 พนักงานประจำ' : '👷 ผู้ปฏิบัติงาน'))));
 
       document.getElementById('navUserName').textContent = STATE.user.name;
       document.getElementById('navUserRoleBadge').textContent = roleBadgeText;
@@ -3409,7 +3409,7 @@
         `).join('');
       }
 
-      const allNames = Array.from(new Set([...STATE.staffList.map(s => s.name), ...STATE.selectedAssignees]));
+      const allNames = Array.from(new Set([...STATE.staffList.filter(s => String(s.role || '').toUpperCase() !== 'EMPLOYEE').map(s => s.name), ...STATE.selectedAssignees]));
       document.getElementById('stAssigneeOptionsWrap').innerHTML = allNames.map(name => {
         const active = STATE.selectedAssignees.includes(name);
         const stObj = STATE.staffList.find(x => x.name === name);
@@ -4085,7 +4085,7 @@
     }
 
     function renderTeamMembersChecklist() {
-      const staff = (STATE.adminStaffList || []).filter(s => s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE');
+      const staff = (STATE.adminStaffList || []).filter(s => (s.is_active === true || String(s.is_active).toUpperCase() === 'TRUE') && String(s.role || '').toUpperCase() !== 'EMPLOYEE');
       document.getElementById('tmMembersChecklist').innerHTML = staff.map(s => {
         const idx = STATE.teamFormMembers.indexOf(s.name);
         const active = idx > -1;
@@ -4409,12 +4409,23 @@
     async function renderRichMenuJpegDataUrl_(variant) {
       try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) { }
       const isHk = variant === 'HOUSEKEEPER';
+      const isEmp = variant === 'EMPLOYEE';
       const canvas = document.createElement('canvas');
       canvas.width = 2500;
-      canvas.height = isHk ? 843 : 1686;
+      canvas.height = (isHk || isEmp) ? 843 : 1686;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (isEmp) {
+        const empRow = [
+          { x: 0, w: 833, icon: '🚨', title: 'แจ้งซ่อม/พบปัญหา', sub: 'ถ่ายภาพจุดชำรุดแจ้งช่าง', c1: '#dc2626', c2: '#991b1b', badge: '💼 พนักงานประจำ', lightCircle: true },
+          { x: 833, w: 833, icon: '🕒', title: 'การมาทำงาน', sub: 'มา • กลับ • ลาป่วย • ลากิจ', c1: '#0284c7', c2: '#0369a1', badge: '💼 พนักงานประจำ' },
+          { x: 1666, w: 834, icon: '💰', title: 'การเบิกเงิน', sub: 'ซื้อของทั่วไป • เติมน้ำมัน', c1: '#fef08a', c2: '#facc15', badge: '💼 พนักงานประจำ', darkText: true }
+        ];
+        empRow.forEach(t => drawRichMenuTileCanvas_(ctx, t.x, 0, t.w, 843, t));
+        return canvas.toDataURL('image/jpeg', 0.85);
+      }
 
       if (isHk) {
         const hkRow = [
@@ -4480,6 +4491,7 @@
       const staffDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('STAFF') : '';
       const hkDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('HOUSEKEEPER') : '';
       const driverDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('DRIVER') : '';
+      const empDataUrl = mode === 'ROLE_BASED' ? await renderRichMenuJpegDataUrl_('EMPLOYEE') : '';
 
       const previewHtml = `
         <div class="text-left space-y-3 text-xs">
@@ -4504,6 +4516,13 @@
               <a href="${driverDataUrl}" download="richmenu_driver.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
             </div>
             <img src="${driverDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
+          </div>
+          <div>
+            <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
+              <span>💼 Rich Menu ชุดพนักงานประจำ (3 ปุ่มใหญ่ — แจ้งซ่อม • มาทำงาน • เบิกเงิน)</span>
+              <a href="${empDataUrl}" download="richmenu_employee.jpg" class="text-sky-600 underline font-semibold">💾 ดาวน์โหลดภาพ</a>
+            </div>
+            <img src="${empDataUrl}" class="w-full rounded-lg border border-slate-300 shadow-sm">
           </div>
           <div>
             <div class="font-bold text-slate-800 mb-1 flex items-center justify-between">
@@ -4534,10 +4553,11 @@
           supImageBase64: supDataUrl,
           staffImageBase64: staffDataUrl,
           hkImageBase64: hkDataUrl,
-          driverImageBase64: driverDataUrl
+          driverImageBase64: driverDataUrl,
+          empImageBase64: empDataUrl
         });
         const msg = mode === 'ROLE_BASED'
-          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n• ผูกชุดคนขับรถ (6 ปุ่ม): ${res.linkedDrivers || 0} คน\n• ผูกชุดแม่บ้าน (3 ปุ่ม): ${res.linkedHousekeepers || 0} คน\n${res.usesPhotoStampLiff ? '• เชื่อมตรงหน้า LIFF Photo Stamp ครบแล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
+          ? `ติดตั้ง Rich Menu แบบแยกสิทธิ์เรียบร้อย!\n• ผูกชุดหัวหน้างาน: ${res.linkedSupervisors} คน\n• ผูกชุดช่าง (+ค่าเริ่มต้น): ${res.linkedStaff} คน\n• ผูกชุดคนขับรถ (6 ปุ่ม): ${res.linkedDrivers || 0} คน\n• ผูกชุดพนักงานประจำ (3 ปุ่ม): ${res.linkedEmployees || 0} คน\n• ผูกชุดแม่บ้าน (3 ปุ่ม): ${res.linkedHousekeepers || 0} คน\n${res.usesPhotoStampLiff ? '• เชื่อมตรงหน้า LIFF Photo Stamp ครบแล้ว' : '• ยังไม่ใส่ Photo Stamp LIFF ID (ใช้ปุ่มแชทสำรอง)'}`
           : `ติดตั้ง Rich Menu ชุดเดียว 6 ปุ่มเรียบร้อย! (แถว 2 ล็อกสิทธิ์เฉพาะหัวหน้างานบนเซิร์ฟเวอร์)`;
         Swal.fire('ติดตั้ง Rich Menu สำเร็จ', msg.replace(/\n/g, '<br>'), 'success');
       } catch (err) {
@@ -4804,7 +4824,7 @@
       const selectedPlanStaff = [];
       const presets = STATE.presetLocations || [];
       const teams = (STATE.teams || []).filter(t => t.is_active !== false);
-      const staffNames = (STATE.staffList || []).map(s => s.name).filter(Boolean);
+      const staffNames = (STATE.staffList || []).filter(s => String(s.role || '').toUpperCase() !== 'EMPLOYEE').map(s => s.name).filter(Boolean);
 
       const mtOptionsHtml = activeMain.map(m =>
         `<option value="${escapeAttr(m.main_task_id)}">${escapeHtml(m.seq_no + '. ' + m.title)}</option>`
@@ -5154,7 +5174,8 @@
         const roleText = s.role === 'ADMIN' ? 'admin แอดมิน ผู้ดูแล'
           : (s.role === 'SUPERVISOR' ? 'supervisor หัวหน้างาน'
             : (s.role === 'HOUSEKEEPER' ? 'housekeeper แม่บ้าน'
-              : (s.role === 'DRIVER' ? 'driver คนขับรถ' : 'staff ช่าง ผู้ปฏิบัติงาน')));
+              : (s.role === 'DRIVER' ? 'driver คนขับรถ'
+                : (s.role === 'EMPLOYEE' ? 'employee พนักงานประจำ' : 'staff ช่าง ผู้ปฏิบัติงาน'))));
         const hay = [s.name, s.pin, s.line_user_id, roleText, ptMeta.label, ptMeta.full].join(' ').toLowerCase();
         return hay.includes(q);
       });
@@ -5180,7 +5201,9 @@
               ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold whitespace-nowrap">🧹 แม่บ้าน</span>'
               : (s.role === 'DRIVER'
                 ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold whitespace-nowrap">🚚 คนขับรถ</span>'
-                : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>')));
+                : (s.role === 'EMPLOYEE'
+                  ? '<span class="inline-block text-xs px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-semibold whitespace-nowrap">💼 พนักงานประจำ</span>'
+                  : '<span class="inline-block text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 whitespace-nowrap">👷 ผู้ปฏิบัติงาน</span>'))));
         return `
         <tr class="hover:bg-slate-50/80 transition-colors">
           <td class="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap">${escapeHtml(s.name)}${s.is_locked ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">🔒 ล็อก</span>' : ''}</td>
@@ -5261,6 +5284,7 @@
                 <label for="swalSfRole" class="block text-xs font-semibold text-slate-600 mb-1">ตำแหน่ง / สิทธิ์</label>
                 <select id="swalSfRole" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none">
                   <option value="STAFF" ${curRole === 'STAFF' ? 'selected' : ''}>👷 ผู้ปฏิบัติงาน / ช่าง</option>
+                  <option value="EMPLOYEE" ${curRole === 'EMPLOYEE' ? 'selected' : ''}>💼 พนักงานประจำ (EMPLOYEE)</option>
                   <option value="DRIVER" ${curRole === 'DRIVER' ? 'selected' : ''}>🚚 คนขับรถ (DRIVER)</option>
                   <option value="HOUSEKEEPER" ${curRole === 'HOUSEKEEPER' ? 'selected' : ''}>🧹 แม่บ้าน (งานประจำ)</option>
                   <option value="SUPERVISOR" ${curRole === 'SUPERVISOR' ? 'selected' : ''}>👑 หัวหน้างาน</option>

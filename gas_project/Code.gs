@@ -233,6 +233,8 @@ function setupDatabase() {
     ['RICH_MENU_SUP_ID', '', 'LINE Rich Menu ID สำหรับหัวหน้างาน/Admin (สร้างอัตโนมัติจาก Web App)'],
     ['RICH_MENU_STAFF_ID', '', 'LINE Rich Menu ID สำหรับช่าง (สร้างอัตโนมัติจาก Web App)'],
     ['RICH_MENU_HK_ID', '', 'LINE Rich Menu ID สำหรับแม่บ้าน 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
+    ['RICH_MENU_DRIVER_ID', '', 'LINE Rich Menu ID สำหรับคนขับรถ 6 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
+    ['RICH_MENU_EMP_ID', '', 'LINE Rich Menu ID สำหรับพนักงานประจำ 3 ปุ่ม (สร้างอัตโนมัติจาก Web App)'],
     ['PLAN_AUTO_APPROVE_TIME', '21:00', 'เวลาตัดรอบส่งแผนงานล่วงหน้าอัตโนมัติ (HH:mm เช่น 21:00)'],
     ['ROUTINE_SUMMARY_TIME', '', 'เวลาส่งสรุปงานประจำวันเข้า LINE หัวหน้างาน (HH:mm เช่น 17:30, เว้นว่าง = ดูผ่าน Web App เพื่อประหยัดโควตา)'],
     ['WEEKLY_REPORT_ENABLED', 'TRUE', 'เปิดส่งรายงานสรุปประจำสัปดาห์เข้า LINE อัตโนมัติ (TRUE/FALSE)'],
@@ -4804,9 +4806,9 @@ function getLiffPickerData(params) {
   const settings = getSettingsMap_();
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
 
-  // แสดงเฉพาะช่างที่ active และผูก line_user_id แล้วเท่านั้น
+  // แสดงเฉพาะช่างที่ active และผูก line_user_id แล้วเท่านั้น (ซ่อนตำแหน่ง EMPLOYEE พนักงานประจำออกจากตัวเลือกทีมช่าง)
   const linkedStaff = getSheetObjects_(SHEETS.STAFF)
-    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '');
+    .filter(s => isTrue_(s.is_active) && String(s.line_user_id || '').trim() !== '' && String(s.role || '').toUpperCase() !== 'EMPLOYEE');
   const workloadMap = getStaffWorkloadMap_();
   const picMap = getLineProfilePictureMap_(channelToken, linkedStaff);
   const teams = getActiveTeamsList_().map(t => ({
@@ -7568,7 +7570,7 @@ function buildMobileTaskViewerData_(session, initialTaskId) {
       .sort((a, b) => (Number(a.seq_no) || 0) - (Number(b.seq_no) || 0))
       .map(m => ({ id: String(m.main_task_id || ''), title: (Number(m.seq_no) || 0) + '. ' + String(m.title || '') }));
     const activeStaffNames = getCachedStaffList_()
-      .filter(s => isTrue_(s.is_active))
+      .filter(s => isTrue_(s.is_active) && String(s.role || '').toUpperCase() !== 'EMPLOYEE')
       .map(s => String(s.name || '').trim())
       .filter(Boolean);
     editMeta = {
