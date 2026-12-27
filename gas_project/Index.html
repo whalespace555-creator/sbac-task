@@ -735,8 +735,8 @@
 
           <!-- TOP CONTROL HEADER + OPTIONAL TOP MENU (Hidden when printing) -->
           <div id="rptHeaderCard" class="no-print bg-white rounded-2xl p-4 shadow-sm border border-slate-200/90 space-y-3.5">
-            <!-- Row 1: Left Title | Center Toggle Switches | Right Layout Switcher + Export/Print -->
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <!-- Row 1: Left Title | Right (Top: Layout Switcher, Bottom: Toggle Switches + Excel/PDF on 1 line) -->
+            <div class="flex flex-wrap items-stretch justify-between gap-3">
               <div class="min-w-0 space-y-0.5">
                 <button id="rptTopBackBtn" type="button" onclick="closeReportCenter()"
                   class="items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 mb-1 transition">
@@ -753,25 +753,8 @@
                 <p class="text-xs text-slate-500">กรองตามช่วงเวลา กดดูภาพหลักฐานแต่ละขั้นตอน และพิมพ์เป็นไฟล์ PDF ได้ทันที</p>
               </div>
 
-              <!-- ตรงกลาง: สวิตช์ Toggle Switch (แสดงภาพในตาราง/PDF + หักเวลารออะไหล่/ติดปัญหา) -->
-              <div class="flex-1 flex items-center justify-center min-w-[260px]">
-                <div class="inline-flex flex-wrap items-center justify-center gap-3 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200/90">
-                  <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none whitespace-nowrap">
-                    <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()" class="sr-only">
-                    <span class="rpt-switch-track"></span>
-                    <span>แสดงภาพในตาราง/PDF</span>
-                  </label>
-                  <label title="หักช่วงเวลาที่ใบงานค้างสถานะ รออะไหล่ / ติดปัญหา / รอตัดสินใจ ออกจากชั่วโมงทำงานจริงของช่าง"
-                    class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none whitespace-nowrap">
-                    <input id="rptExcludeWait" type="checkbox" checked onchange="renderActiveReport()" class="sr-only">
-                    <span class="rpt-switch-track"></span>
-                    <span>หักเวลารออะไหล่/ติดปัญหา</span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- ด้านขวา: แถวบนสลับรูปแบบเมนู + แถวล่างปุ่ม Excel / พิมพ์ PDF -->
-              <div class="flex flex-col items-end gap-2 ml-auto shrink-0">
+              <!-- ด้านขวา: แถวบนปุ่มสลับเมนู • แถวล่างสวิตช์ + ปุ่ม Excel / พิมพ์ PDF บรรทัดเดียวกัน -->
+              <div class="flex flex-col items-end justify-between gap-2 ml-auto">
                 <!-- Wireframe Layout Switcher (Side Menu / Top Menu) — Desktop >= 1024px -->
                 <div class="hidden lg:inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200" role="group" aria-label="เลือกรูปแบบเมนูรายงาน">
                   <button type="button" id="rptLayoutBtn-side" onclick="setReportMenuLayout('side')"
@@ -786,8 +769,21 @@
                   </button>
                 </div>
 
-                <!-- แถวล่างขวา: ปุ่ม Export Excel & พิมพ์ / PDF -->
+                <!-- แถวล่างขวา: สวิตช์ Toggle Switch + ปุ่ม Export Excel & พิมพ์ / PDF ในบรรทัดเดียวกัน -->
                 <div class="flex flex-wrap items-center justify-end gap-2">
+                  <div class="inline-flex flex-wrap items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/90">
+                    <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none whitespace-nowrap">
+                      <input id="rptIncludePhotosPdf" type="checkbox" onchange="renderActiveReport()" class="sr-only">
+                      <span class="rpt-switch-track"></span>
+                      <span>แสดงภาพในตาราง/PDF</span>
+                    </label>
+                    <label title="หักช่วงเวลาที่ใบงานค้างสถานะ รออะไหล่ / ติดปัญหา / รอตัดสินใจ ออกจากชั่วโมงทำงานจริงของช่าง"
+                      class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none whitespace-nowrap">
+                      <input id="rptExcludeWait" type="checkbox" checked onchange="renderActiveReport()" class="sr-only">
+                      <span class="rpt-switch-track"></span>
+                      <span>หักเวลารออะไหล่/ติดปัญหา</span>
+                    </label>
+                  </div>
                   <button type="button" onclick="exportActiveReportCsv()"
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-300 hover:border-emerald-400 text-xs font-semibold shadow-sm transition">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/></svg>
