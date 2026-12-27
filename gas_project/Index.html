@@ -5420,6 +5420,7 @@
       workplaceGeo: { lat: null, lng: null, radiusM: 500 },
       otFilter: 'ALL',
       payTypeFilter: 'ALL',
+      financeFilter: 'ALL',
       galleryItems: [],
       galleryStepFilter: 'ALL',
       lifecycleTaskIds: [],
@@ -6770,6 +6771,12 @@
       });
     }
 
+    function toggleFinanceReportFilter(filterKey) {
+      const k = String(filterKey || 'ALL');
+      REPORT.financeFilter = (k === 'ALL' || REPORT.financeFilter === k) ? 'ALL' : k;
+      renderActiveReport();
+    }
+
     function renderActiveReport() {
       const { tasks, logsInRange, taskPhotosMap, mtFilter, stFilter } = getReportFilteredDataset();
       const showPhotosInline = document.getElementById('rptIncludePhotosPdf').checked;
@@ -7821,18 +7828,47 @@
         const cntReceipt = finLogs.filter(l => String(l.step_type || '').includes('รับของเรียบร้อย')).length;
         const cntPhotos = finLogs.reduce((s, l) => s + (l.images ? l.images.length : 0), 0);
 
+        const activeFinFilter = REPORT.financeFilter || 'ALL';
+        const finFilterMeta = {
+          ALL: { label: 'รายการเบิก/น้ำมันทั้งหมด', fileSuffix: 'Disbursement' },
+          REQ: { label: '🛒 ขอซื้อ/เติมน้ำมัน', fileSuffix: 'PurchaseRequest' },
+          ASK_PAY: { label: '💸 แจ้งยอด/QR โอนเงิน', fileSuffix: 'RequestTransfer' },
+          PAID: { label: '🏦 โอนเงินเรียบร้อย', fileSuffix: 'Transferred' },
+          RECEIPT: { label: '📦 รับของ/ส่งใบเสร็จ', fileSuffix: 'ReceiptDone' },
+          PHOTOS: { label: '📷 เฉพาะรายการที่มีภาพหลักฐาน/สลิป', fileSuffix: 'WithPhotos' }
+        };
+        const finCardCls = (key, baseCls, ringCls) =>
+          `p-2.5 rounded-lg border text-center w-full cursor-pointer transition hover:shadow-sm ${baseCls} ${activeFinFilter === key ? ('ring-2 ring-offset-1 shadow-sm ' + ringCls) : 'opacity-90 hover:opacity-100'}`;
+
         document.getElementById('rptKpiStrip').className = 'grid grid-cols-2 sm:grid-cols-6 gap-2 text-center';
         document.getElementById('rptKpiStrip').innerHTML = `
-          <div class="p-2.5 rounded-lg bg-amber-50 border border-amber-300"><div class="text-[11px] text-amber-800">รายการเบิก/น้ำมันทั้งหมด</div><div class="text-lg font-bold text-amber-900">${finLogs.length}</div></div>
-          <div class="p-2.5 rounded-lg bg-orange-50 border border-orange-200"><div class="text-[11px] text-orange-700">🛒 ขอซื้อ/เติมน้ำมัน</div><div class="text-lg font-bold text-orange-800">${cntReq}</div></div>
-          <div class="p-2.5 rounded-lg bg-yellow-50 border border-yellow-300"><div class="text-[11px] text-yellow-800">💸 แจ้งยอด/QR โอนเงิน</div><div class="text-lg font-bold text-yellow-900">${cntAskPay}</div></div>
-          <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="text-[11px] text-emerald-700">🏦 โอนเงินเรียบร้อย</div><div class="text-lg font-bold text-emerald-700">${cntPaid}</div></div>
-          <div class="p-2.5 rounded-lg bg-green-50 border border-green-200"><div class="text-[11px] text-green-700">📦 รับของ/ส่งใบเสร็จ</div><div class="text-lg font-bold text-green-800">${cntReceipt}</div></div>
-          <div class="p-2.5 rounded-lg bg-indigo-50 border border-indigo-200"><div class="text-[11px] text-indigo-700">📷 ภาพหลักฐาน/สลิป</div><div class="text-lg font-bold text-indigo-800">${cntPhotos} รูป</div></div>
+          <button type="button" onclick="toggleFinanceReportFilter('ALL')" title="คลิกเพื่อแสดงรายการทั้งหมด" class="${finCardCls('ALL', 'bg-amber-50 border-amber-300', 'ring-amber-500 border-amber-500')}"><div class="rpt-kpi-label text-[11px] text-amber-800">รายการเบิก/น้ำมันทั้งหมด</div><div class="rpt-kpi-val text-lg font-bold text-amber-900">${finLogs.length}</div></button>
+          <button type="button" onclick="toggleFinanceReportFilter('REQ')" title="คลิกเพื่อกรองเฉพาะ ขอซื้อ/เติมน้ำมัน" class="${finCardCls('REQ', 'bg-orange-50 border-orange-200', 'ring-orange-500 border-orange-500')}"><div class="rpt-kpi-label text-[11px] text-orange-700">🛒 ขอซื้อ/เติมน้ำมัน</div><div class="rpt-kpi-val text-lg font-bold text-orange-800">${cntReq}</div></button>
+          <button type="button" onclick="toggleFinanceReportFilter('ASK_PAY')" title="คลิกเพื่อกรองเฉพาะ แจ้งยอด/QR โอนเงิน" class="${finCardCls('ASK_PAY', 'bg-yellow-50 border-yellow-300', 'ring-yellow-500 border-yellow-500')}"><div class="rpt-kpi-label text-[11px] text-yellow-800">💸 แจ้งยอด/QR โอนเงิน</div><div class="rpt-kpi-val text-lg font-bold text-yellow-900">${cntAskPay}</div></button>
+          <button type="button" onclick="toggleFinanceReportFilter('PAID')" title="คลิกเพื่อกรองเฉพาะ โอนเงินเรียบร้อย" class="${finCardCls('PAID', 'bg-emerald-50 border-emerald-200', 'ring-emerald-500 border-emerald-500')}"><div class="rpt-kpi-label text-[11px] text-emerald-700">🏦 โอนเงินเรียบร้อย</div><div class="rpt-kpi-val text-lg font-bold text-emerald-700">${cntPaid}</div></button>
+          <button type="button" onclick="toggleFinanceReportFilter('RECEIPT')" title="คลิกเพื่อกรองเฉพาะ รับของ/ส่งใบเสร็จ" class="${finCardCls('RECEIPT', 'bg-green-50 border-green-200', 'ring-green-600 border-green-600')}"><div class="rpt-kpi-label text-[11px] text-green-700">📦 รับของ/ส่งใบเสร็จ</div><div class="rpt-kpi-val text-lg font-bold text-green-800">${cntReceipt}</div></button>
+          <button type="button" onclick="toggleFinanceReportFilter('PHOTOS')" title="คลิกเพื่อกรองเฉพาะรายการที่มีภาพหลักฐาน/สลิป" class="${finCardCls('PHOTOS', 'bg-indigo-50 border-indigo-200', 'ring-indigo-500 border-indigo-500')}"><div class="rpt-kpi-label text-[11px] text-indigo-700">📷 ภาพหลักฐาน/สลิป</div><div class="rpt-kpi-val text-lg font-bold text-indigo-800">${cntPhotos} รูป</div></button>
         `;
 
+        const filteredFinLogs = finLogs.filter(l => {
+          const stp = String(l.step_type || '');
+          if (activeFinFilter === 'REQ') return stp.includes('ขอซื้อ');
+          if (activeFinFilter === 'ASK_PAY') return stp.includes('โอนเงินมาหน่อย');
+          if (activeFinFilter === 'PAID') return stp.includes('โอนเงินเรียบร้อย');
+          if (activeFinFilter === 'RECEIPT') return stp.includes('รับของเรียบร้อย');
+          if (activeFinFilter === 'PHOTOS') return Array.isArray(l.images) && l.images.length > 0;
+          return true;
+        });
+
+        const finFilterBannerHtml = activeFinFilter !== 'ALL'
+          ? `<div class="mb-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+               <div>🔍 กำลังกรองเฉพาะ: <b>${escapeHtml((finFilterMeta[activeFinFilter] || {}).label || activeFinFilter)}</b> (${filteredFinLogs.length} จาก ${finLogs.length} รายการ)</div>
+               <button type="button" onclick="toggleFinanceReportFilter('ALL')" class="no-print px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">🔄 แสดงทั้งหมด (${finLogs.length})</button>
+             </div>`
+          : '';
+
         const csvRows = [];
-        const finRows = finLogs.map(l => {
+        const finRows = filteredFinLogs.map(l => {
           const stp = String(l.step_type || l.status_after || 'การเบิกเงิน');
           const linkedT = (l.task_id && l.task_id !== 'FINANCE') ? STATE.subTasks.find(x => x.task_id === l.task_id) : null;
           const jobRef = linkedT ? `${linkedT.job_code ? '[' + linkedT.job_code + '] ' : ''}${linkedT.description}` : 'ทั่วไป / เติมน้ำมัน (ไม่ผูกใบงาน)';
@@ -7866,7 +7902,7 @@
             </tr>`;
         }).join('');
 
-        bodyEl.innerHTML = `
+        bodyEl.innerHTML = finFilterBannerHtml + `
           <table class="report-table w-full text-xs sm:text-sm text-left border border-slate-200">
             <thead class="bg-amber-50 text-slate-800 text-xs">
               <tr>
@@ -7878,12 +7914,12 @@
                 <th class="px-2.5 py-2.5 w-40">หลักฐาน (มิเตอร์/QR/สลิป/ใบเสร็จ)</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-200">${finRows || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ยังไม่มีรายการเบิกเงินหรือเติมน้ำมันในช่วงเวลาที่เลือก</td></tr>'}</tbody>
+            <tbody class="divide-y divide-slate-200">${finRows || '<tr><td colspan="6" class="p-8 text-center text-slate-400">ไม่พบรายการตามสถานะหรือช่วงเวลาที่เลือก</td></tr>'}</tbody>
           </table>
         `;
 
         REPORT.csvExport = {
-          filename: 'Finance_Fuel_Disbursement',
+          filename: 'Finance_Fuel_' + ((finFilterMeta[activeFinFilter] || {}).fileSuffix || 'Disbursement'),
           headers: ['วัน-เวลา', 'ประเภท/ขั้นตอน', 'ใบงาน/หมวดหมู่', 'ผู้บันทึก', 'หมายเหตุ/รายละเอียด', 'จำนวนภาพหลักฐาน'],
           rows: csvRows
         };
