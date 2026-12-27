@@ -119,12 +119,11 @@ function psGetCachedSettings_() {
   return s;
 }
 
-function psGetSharedBootstrapBundle_() {
-  const cache = CacheService.getScriptCache();
-  try {
-    const cached = cache.get('PS_BOOT_BUNDLE_V1');
-    if (cached) return JSON.parse(cached);
-  } catch (e) {}
+function psGetSharedBootstrapBundle_(forceRebuild) {
+  if (!forceRebuild) {
+    const cached = getLargeCache_('PS_BOOT_BUNDLE_V2');
+    if (cached) return cached;
+  }
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const settings = psGetCachedSettings_();
@@ -134,9 +133,8 @@ function psGetSharedBootstrapBundle_() {
   const mainTasks = [];
   const activeMainMap = {};
   const mtMap = {};
-  const mtSheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
-  if (mtSheet && mtSheet.getLastRow() > 1) {
-    const mtData = mtSheet.getDataRange().getValues();
+  const mtData = getSheetValues_(SHEETS.MAIN_TASKS);
+  if (mtData.length > 1) {
     for (let i = 1; i < mtData.length; i++) {
       if (!isTrue_(mtData[i][6])) continue;
       const id = String(mtData[i][0] || '').trim();
@@ -157,9 +155,8 @@ function psGetSharedBootstrapBundle_() {
   const openTasks = [];
   const workloadMap = {};
   let maxJobNum = 0;
-  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  if (subSheet && subSheet.getLastRow() > 1) {
-    const subData = subSheet.getDataRange().getValues();
+  const subData = getSheetValues_(SHEETS.SUB_TASKS);
+  if (subData.length > 1) {
     const hdr = subData[0].map(h => String(h || '').trim());
     const colLoc = hdr.indexOf('location');
     const colHidden = hdr.indexOf('is_hidden');
@@ -219,9 +216,8 @@ function psGetSharedBootstrapBundle_() {
   // 3) Staff (1 read -> staffByLineId + linkedStaff)
   const staffByLineId = {};
   const linkedStaff = [];
-  const stSheet = ss.getSheetByName(SHEETS.STAFF);
-  if (stSheet && stSheet.getLastRow() > 1) {
-    const stData = stSheet.getDataRange().getValues();
+  const stData = getSheetValues_(SHEETS.STAFF);
+  if (stData.length > 1) {
     for (let i = 1; i < stData.length; i++) {
       const s = stData[i];
       const name = String(s[1] || '').trim();
@@ -246,9 +242,8 @@ function psGetSharedBootstrapBundle_() {
 
   // 4) Teams (1 optional read — ไม่อัปเดต Header ระหว่างอ่านเพื่อความเร็วสูงสุด)
   const teams = [];
-  const tmSheet = ss.getSheetByName(SHEETS.TEAMS);
-  if (tmSheet && tmSheet.getLastRow() > 1) {
-    const tmData = tmSheet.getDataRange().getValues();
+  const tmData = getSheetValues_(SHEETS.TEAMS);
+  if (tmData.length > 1) {
     const linkedNameSet = {};
     linkedStaff.forEach(ls => { linkedNameSet[ls.name] = true; });
     for (let i = 1; i < tmData.length; i++) {
@@ -296,7 +291,7 @@ function psGetSharedBootstrapBundle_() {
     vehicles: (typeof FleetService_getActiveVehicles_ === 'function') ? FleetService_getActiveVehicles_(settings) : []
   };
 
-  try { cache.put('PS_BOOT_BUNDLE_V1', JSON.stringify(bundle), 600); } catch (e) {}
+  putLargeCache_('PS_BOOT_BUNDLE_V2', bundle, WARM_CACHE_TTL_SECONDS);
   return bundle;
 }
 
@@ -495,42 +490,41 @@ function psHandleUploadPhoto_(body, settings, actor) {
   if (hasAcc && accVal > 100) flags.push('LOW_GPS_ACCURACY');
   if (source === 'gallery' && !exifFound) flags.push('NO_EXIF_TIME');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
-  let uploadRes = null;
-  try {
-    const logSheet = psEnsureLogSheet_();
+  // ส่งซ้ำ (เน็ตหลุดแล้วกดใหม่): เช็กจากแคชก่อนเสมอ และสแกนชีตเฉพาะตอน Retry ที่แคชหลุดเท่านั้น
+  const logSheet = psEnsureLogSheet_();
+  const findExisting = () => psGetSubmissionCache_(submissionId)[String(photoIndex)] || null;
+  const toDuplicateResult = existing => ({
+    ok: true,
+    submissionId: submissionId,
+    photoIndex: photoIndex,
+    fileId: existing.fileId || '',
+    fileUrl: existing.fileUrl,
+    mainTaskId: existing.mainTaskId,
+    serverTime: existing.serverTime || serverIso,
+    flags: flags,
+    duplicate: true
+  });
 
-    // Fast Idempotency: เช็กจาก CacheService (< 5ms) ก่อนเสมอ และสแกนชีตเฉพาะตอน Retry ที่แคชหลุดเท่านั้น
-    const subCache = psGetSubmissionCache_(submissionId);
-    const cachedHit = subCache[String(photoIndex)] || null;
-    const existing = cachedHit || (body.isRetry ? psFindExistingPhoto_(logSheet, submissionId, photoIndex) : null);
-    if (existing) {
-      uploadRes = {
-        ok: true,
-        submissionId: submissionId,
-        photoIndex: photoIndex,
-        fileId: existing.fileId || '',
-        fileUrl: existing.fileUrl,
-        mainTaskId: existing.mainTaskId,
-        serverTime: existing.serverTime || serverIso,
-        flags: flags,
-        duplicate: true
-      };
-    } else {
-      // หาโฟลเดอร์ปลายทางใน Google Drive (ดึงจาก CacheService ~5ms ไม่ต้องสแกนชีต/Drive ซ้ำ!)
-      let targetFolder = null;
-      if (mode === 'ATTENDANCE') {
-        targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
-      } else if (mode === 'ROUTINE') {
-        targetFolder = getRoutineMonthlyDriveFolder_(serverNow);
-      } else if (mode === 'FINANCE' && !taskId) {
-        targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
-      } else if (mode === 'NEW_JOB') {
-        if (!mainTaskId && newMainTaskTitle) {
-          // สร้างงานหลักใหม่ครั้งเดียวต่อ submissionId
-          const cache = CacheService.getScriptCache();
-          const mtCacheKey = 'PS_NEWMT_' + submissionId;
+  let uploadRes = null;
+  const alreadySaved = findExisting() || (body.isRetry ? psFindExistingPhoto_(logSheet, submissionId, photoIndex) : null);
+  if (alreadySaved) {
+    uploadRes = toDuplicateResult(alreadySaved);
+  } else {
+    // หาโฟลเดอร์ปลายทางใน Google Drive (ดึงจาก CacheService ~5ms ไม่ต้องสแกนชีต/Drive ซ้ำ!)
+    let targetFolder = null;
+    if (mode === 'ATTENDANCE') {
+      targetFolder = createDriveFolderForMainTask_(0, 'ClockIn_ClockOut');
+    } else if (mode === 'ROUTINE') {
+      targetFolder = getRoutineMonthlyDriveFolder_(serverNow);
+    } else if (mode === 'FINANCE' && !taskId) {
+      targetFolder = createDriveFolderForMainTask_(0, 'การเบิกเงินและจัดซื้อ');
+    } else if (mode === 'NEW_JOB') {
+      if (!mainTaskId && newMainTaskTitle) {
+        // สร้างงานหลักใหม่ครั้งเดียวต่อ submissionId
+        const cache = CacheService.getScriptCache();
+        const mtCacheKey = 'PS_NEWMT_' + submissionId;
+        acquireScriptLock_(25000);
+        try {
           const cachedMtId = cache.get(mtCacheKey);
           if (cachedMtId) {
             mainTaskId = cachedMtId;
@@ -545,92 +539,108 @@ function psHandleUploadPhoto_(body, settings, actor) {
               createdFolder.id, createdFolder.url, true, formatDateTime_(serverNow)
             ]);
             cache.put(mtCacheKey, mainTaskId, 1800);
+            invalidateStaffWorkloadCache_();
           }
+        } finally {
+          releaseScriptLock_();
         }
-        if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกงานหลักหรือพิมพ์ชื่องานหลักใหม่');
-        targetFolder = ensureMainTaskFolder_(mainTaskId);
-      } else {
-        // PROGRESS หรือ FINANCE ที่ผูกกับงานย่อย
-        if (!mainTaskId && taskId) {
-          const tObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === taskId);
-          if (tObj) mainTaskId = tObj.main_task_id;
-        }
-        if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลักของรายการงานนี้');
-        targetFolder = ensureMainTaskFolder_(mainTaskId);
       }
-
-      const tsFile = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd-HHmmss');
-      const safeCode = psSanitizeFile_(photoCode, 32);
-      const safeStaff = psSanitizeFile_(actor.staffName, 32);
-      const fileName = tsFile + '_' + safeCode + '_' + safeStaff + '.jpg';
-
-      const folder = DriveApp.getFolderById(targetFolder.id);
-      const file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', fileName));
-      // หากโฟลเดอร์แม่เปิดสิทธิ์ ANYONE_WITH_LINK ไว้แล้ว ไฟล์ข้างในรับสิทธิ์อัตโนมัติ (ข้าม setSharing ลดเวลา ~1.2 วิ/รูป!)
-      if (!targetFolder.shared) {
-        try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'กรุณาเลือกงานหลักหรือพิมพ์ชื่องานหลักใหม่');
+      targetFolder = ensureMainTaskFolder_(mainTaskId);
+    } else {
+      // PROGRESS หรือ FINANCE ที่ผูกกับงานย่อย
+      if (!mainTaskId && taskId) {
+        const tObj = getSheetObjects_(SHEETS.SUB_TASKS).find(t => String(t.task_id) === taskId);
+        if (tObj) mainTaskId = tObj.main_task_id;
       }
-
-      const fileId = file.getId();
-      const fileUrl = file.getUrl();
-
-      logSheet.appendRow([
-        psSafeCell_(submissionId),
-        psSafeCell_(verificationCode),
-        photoIndex,
-        psSafeCell_(photoCode),
-        mode,
-        psSafeCell_(statusTag),
-        psSafeCell_(taskId),
-        psSafeCell_(mainTaskId),
-        fileId,
-        fileUrl,
-        psSafeCell_(fileName),
-        sha256Hex,
-        source,
-        psSafeCell_(captureTimeClient),
-        exifFound ? 'true' : 'false',
-        psSafeCell_(deviceTimeAtSend),
-        psSafeCell_(serverIso),
-        timeGapMin,
-        latVal,
-        lngVal,
-        accVal,
-        psSafeCell_(address),
-        widthVal,
-        heightVal,
-        bytes.length,
-        psSafeCell_(flags.join(', ')),
-        psSafeCell_(actor.staffName),
-        psSafeCell_(actor.lineUserId),
-        psSafeCell_(deviceInfo)
-      ]);
-
-      // เก็บรายการรูปไว้ใน CacheService เพื่อให้ complete อ่านได้ทันทีใน < 5ms ไม่ต้องสแกน PhotoStampLog!
-      psPutSubmissionPhotoCache_(submissionId, {
-        photoIndex: photoIndex,
-        verificationCode: verificationCode,
-        mainTaskId: mainTaskId,
-        fileId: fileId,
-        fileUrl: fileUrl,
-        source: source,
-        flags: flags.join(', '),
-        serverTime: serverIso
-      });
-
-      uploadRes = {
-        ok: true,
-        submissionId: submissionId,
-        photoIndex: photoIndex,
-        fileId: fileId,
-        fileUrl: fileUrl,
-        mainTaskId: mainTaskId,
-        serverTime: serverIso,
-        flags: flags
-      };
+      if (!mainTaskId) throw psApiErr_('BAD_REQUEST', 'ไม่พบรหัสงานหลักของรายการงานนี้');
+      targetFolder = ensureMainTaskFolder_(mainTaskId);
     }
-  } finally {
-    lock.releaseLock();
+
+    const tsFile = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd-HHmmss');
+    const safeCode = psSanitizeFile_(photoCode, 32);
+    const safeStaff = psSanitizeFile_(actor.staffName, 32);
+    const fileName = tsFile + '_' + safeCode + '_' + safeStaff + '.jpg';
+
+    const folder = DriveApp.getFolderById(targetFolder.id);
+    const file = folder.createFile(Utilities.newBlob(bytes, 'image/jpeg', fileName));
+    // หากโฟลเดอร์แม่เปิดสิทธิ์ ANYONE_WITH_LINK ไว้แล้ว ไฟล์ข้างในรับสิทธิ์อัตโนมัติ (ข้าม setSharing ลดเวลา ~1.2 วิ/รูป!)
+    if (!targetFolder.shared) {
+      try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+    }
+    const fileId = file.getId();
+    const fileUrl = file.getUrl();
+
+    // รูปอยู่ใน Drive แล้ว จึงถือล็อกเฉพาะช่วงบันทึกชีตสั้นๆ
+    let savedByOther = null;
+    acquireLockOrDiscardFiles_(25000, [file]);
+    try {
+      savedByOther = findExisting();
+      if (!savedByOther) {
+        logSheet.appendRow([
+          psSafeCell_(submissionId),
+          psSafeCell_(verificationCode),
+          photoIndex,
+          psSafeCell_(photoCode),
+          mode,
+          psSafeCell_(statusTag),
+          psSafeCell_(taskId),
+          psSafeCell_(mainTaskId),
+          fileId,
+          fileUrl,
+          psSafeCell_(fileName),
+          sha256Hex,
+          source,
+          psSafeCell_(captureTimeClient),
+          exifFound ? 'true' : 'false',
+          psSafeCell_(deviceTimeAtSend),
+          psSafeCell_(serverIso),
+          timeGapMin,
+          latVal,
+          lngVal,
+          accVal,
+          psSafeCell_(address),
+          widthVal,
+          heightVal,
+          bytes.length,
+          psSafeCell_(flags.join(', ')),
+          psSafeCell_(actor.staffName),
+          psSafeCell_(actor.lineUserId),
+          psSafeCell_(deviceInfo)
+        ]);
+
+        // เก็บรายการรูปไว้ใน CacheService เพื่อให้ complete อ่านได้ทันทีใน < 5ms ไม่ต้องสแกน PhotoStampLog!
+        psPutSubmissionPhotoCache_(submissionId, {
+          photoIndex: photoIndex,
+          verificationCode: verificationCode,
+          mainTaskId: mainTaskId,
+          fileId: fileId,
+          fileUrl: fileUrl,
+          source: source,
+          flags: flags.join(', '),
+          serverTime: serverIso
+        });
+
+        uploadRes = {
+          ok: true,
+          submissionId: submissionId,
+          photoIndex: photoIndex,
+          fileId: fileId,
+          fileUrl: fileUrl,
+          mainTaskId: mainTaskId,
+          serverTime: serverIso,
+          flags: flags
+        };
+      }
+    } finally {
+      releaseScriptLock_();
+    }
+
+    if (savedByOther) {
+      // คำขอเดิมที่ช้าเพิ่งบันทึกรูปนี้เสร็จก่อน จึงทิ้งไฟล์ซ้ำของคำขอนี้
+      discardDriveFiles_([file]);
+      uploadRes = toDuplicateResult(savedByOther);
+    }
   }
 
   // Single-Shot Fast Path: หากเป็นการส่งรูปสุดท้าย (หรือส่ง 1 รูป) ให้รัน complete ต่อทันทีใน HTTP Request เดียวกัน!
@@ -678,8 +688,7 @@ function psHandleComplete_(body, settings, actor) {
   const tsCode = Utilities.formatDate(serverNow, PS_TIMEZONE, 'yyyyMMdd_HHmmss');
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  acquireScriptLock_(25000);
 
   let resultObj = null;
   let notifyJob = null;
@@ -1330,7 +1339,7 @@ function psHandleComplete_(body, settings, actor) {
     invalidateStaffWorkloadCache_();
     try { cache.put(doneKey, JSON.stringify(resultObj), 1800); } catch (e) {}
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
 
   // ส่งแจ้งเตือน LINE นอก Lock ตามกฎข้อ 1-4 (เจาะจงผู้รับ ไม่หว่าน Admin/หัวหน้าคนอื่น และห้ามส่งปุ่มอนุมัติให้ช่าง!)
@@ -1440,30 +1449,23 @@ function psHandleSubmitPlan_(body, settings, actor) {
     }
   }
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
-  let res;
-  try {
-    res = createAdvancePlanCore_({
-      mainTaskId: psLimit_(body.mainTaskId, 64),
-      newMainTaskTitle: psLimit_(body.newMainTaskTitle, 140),
-      description: psLimit_(body.description, 300),
-      jobCode: psLimit_(body.jobCode, 24),
-      scheduledDate: psLimit_(body.scheduledDate, 20),
-      location: formatLocations_(psLimit_(body.location, 240)),
-      remarks: psLimit_(body.remarks, 500),
-      vehiclePlate: psLimit_(body.vehiclePlate, 40),
-      tripMode: psLimit_(body.tripMode, 16),
-      priority: psLimit_(body.priority, 20) || 'ปกติ',
-      assignees: Array.isArray(body.assignees) ? body.assignees : [],
-      actorRole: role,
-      actorName: actor.staffName,
-      actorLineUserId: actor.lineUserId,
-      chatId: actor.lineUserId
-    });
-  } finally {
-    lock.releaseLock();
-  }
+  const res = createAdvancePlanCore_({
+    mainTaskId: psLimit_(body.mainTaskId, 64),
+    newMainTaskTitle: psLimit_(body.newMainTaskTitle, 140),
+    description: psLimit_(body.description, 300),
+    jobCode: psLimit_(body.jobCode, 24),
+    scheduledDate: psLimit_(body.scheduledDate, 20),
+    location: formatLocations_(psLimit_(body.location, 240)),
+    remarks: psLimit_(body.remarks, 500),
+    vehiclePlate: psLimit_(body.vehiclePlate, 40),
+    tripMode: psLimit_(body.tripMode, 16),
+    priority: psLimit_(body.priority, 20) || 'ปกติ',
+    assignees: Array.isArray(body.assignees) ? body.assignees : [],
+    actorRole: role,
+    actorName: actor.staffName,
+    actorLineUserId: actor.lineUserId,
+    chatId: actor.lineUserId
+  });
 
   const out = Object.assign({
     ok: true,

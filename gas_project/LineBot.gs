@@ -823,86 +823,90 @@ function handleLinePostback_(channelToken, ev) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-    const data = subSheet.getDataRange().getValues();
+    const before = findRowById_(subSheet, taskId);
+    if (!before) return;
 
-    let rowIdx = -1, taskRow = null;
-    for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === String(taskId)) { rowIdx = i + 1; taskRow = data[i]; break; }
-    }
-    if (rowIdx === -1) return;
-
-    const mainTaskId = taskRow[1];
-    const folderInfo = ensureMainTaskFolder_(mainTaskId);
+    // โหลดรูปจาก LINE ลง Drive ก่อนขอล็อก เพื่อไม่ให้คนอื่นต้องรอ
+    const folderInfo = ensureMainTaskFolder_(before.row[1]);
     let driveFileId = '', driveFileUrl = '';
     if (draft.photoMsgId) {
       const saved = saveLinePhotoToDrive_(channelToken, draft.photoMsgId, folderInfo.id, taskId + '_' + draft.tag);
       if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
     }
 
-    const curStatus = String(taskRow[6] || 'รอดำเนินการ');
-    let newStatus = curStatus;
-    let newProgress = Number(taskRow[7]) || 0;
-    let stepType = 'ระหว่างดำเนินการ';
+    let taskRow, newStatus, newProgress;
     let notifyAssigneeDirect = false;
     let triggerPartsApproval = false;
+    acquireScriptLock_(20000);
+    try {
+      const found = findRowById_(subSheet, taskId);
+      if (!found) return;
+      taskRow = found.row;
+      const mainTaskId = taskRow[1];
+      const curStatus = String(taskRow[6] || 'รอดำเนินการ');
+      newStatus = curStatus;
+      newProgress = Number(taskRow[7]) || 0;
+      let stepType = 'ระหว่างดำเนินการ';
 
-    if (draft.tag === 'กำลังทำงาน') {
-      stepType = 'ระหว่างดำเนินการ';
-      newStatus = 'กำลังดำเนินการ';
-      newProgress = Math.max(newProgress, 50);
-    } else if (draft.tag === 'เสร็จแล้วคับ') {
-      stepType = 'หลังดำเนินการ';
-      newStatus = 'รอตรวจรับ';
-      newProgress = 95;
-    } else if (draft.tag === 'รออะไหล่') {
-      stepType = 'รออะไหล่';
-      newStatus = 'รออะไหล่';
-    } else if (draft.tag === 'ติดปัญหา' || draft.tag === 'ปัญหา' || draft.tag === 'ตัดสินใจ') {
-      // แท็ก "ติดปัญหา" บน LINE -> แสดงเป็น "รอตัดสินใจ" บน Web App ตามที่กำหนด
-      stepType = 'ติดปัญหา (รอตัดสินใจ)';
-      newStatus = 'รอตัดสินใจ';
-    } else if (draft.tag === 'ปิดงาน' || draft.tag === 'เสร็จสิ้น') {
-      stepType = 'ตรวจรับงาน';
-      newStatus = isSup ? 'เสร็จสิ้น' : 'รอตรวจรับ';
-      newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
-      notifyAssigneeDirect = (newStatus === 'เสร็จสิ้น');
-    } else if (draft.tag === 'ยกเลิกงาน') {
-      stepType = 'ยกเลิกงาน';
-      newStatus = 'ยกเลิก';
-      notifyAssigneeDirect = true;
-    } else if (draft.tag === 'ขอซื้ออะไหล่' || draft.tag === 'ซื้ออะไหล่') {
-      stepType = 'ขอซื้ออะไหล่';
-      newStatus = 'รออะไหล่';
-      triggerPartsApproval = true;
-    } else if (draft.tag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
-      stepType = 'อนุมัติให้ซื้อของ/เติมน้ำมัน';
-      if (curStatus === 'รออะไหล่' || curStatus === 'รอตัดสินใจ') newStatus = 'กำลังดำเนินการ';
-      notifyAssigneeDirect = true;
-    } else if (draft.tag === 'โอนเงินมาหน่อย') {
-      stepType = 'โอนเงินมาหน่อย';
-    } else if (draft.tag === 'โอนเงินเรียบร้อย') {
-      stepType = 'โอนเงินเรียบร้อย';
-      notifyAssigneeDirect = true;
-    } else if (draft.tag === 'รับของเรียบร้อย') {
-      stepType = 'รับของเรียบร้อย';
-      if (curStatus === 'รออะไหล่') newStatus = 'กำลังดำเนินการ';
+      if (draft.tag === 'กำลังทำงาน') {
+        stepType = 'ระหว่างดำเนินการ';
+        newStatus = 'กำลังดำเนินการ';
+        newProgress = Math.max(newProgress, 50);
+      } else if (draft.tag === 'เสร็จแล้วคับ') {
+        stepType = 'หลังดำเนินการ';
+        newStatus = 'รอตรวจรับ';
+        newProgress = 95;
+      } else if (draft.tag === 'รออะไหล่') {
+        stepType = 'รออะไหล่';
+        newStatus = 'รออะไหล่';
+      } else if (draft.tag === 'ติดปัญหา' || draft.tag === 'ปัญหา' || draft.tag === 'ตัดสินใจ') {
+        // แท็ก "ติดปัญหา" บน LINE -> แสดงเป็น "รอตัดสินใจ" บน Web App ตามที่กำหนด
+        stepType = 'ติดปัญหา (รอตัดสินใจ)';
+        newStatus = 'รอตัดสินใจ';
+      } else if (draft.tag === 'ปิดงาน' || draft.tag === 'เสร็จสิ้น') {
+        stepType = 'ตรวจรับงาน';
+        newStatus = isSup ? 'เสร็จสิ้น' : 'รอตรวจรับ';
+        newProgress = (newStatus === 'เสร็จสิ้น') ? 100 : 95;
+        notifyAssigneeDirect = (newStatus === 'เสร็จสิ้น');
+      } else if (draft.tag === 'ยกเลิกงาน') {
+        stepType = 'ยกเลิกงาน';
+        newStatus = 'ยกเลิก';
+        notifyAssigneeDirect = true;
+      } else if (draft.tag === 'ขอซื้ออะไหล่' || draft.tag === 'ซื้ออะไหล่') {
+        stepType = 'ขอซื้ออะไหล่';
+        newStatus = 'รออะไหล่';
+        triggerPartsApproval = true;
+      } else if (draft.tag === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+        stepType = 'อนุมัติให้ซื้อของ/เติมน้ำมัน';
+        if (curStatus === 'รออะไหล่' || curStatus === 'รอตัดสินใจ') newStatus = 'กำลังดำเนินการ';
+        notifyAssigneeDirect = true;
+      } else if (draft.tag === 'โอนเงินมาหน่อย') {
+        stepType = 'โอนเงินมาหน่อย';
+      } else if (draft.tag === 'โอนเงินเรียบร้อย') {
+        stepType = 'โอนเงินเรียบร้อย';
+        notifyAssigneeDirect = true;
+      } else if (draft.tag === 'รับของเรียบร้อย') {
+        stepType = 'รับของเรียบร้อย';
+        if (curStatus === 'รออะไหล่') newStatus = 'กำลังดำเนินการ';
+      }
+
+      const now = formatDateTime_(new Date());
+      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+      logSheet.appendRow([
+        'LOG-LN-' + tsCode, taskId, mainTaskId, stepType, newStatus,
+        draft.note || ('อัปเดตผ่าน LINE OA แท็ก #' + draft.tag),
+        draft.senderName,
+        JSON.stringify(driveFileId ? [driveFileId] : []),
+        JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
+        now
+      ]);
+
+      subSheet.getRange(found.rowIdx, 7, 1, 2).setValues([[newStatus, newProgress]]);
+      subSheet.getRange(found.rowIdx, 12).setValue(now);
+      invalidateStaffWorkloadCache_();
+    } finally {
+      releaseScriptLock_();
     }
-
-    const now = formatDateTime_(new Date());
-    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-    logSheet.appendRow([
-      'LOG-LN-' + tsCode, taskId, mainTaskId, stepType, newStatus,
-      draft.note || ('อัปเดตผ่าน LINE OA แท็ก #' + draft.tag),
-      draft.senderName,
-      JSON.stringify(driveFileId ? [driveFileId] : []),
-      JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
-      now
-    ]);
-
-    subSheet.getRange(rowIdx, 7).setValue(newStatus);
-    subSheet.getRange(rowIdx, 8).setValue(newProgress);
-    subSheet.getRange(rowIdx, 12).setValue(now);
-    invalidateStaffWorkloadCache_();
 
     const finTags = ['ขอซื้ออะไหล่', 'อนุมัติให้ซื้อของ/เติมน้ำมัน', 'โอนเงินมาหน่อย', 'โอนเงินเรียบร้อย', 'รับของเรียบร้อย'];
     const isFinTag = finTags.indexOf(draft.tag) > -1;
@@ -1024,29 +1028,32 @@ function handleLinePostback_(channelToken, ev) {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-    const data = subSheet.getDataRange().getValues();
     let taskDesc = taskId, mainTaskId = '', taskRowFound = null;
     const now = formatDateTime_(new Date());
 
-    for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === String(taskId)) {
-        taskRowFound = data[i];
-        taskDesc = data[i][3];
-        mainTaskId = data[i][1];
-        if (approved) subSheet.getRange(i + 1, 7).setValue('กำลังดำเนินการ');
-        subSheet.getRange(i + 1, 12).setValue(now);
-        break;
+    acquireScriptLock_(20000);
+    try {
+      const found = findRowById_(subSheet, taskId);
+      if (found) {
+        taskRowFound = found.row;
+        taskDesc = found.row[3];
+        mainTaskId = found.row[1];
+        if (approved) subSheet.getRange(found.rowIdx, 7).setValue('กำลังดำเนินการ');
+        subSheet.getRange(found.rowIdx, 12).setValue(now);
       }
-    }
 
-    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-    logSheet.appendRow([
-      'LOG-PA-' + tsCode, taskId, mainTaskId,
-      approved ? 'อนุมัติซื้ออะไหล่' : 'ไม่อนุมัติซื้ออะไหล่',
-      approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ',
-      (approved ? 'อนุมัติซื้ออะไหล่โดย ' : 'ไม่อนุมัติซื้ออะไหล่โดย ') + approverName,
-      approverName, '[]', '[]', now
-    ]);
+      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+      logSheet.appendRow([
+        'LOG-PA-' + tsCode, taskId, mainTaskId,
+        approved ? 'อนุมัติซื้ออะไหล่' : 'ไม่อนุมัติซื้ออะไหล่',
+        approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ',
+        (approved ? 'อนุมัติซื้ออะไหล่โดย ' : 'ไม่อนุมัติซื้ออะไหล่โดย ') + approverName,
+        approverName, '[]', '[]', now
+      ]);
+      invalidateStaffWorkloadCache_();
+    } finally {
+      releaseScriptLock_();
+    }
 
     const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
     const mtTitle = mtObj ? (mtObj.seq_no + '. ' + mtObj.title) : (mainTaskId || 'การเบิกเงิน / ซื้ออะไหล่');
@@ -1076,7 +1083,6 @@ function handleLinePostback_(channelToken, ev) {
       }))
       : resultCard;
 
-    invalidateStaffWorkloadCache_();
     sendLineReply_(channelToken, replyToken, [resultCard]);
     const activeStaffAll = getCachedStaffList_().filter(s => isTrue_(s.is_active) && isValidLineTargetId_(s.line_user_id));
     const managerUidSet = {};
@@ -1525,9 +1531,7 @@ function runPeriodicTaskAlerts() {
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  const data = subSheet.getDataRange().getValues();
+  const data = getSheetValues_(SHEETS.SUB_TASKS);
   if (data.length <= 1) return;
 
   const staffMap = {};
@@ -1553,7 +1557,7 @@ function runPeriodicTaskAlerts() {
       if (cutoffRaw) {
         const cutoffDate = new Date(cutoffRaw.replace(' ', 'T'));
         if (!isNaN(cutoffDate.getTime()) && now.getTime() >= cutoffDate.getTime()) {
-          approveAdvancePlan_(row[0], 'ระบบส่งอัตโนมัติตามกำหนดเวลา', true);
+          try { approveAdvancePlan_(row[0], 'ระบบส่งอัตโนมัติตามกำหนดเวลา', true); } catch (e) { Logger.log('auto approve warn: ' + e.message); }
         }
       }
       continue;
@@ -1623,7 +1627,7 @@ function runPeriodicTaskAlerts() {
         if (!techLineIds.length && groupId) {
           try { sendLinePush_(channelToken, groupId, [{ type: 'text', text: preMsg }]); } catch (e) {}
         }
-        subSheet.getRange(i + 1, 15).setValue(nextPreFlag);
+        markSubTaskNotified_(row[0], 15, nextPreFlag);
       }
     }
 
@@ -1635,7 +1639,7 @@ function runPeriodicTaskAlerts() {
         '👷 ช่าง: ' + formatAssigneesDisplay_(assignee) + '\n' +
         '⏰ เลยเวลานัดหมาย (' + String(scheduledRaw) + ') เกิน 15 นาทีแล้วยังไม่เริ่มดำเนินการ';
       if (groupId) sendLinePush_(channelToken, groupId, [{ type: 'text', text: delayMsg }]);
-      subSheet.getRange(i + 1, 16).setValue(true);
+      markSubTaskNotified_(row[0], 16, true);
     }
 
     // C) แจ้งเตือนปิดงานและอัปโหลดหลักฐาน (Job Completion Reminder: เลยเวลานัดเกิน 4 ชม.)
@@ -1652,7 +1656,7 @@ function runPeriodicTaskAlerts() {
       } else if (groupId) {
         sendLinePush_(channelToken, groupId, [{ type: 'text', text: compMsg }]);
       }
-      subSheet.getRange(i + 1, 17).setValue(true);
+      markSubTaskNotified_(row[0], 17, true);
     }
   }
 
@@ -1673,9 +1677,27 @@ function runPeriodicTaskAlerts() {
 
   // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp และแคชเมนูค้นหางาน LINE ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างกดปุ่มได้ไวโดยไม่สะดุดอ่านชีต)
   try {
-    if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_();
-    if (typeof getFastOpenTasksForLine_ === 'function') getFastOpenTasksForLine_();
+    // สร้างใหม่ทุกรอบ (ไม่ใช้ของเดิมที่ยังไม่หมดอายุ) เพื่อให้แคชอายุ 20 นาทีไม่ขาดช่วงก่อนรอบถัดไป
+    if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_(true);
+    if (typeof getFastOpenTasksForLine_ === 'function') getFastOpenTasksForLine_(true);
   } catch (e) {}
+}
+
+/** บันทึกว่าแจ้งเตือนงานนี้แล้ว โดยหาแถวจากรหัสงานใหม่ เพราะแถวอาจเลื่อนระหว่างส่ง LINE */
+function markSubTaskNotified_(taskId, col, value) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.SUB_TASKS);
+  try {
+    acquireScriptLock_(20000);
+    try {
+      const found = findRowById_(sheet, taskId);
+      if (found) sheet.getRange(found.rowIdx, col).setValue(value);
+    } finally {
+      releaseScriptLock_();
+    }
+  } catch (e) {
+    // รอล็อกไม่ไหว: ข้ามไปก่อน ไม่ให้งานอื่นในรอบเดียวกันหยุดตาม
+    Logger.log('markSubTaskNotified_ warn: ' + e.message);
+  }
 }
 
 // ============================================================================
@@ -1729,34 +1751,42 @@ function finalizeNewJobFromLine_(channelToken, replyToken, state) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-  const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === state.mainTaskId);
-  const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
-  const taskId = 'T-' + state.mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
-  const jobCode = normalizeJobCode_(state.jobCode) || generateNextJobCode_();
   const now = formatDateTime_(new Date());
 
+  // โหลดรูปจาก LINE ลง Drive ก่อนขอล็อก เพื่อไม่ให้คนอื่นต้องรอ
   const folderInfo = ensureMainTaskFolder_(state.mainTaskId);
   let driveFileId = '', driveFileUrl = '';
   if (state.photoMsgId) {
-    const saved = saveLinePhotoToDrive_(channelToken, state.photoMsgId, folderInfo.id, taskId + '_หน้างาน');
+    const saved = saveLinePhotoToDrive_(channelToken, state.photoMsgId, folderInfo.id, state.mainTaskId + '_หน้างาน');
     if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
   }
 
-  subSheet.appendRow([
-    taskId, state.mainTaskId, subNo, state.description, assigneeName,
-    'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
-    now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || '', false,
-    jobCode, '', '', state.senderName || ''
-  ]);
-  invalidateStaffWorkloadCache_();
+  let subNo, taskId, jobCode;
+  acquireScriptLock_(20000);
+  try {
+    const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === state.mainTaskId);
+    subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
+    taskId = 'T-' + state.mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+    jobCode = normalizeJobCode_(state.jobCode) || generateNextJobCode_();
 
-  if (driveFileId) {
-    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-    logSheet.appendRow([
-      'LOG-LN-' + tsCode, taskId, state.mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
-      'ภาพหน้างานเริ่มต้น (เปิดงานจาก LINE OA)', state.senderName,
-      JSON.stringify([driveFileId]), JSON.stringify([driveFileUrl]), now
+    subSheet.appendRow([
+      taskId, state.mainTaskId, subNo, state.description, assigneeName,
+      'ปกติ', 'รอดำเนินการ', 0, state.dueDate || '', 'เปิดงานผ่าน LINE OA',
+      now, now, '', 'NONE', false, false, false, 0, driveFileUrl, state.location || '', false,
+      jobCode, '', '', state.senderName || ''
     ]);
+    invalidateStaffWorkloadCache_();
+
+    if (driveFileId) {
+      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+      logSheet.appendRow([
+        'LOG-LN-' + tsCode, taskId, state.mainTaskId, 'ก่อนดำเนินการ', 'รอดำเนินการ',
+        'ภาพหน้างานเริ่มต้น (เปิดงานจาก LINE OA)', state.senderName,
+        JSON.stringify([driveFileId]), JSON.stringify([driveFileUrl]), now
+      ]);
+    }
+  } finally {
+    releaseScriptLock_();
   }
 
   // ตอบกลับด้วย Flex Card สีเหลือง (รอเริ่มงาน) — รองรับทั้ง replyToken และ Push จาก LINE LIFF

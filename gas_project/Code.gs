@@ -21,6 +21,7 @@ const APP_VERSION = 'v5.2.0';
 const ROOT_FOLDER_NAME = 'SBAC_งานอาคารสถานที่_รูปภาพ';
 const _REQ_MEMO_ = {};
 const SESSION_TTL_SECONDS = 21600; // 6 ชั่วโมง (พร้อมต่ออายุอัตโนมัติขณะใช้งาน)
+const WARM_CACHE_TTL_SECONDS = 1200; // 20 นาที: ต้องนานกว่ารอบ Trigger 15 นาที แคชจึงไม่ว่างระหว่างรอบ
 const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_LOCK_SECONDS = 900; // ล็อก 15 นาทีเมื่อเดาผิด 5 ครั้ง
 const LOGIN_OTP_TTL_SECONDS = 180; // รหัส LINE OTP อายุ 3 นาที
@@ -36,6 +37,145 @@ const PRESET_LOCATIONS = [
   'หน้าโรงเรียน/ป้อมยาม',
   'แนวรั้ว/บ่อน้ำวัด'
 ];
+
+// ============================================================================
+// SHARED LOCK & LARGE CACHE HELPERS
+// ============================================================================
+const _LOCK_STATE_ = { depth: 0, lock: null, dirty: false, afterUnlock: [] };
+
+/**
+ * ขอล็อกกลางก่อนเขียนชีต (เรียกซ้อนกันได้ในคำขอเดียวกัน) — ต้องคู่กับ releaseScriptLock_() ใน finally เสมอ
+ * ห้ามอัปโหลดรูปหรือส่ง LINE ระหว่างถือล็อก ให้ทำก่อนขอล็อก หรือส่งผ่าน runAfterUnlock_()
+ */
+function acquireScriptLock_(waitMs) {
+  if (_LOCK_STATE_.depth === 0) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(waitMs || 20000);
+    _LOCK_STATE_.lock = lock;
+    _LOCK_STATE_.dirty = false;
+    // ข้อมูลที่อ่านไว้ก่อนได้ล็อกอาจเก่าแล้ว ให้อ่านใหม่จากชีต
+    clearSheetMemo_();
+  }
+  _LOCK_STATE_.depth++;
+}
+
+/** ขอล็อกหลังอัปโหลดรูปแล้ว: ถ้ารอล็อกไม่ไหว ให้ทิ้งรูปที่เพิ่งอัปโหลด จะได้ไม่มีรูปซ้ำเมื่อกดส่งใหม่ */
+function acquireLockOrDiscardFiles_(waitMs, files) {
+  try {
+    acquireScriptLock_(waitMs);
+  } catch (err) {
+    discardDriveFiles_(files);
+    throw err;
+  }
+}
+
+function discardDriveFiles_(files) {
+  (files || []).filter(Boolean).forEach(f => {
+    try { f.setTrashed(true); } catch (e) {}
+  });
+}
+
+function releaseScriptLock_() {
+  _LOCK_STATE_.depth--;
+  if (_LOCK_STATE_.depth > 0) return;
+  const lock = _LOCK_STATE_.lock;
+  const jobs = _LOCK_STATE_.afterUnlock;
+  _LOCK_STATE_.lock = null;
+  _LOCK_STATE_.afterUnlock = [];
+  try {
+    // เขียนลงชีตให้เสร็จจริงก่อนปล่อยล็อก แล้วล้างแคชซ้ำ เผื่อมีคนอ่านข้อมูลเก่าไปเก็บระหว่างนั้น
+    SpreadsheetApp.flush();
+    if (_LOCK_STATE_.dirty) invalidateStaffWorkloadCache_();
+  } finally {
+    _LOCK_STATE_.dirty = false;
+    clearSheetMemo_();
+    lock.releaseLock();
+  }
+  jobs.forEach(job => {
+    try { job(); } catch (e) { Logger.log('runAfterUnlock_ warn: ' + e.message); }
+  });
+}
+
+/** งานช้า (เช่น ส่ง LINE) ที่เกิดระหว่างถือล็อก: รอทำหลังปล่อยล็อก / ถ้าไม่ได้ถือล็อกอยู่ให้ทำทันที */
+function runAfterUnlock_(job) {
+  if (_LOCK_STATE_.depth > 0) _LOCK_STATE_.afterUnlock.push(job);
+  else job();
+}
+
+function clearSheetMemo_() {
+  Object.keys(_REQ_MEMO_).forEach(k => {
+    if (k.indexOf('SH_') === 0 || k.indexOf('RAW_') === 0) delete _REQ_MEMO_[k];
+  });
+}
+
+/** หาแถวจากรหัสในคอลัมน์ A โดยอ่านเฉพาะคอลัมน์รหัสและแถวที่พบ (ไม่ต้องอ่านทั้งชีต) */
+function findRowById_(sheet, id) {
+  const lastRow = sheet ? sheet.getLastRow() : 0;
+  if (lastRow <= 1) return null;
+  const target = String(id);
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) === target) {
+      const rowIdx = i + 2;
+      return { rowIdx: rowIdx, row: sheet.getRange(rowIdx, 1, 1, sheet.getLastColumn()).getValues()[0] };
+    }
+  }
+  return null;
+}
+
+/** อ่านค่าดิบทั้งชีตครั้งเดียวต่อคำขอ (ใช้เฉพาะงานอ่านอย่างเดียว) */
+function getSheetValues_(sheetName) {
+  const key = 'RAW_' + sheetName;
+  if (_REQ_MEMO_[key]) return _REQ_MEMO_[key];
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
+  _REQ_MEMO_[key] = (sheet && sheet.getLastRow() > 1) ? sheet.getDataRange().getValues() : [];
+  return _REQ_MEMO_[key];
+}
+
+const CACHE_CHUNK_CHARS_ = 90000;
+
+/**
+ * เก็บข้อมูลใหญ่ลง CacheService ซึ่งจำกัด 100KB ต่อคีย์: บีบอัดแล้วแบ่งเป็นหลายก้อน
+ * คีย์หลักเก็บแค่รหัสชุดกับจำนวนก้อน ดังนั้นลบคีย์หลักคีย์เดียวก็ถือว่าล้างทั้งชุด
+ */
+function putLargeCache_(key, value, ttlSec) {
+  try {
+    const zipped = Utilities.gzip(Utilities.newBlob(JSON.stringify(value), 'application/json'));
+    const packed = Utilities.base64Encode(zipped.getBytes());
+    const setId = Utilities.getUuid().slice(0, 8);
+    const parts = {};
+    let count = 0;
+    for (let i = 0; i < packed.length; i += CACHE_CHUNK_CHARS_) {
+      parts[key + '_' + setId + '_' + count] = packed.slice(i, i + CACHE_CHUNK_CHARS_);
+      count++;
+    }
+    const cache = CacheService.getScriptCache();
+    cache.putAll(parts, ttlSec);
+    cache.put(key, JSON.stringify({ setId: setId, count: count }), ttlSec);
+  } catch (e) {
+    Logger.log('putLargeCache_ warn (' + key + '): ' + e.message);
+  }
+}
+
+function getLargeCache_(key) {
+  try {
+    const cache = CacheService.getScriptCache();
+    const meta = JSON.parse(cache.get(key) || 'null');
+    if (!meta || !meta.setId || !meta.count) return null;
+    const keys = [];
+    for (let i = 0; i < meta.count; i++) keys.push(key + '_' + meta.setId + '_' + i);
+    const parts = cache.getAll(keys);
+    let packed = '';
+    for (let i = 0; i < keys.length; i++) {
+      if (!parts[keys[i]]) return null;
+      packed += parts[keys[i]];
+    }
+    const blob = Utilities.newBlob(Utilities.base64Decode(packed), 'application/x-gzip');
+    return JSON.parse(Utilities.ungzip(blob).getDataAsString('UTF-8'));
+  } catch (e) {
+    return null;
+  }
+}
 
 // ============================================================================
 // 1. WEB APP ENTRY POINT (รองรับทั้ง Web App ปกติ และ LINE LIFF Picker)
@@ -1055,13 +1195,10 @@ function requireAuth_(token, minRole) {
 function buildDashboardCoreData_(settings) {
   if (_REQ_MEMO_.dashCore) return _REQ_MEMO_.dashCore;
   try {
-    if (typeof CacheService !== 'undefined') {
-      const hit = CacheService.getScriptCache().get('DASHBOARD_CORE_V1');
-      if (hit) {
-        const parsed = JSON.parse(hit);
-        _REQ_MEMO_.dashCore = parsed;
-        return parsed;
-      }
+    const hit = getLargeCache_('DASHBOARD_CORE_V2');
+    if (hit) {
+      _REQ_MEMO_.dashCore = hit;
+      return hit;
     }
   } catch (e) {}
 
@@ -1141,38 +1278,23 @@ function buildDashboardCoreData_(settings) {
     redFlags: redFlags
   };
   _REQ_MEMO_.dashCore = core;
-  try {
-    if (typeof CacheService !== 'undefined') {
-      const c = CacheService.getScriptCache();
-      const coreJson = JSON.stringify(core);
-      if (coreJson.length < 95000) c.put('DASHBOARD_CORE_V1', coreJson, 90);
-      const rfJson = JSON.stringify(redFlags);
-      if (rfJson.length < 95000) c.put('REDFLAG_INBOX_V1', rfJson, 90);
-    }
-  } catch (e) {}
+  putLargeCache_('DASHBOARD_CORE_V2', core, 90);
+  putLargeCache_('REDFLAG_INBOX_V2', redFlags, 90);
   return core;
 }
 
 function getCachedRedFlagActionInbox_(optSettings) {
   if (_REQ_MEMO_.redFlagInbox) return _REQ_MEMO_.redFlagInbox;
   try {
-    if (typeof CacheService !== 'undefined') {
-      const hit = CacheService.getScriptCache().get('REDFLAG_INBOX_V1');
-      if (hit) {
-        const parsed = JSON.parse(hit);
-        _REQ_MEMO_.redFlagInbox = parsed;
-        return parsed;
-      }
+    const hit = getLargeCache_('REDFLAG_INBOX_V2');
+    if (hit) {
+      _REQ_MEMO_.redFlagInbox = hit;
+      return hit;
     }
   } catch (e) {}
   const inbox = buildRedFlagActionInbox_(optSettings);
   _REQ_MEMO_.redFlagInbox = inbox;
-  try {
-    if (typeof CacheService !== 'undefined') {
-      const rfJson = JSON.stringify(inbox);
-      if (rfJson.length < 95000) CacheService.getScriptCache().put('REDFLAG_INBOX_V1', rfJson, 90);
-    }
-  } catch (e) {}
+  putLargeCache_('REDFLAG_INBOX_V2', inbox, 90);
   return inbox;
 }
 
@@ -1206,6 +1328,7 @@ function getDashboardData(token) {
     subTasks: visibleSubTasks,
     staffList: staffList,
     teams: getActiveTeamsList_(),
+    fleetEnabled: (typeof FleetService_isEnabled_ === 'function') ? FleetService_isEnabled_(settings) : false,
     vehicles: (typeof FleetService_getActiveVehicles_ === 'function') ? FleetService_getActiveVehicles_(settings) : [],
     redFlags: isManager ? core.redFlags : null
   };
@@ -1480,46 +1603,44 @@ function acknowledgeFinanceRedFlag(token, payload) {
   let mtTitle = 'การเบิกเงินและจัดซื้อทั่วไป / เติมน้ำมัน';
   let folderUrl = '';
 
-  if (isGeneral) {
-    const targetSuffix = requester ? (' [แจ้งถึง: ' + requester + ']') : '';
-    logSheet.appendRow([
-      'LOG-RF-' + tsCode, 'FINANCE', 'FINANCE', actionStep, actionStep,
-      noteText + targetSuffix, user.name, '[]', '[]', nowStr
-    ]);
-  } else {
-    const taskId = String(p.task_id || '').trim();
-    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-    const data = subSheet.getDataRange().getValues();
-    let rowIdx = -1;
-    let mainTaskId = '';
-    let curStatus = '';
-    for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === taskId) {
-        rowIdx = i + 1;
-        mainTaskId = String(data[i][1] || '');
-        taskDesc = String(data[i][3] || taskDesc).trim();
-        curStatus = String(data[i][6] || '');
-        taskJobCode = String(data[i][21] || '').trim();
-        break;
+  acquireScriptLock_(15000);
+  try {
+    if (isGeneral) {
+      const targetSuffix = requester ? (' [แจ้งถึง: ' + requester + ']') : '';
+      logSheet.appendRow([
+        'LOG-RF-' + tsCode, 'FINANCE', 'FINANCE', actionStep, actionStep,
+        noteText + targetSuffix, user.name, '[]', '[]', nowStr
+      ]);
+    } else {
+      const taskId = String(p.task_id || '').trim();
+      const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+      const found = findRowById_(subSheet, taskId);
+      if (!found) throw new Error('ไม่พบใบงานที่ระบุ');
+      const rowIdx = found.rowIdx;
+      const mainTaskId = String(found.row[1] || '');
+      const curStatus = String(found.row[6] || '');
+      taskDesc = String(found.row[3] || taskDesc).trim();
+      taskJobCode = String(found.row[21] || '').trim();
+      let nextStatus = curStatus;
+      if (isApprove && curStatus === 'รออะไหล่') nextStatus = 'กำลังดำเนินการ';
+      else if (isReject && curStatus === 'รออะไหล่') nextStatus = 'รอตัดสินใจ';
+      logSheet.appendRow([
+        'LOG-RF-' + tsCode, taskId, mainTaskId, actionStep, nextStatus,
+        noteText, user.name, '[]', '[]', nowStr
+      ]);
+      if (nextStatus !== curStatus) {
+        subSheet.getRange(rowIdx, 7).setValue(nextStatus);
+        subSheet.getRange(rowIdx, 12).setValue(nowStr);
+      }
+      const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
+      if (mtObj) {
+        mtTitle = mtObj.seq_no + '. ' + mtObj.title;
+        folderUrl = mtObj.drive_folder_url || '';
       }
     }
-    if (rowIdx === -1) throw new Error('ไม่พบใบงานที่ระบุ');
-    let nextStatus = curStatus;
-    if (isApprove && curStatus === 'รออะไหล่') nextStatus = 'กำลังดำเนินการ';
-    else if (isReject && curStatus === 'รออะไหล่') nextStatus = 'รอตัดสินใจ';
-    logSheet.appendRow([
-      'LOG-RF-' + tsCode, taskId, mainTaskId, actionStep, nextStatus,
-      noteText, user.name, '[]', '[]', nowStr
-    ]);
-    if (nextStatus !== curStatus) {
-      subSheet.getRange(rowIdx, 7).setValue(nextStatus);
-      subSheet.getRange(rowIdx, 12).setValue(nowStr);
-    }
-    const mtObj = mainTaskId ? getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === mainTaskId) : null;
-    if (mtObj) {
-      mtTitle = mtObj.seq_no + '. ' + mtObj.title;
-      folderUrl = mtObj.drive_folder_url || '';
-    }
+    invalidateStaffWorkloadCache_();
+  } finally {
+    releaseScriptLock_();
   }
 
   // แจ้ง LINE กลับถึงผู้ขอเบิก/คนขับ + แจ้ง Admin ทุกคน (เว้นกรณีผู้ใช้ติ๊กเคลียร์เงียบๆ)
@@ -1593,7 +1714,6 @@ function acknowledgeFinanceRedFlag(token, payload) {
     } catch (e) {}
   }
 
-  invalidateStaffWorkloadCache_();
   return { success: true, action: act, actionStep: actionStep };
 }
 
@@ -1647,20 +1767,21 @@ function maybeSendScheduledRedFlagDigest_(optSettings) {
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) return { skipped: true, reason: 'LOCK_BUSY' };
+  let inbox = null;
   try {
     if (props.getProperty(dedupeKey)) {
       return { skipped: true, reason: 'ALREADY_SENT', slot: matchedSlot };
     }
-    const inbox = buildRedFlagActionInbox_(settings);
+    inbox = buildRedFlagActionInbox_(settings);
     // บันทึกว่าตรวจรอบนี้แล้ว (แม้ไม่มีค้างก็ไม่ส่งให้เปลืองโควตา)
     props.setProperty(dedupeKey, String(inbox.totalCount));
     if (inbox.totalCount === 0) {
       return { skipped: true, reason: 'ZERO_PENDING', slot: matchedSlot };
     }
-    return dispatchRedFlagDigestToLine_(inbox, settings, true, matchedSlot);
   } finally {
     lock.releaseLock();
   }
+  return dispatchRedFlagDigestToLine_(inbox, settings, true, matchedSlot);
 }
 
 /** ส่ง LINE Push แบบ Parallel (UrlFetchApp.fetchAll) เมื่อมีผู้รับ >= 2 คน หรือส่งตรงเมื่อมี 1 คน */
@@ -1856,8 +1977,7 @@ function getReportData(token) {
 // ============================================================================
 function createMainTask(token, payload) {
   requireAuth_(token, true);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  acquireScriptLock_(15000);
 
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1899,7 +2019,7 @@ function createMainTask(token, payload) {
       }
     };
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
 }
 
@@ -1933,55 +2053,65 @@ function updateMainTask(token, payload) {
 
 function deleteMainTask(token, mainTaskId) {
   requireAuth_(token, true);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
-  const data = sheet.getDataRange().getValues();
+  acquireScriptLock_(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEETS.MAIN_TASKS);
+    const data = sheet.getDataRange().getValues();
 
-  let found = false;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(mainTaskId)) {
-      sheet.getRange(i + 1, 7).setValue(false); // Soft delete MainTask
-      found = true;
-      break;
-    }
-  }
-  if (!found) throw new Error('ไม่พบงานหลักที่ต้องการลบ');
-
-  // ลบรายการย่อย (SubTasks) ที่สังกัดงานหลักนี้ด้วย เพื่อไม่ให้เหลือเป็นงานค้างในกราฟ/การ์ดแจ้งเตือน
-  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  if (subSheet && subSheet.getLastRow() > 1) {
-    const subData = subSheet.getDataRange().getValues();
-    for (let r = subData.length - 1; r >= 1; r--) {
-      if (String(subData[r][1]) === String(mainTaskId)) {
-        subSheet.deleteRow(r + 1);
+    let found = false;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(mainTaskId)) {
+        sheet.getRange(i + 1, 7).setValue(false); // Soft delete MainTask
+        found = true;
+        break;
       }
     }
+    if (!found) throw new Error('ไม่พบงานหลักที่ต้องการลบ');
+
+    // ลบรายการย่อย (SubTasks) ที่สังกัดงานหลักนี้ด้วย เพื่อไม่ให้เหลือเป็นงานค้างในกราฟ/การ์ดแจ้งเตือน
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    if (subSheet && subSheet.getLastRow() > 1) {
+      const subData = subSheet.getDataRange().getValues();
+      for (let r = subData.length - 1; r >= 1; r--) {
+        if (String(subData[r][1]) === String(mainTaskId)) {
+          subSheet.deleteRow(r + 1);
+        }
+      }
+    }
+    invalidateStaffWorkloadCache_();
+    return { success: true };
+  } finally {
+    releaseScriptLock_();
   }
-  invalidateStaffWorkloadCache_();
-  return { success: true };
 }
 
 /**
  * ฟังก์ชันสำหรับกดรันทำความสะอาดรายการย่อยที่ค้างจากงานหลักที่ถูกลบไปแล้ว (รันจาก Apps Script ได้ทันที)
  */
 function cleanupOrphanSubTasks() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const activeMap = getActiveMainTaskIdMap_();
-  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  let removed = 0;
-  if (subSheet && subSheet.getLastRow() > 1) {
-    const subData = subSheet.getDataRange().getValues();
-    for (let r = subData.length - 1; r >= 1; r--) {
-      const mtId = String(subData[r][1] || '').trim();
-      if (!mtId || !activeMap[mtId]) {
-        subSheet.deleteRow(r + 1);
-        removed++;
+  acquireScriptLock_(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const activeMap = getActiveMainTaskIdMap_();
+    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+    let removed = 0;
+    if (subSheet && subSheet.getLastRow() > 1) {
+      const subData = subSheet.getDataRange().getValues();
+      for (let r = subData.length - 1; r >= 1; r--) {
+        const mtId = String(subData[r][1] || '').trim();
+        if (!mtId || !activeMap[mtId]) {
+          subSheet.deleteRow(r + 1);
+          removed++;
+        }
       }
     }
+    invalidateStaffWorkloadCache_();
+    Logger.log('cleanupOrphanSubTasks: removed ' + removed + ' orphan row(s)');
+    return { success: true, removed: removed };
+  } finally {
+    releaseScriptLock_();
   }
-  invalidateStaffWorkloadCache_();
-  Logger.log('cleanupOrphanSubTasks: removed ' + removed + ' orphan row(s)');
-  return { success: true, removed: removed };
 }
 
 /**
@@ -2085,39 +2215,45 @@ function getActiveSubTasks_() {
 // ============================================================================
 function createSubTask(token, payload) {
   const user = requireAuth_(token, true);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  const description = String(payload.description || '').trim();
+  if (!description) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
+  const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => String(m.main_task_id) === String(payload.main_task_id));
+  if (!mainTask) throw new Error('ไม่พบงานหลักที่เลือก');
 
+  // อัปโหลดภาพหน้างานก่อนขอล็อก เพื่อไม่ให้คนอื่นต้องรอ (ตั้งชื่อไฟล์ตามรหัสงานจริงหลังบันทึกเสร็จ)
+  const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+  let initPhotoFile = null;
+  let initPhotoUrl = '';
+  let initPhotoFileId = '';
+  if (payload.initial_photo && payload.initial_photo.base64) {
+    const folderInfo = ensureMainTaskFolder_(payload.main_task_id);
+    const folder = DriveApp.getFolderById(folderInfo.id);
+    const b64 = payload.initial_photo.base64.indexOf(',') > -1 ? payload.initial_photo.base64.split(',')[1] : payload.initial_photo.base64;
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), payload.initial_photo.mimeType || 'image/jpeg', 'หน้างาน_' + tsCode + '.jpg');
+    initPhotoFile = folder.createFile(blob);
+    if (!folderInfo.shared) {
+      try { initPhotoFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+    }
+    initPhotoFileId = initPhotoFile.getId();
+    initPhotoUrl = initPhotoFile.getUrl();
+  }
+
+  let row, taskId, jobCode;
+  acquireLockOrDiscardFiles_(15000, [initPhotoFile]);
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const subTasks = getSheetObjects_(SHEETS.SUB_TASKS);
-    const mainTasks = getSheetObjects_(SHEETS.MAIN_TASKS);
-
-    const mainTask = mainTasks.find(m => String(m.main_task_id) === String(payload.main_task_id));
-    if (!mainTask) throw new Error('ไม่พบงานหลักที่เลือก');
 
     const siblings = subTasks.filter(t => String(t.main_task_id) === String(payload.main_task_id));
     const maxSubNo = siblings.reduce((max, t) => Math.max(max, Number(t.sub_no) || 0), 0);
     const subNo = payload.sub_no ? Number(payload.sub_no) : maxSubNo + 1;
 
     const mtNum = String(payload.main_task_id).replace('MT-', '');
-    const taskId = 'T-' + mtNum + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+    taskId = 'T-' + mtNum + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
     const now = formatDateTime_(new Date());
 
-    // หากมีแนบภาพหน้างานเริ่มต้น ให้บันทึกเข้าโฟลเดอร์งานหลักบน Drive
-    let initPhotoUrl = '';
-    let initPhotoFileId = '';
-    if (payload.initial_photo && payload.initial_photo.base64) {
-      const folderInfo = ensureMainTaskFolder_(payload.main_task_id);
-      const folder = DriveApp.getFolderById(folderInfo.id);
-      const b64 = payload.initial_photo.base64.indexOf(',') > -1 ? payload.initial_photo.base64.split(',')[1] : payload.initial_photo.base64;
-      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-      const blob = Utilities.newBlob(Utilities.base64Decode(b64), payload.initial_photo.mimeType || 'image/jpeg', taskId + '_หน้างาน_' + tsCode + '.jpg');
-      const file = folder.createFile(blob);
-      try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
-      initPhotoFileId = file.getId();
-      initPhotoUrl = file.getUrl();
+    if (initPhotoFileId) {
       // บันทึกลง TaskLogs เป็นภาพก่อนดำเนินการด้วย
       ss.getSheetByName(SHEETS.TASK_LOGS).appendRow([
         'LOG-' + tsCode + '-INIT', taskId, payload.main_task_id, 'ก่อนดำเนินการ',
@@ -2127,7 +2263,7 @@ function createSubTask(token, payload) {
     }
 
     ensureSubTasksExtraColumns_();
-    const jobCode = normalizeJobCode_(payload.job_code) || generateNextJobCode_();
+    jobCode = normalizeJobCode_(payload.job_code) || generateNextJobCode_();
     const scheduledVal = String(payload.scheduled_at || '').trim();
     const todayIsoLocal = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     const isFutureAppt = Boolean(scheduledVal && scheduledVal.slice(0, 10) > todayIsoLocal);
@@ -2144,11 +2280,11 @@ function createSubTask(token, payload) {
       (tripTag && rawRemarks.indexOf(tripTag) === -1) ? tripTag : ''
     ].filter(Boolean).join(' ');
     const finalSubRemarks = prefixTags ? (prefixTags + ' ' + rawRemarks).trim() : rawRemarks;
-    const row = [
+    row = [
       taskId,
       payload.main_task_id,
       subNo,
-      String(payload.description || '').trim(),
+      description,
       payload.assignee || '',
       payload.priority || 'ปกติ',
       initialStatus,
@@ -2172,165 +2308,176 @@ function createSubTask(token, payload) {
       user.name || ''
     ];
 
-    if (!row[3]) throw new Error('กรุณาระบุรายละเอียดรายการงาน');
     sheet.appendRow(row);
     invalidateStaffWorkloadCache_();
-
-    const isEmergency = (row[5] === 'ด่วนมาก');
-    sendNotification_({
-      taskId: taskId,
-      event: isEmergency ? '🚨 [เคสด่วนพิเศษ] มอบหมายงานใหม่' : 'มอบหมายงานใหม่ (New Job Ticket)',
-      mainTaskTitle: mainTask.seq_no + '. ' + mainTask.title,
-      taskDesc: row[3],
-      jobCode: jobCode,
-      location: row[19],
-      dueDate: row[8],
-      assignee: row[4] || 'ยังไม่ระบุผู้รับผิดชอบ',
-      status: row[6],
-      priority: row[5],
-      scheduledAt: row[12],
-      note: row[9],
-      updatedBy: user.name,
-      assignedBy: user.name || '',
-      notifyCategory: 'NEW_JOB',
-      includeAdmins: true,
-      folderUrl: mainTask.drive_folder_url || '',
-      photoFileId: initPhotoFileId,
-      notifyAssigneeDirect: true
-    });
-
-    return { success: true, task_id: taskId, job_code: jobCode };
+  } catch (err) {
+    // บันทึกไม่สำเร็จ: ไม่ทิ้งรูปที่ไม่มีใบงานไว้ใน Drive
+    discardDriveFiles_([initPhotoFile]);
+    throw err;
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
+
+  if (initPhotoFile) {
+    try { initPhotoFile.setName(taskId + '_หน้างาน_' + tsCode + '.jpg'); } catch (e) {}
+  }
+
+  const isEmergency = (row[5] === 'ด่วนมาก');
+  sendNotification_({
+    taskId: taskId,
+    event: isEmergency ? '🚨 [เคสด่วนพิเศษ] มอบหมายงานใหม่' : 'มอบหมายงานใหม่ (New Job Ticket)',
+    mainTaskTitle: mainTask.seq_no + '. ' + mainTask.title,
+    taskDesc: row[3],
+    jobCode: jobCode,
+    location: row[19],
+    dueDate: row[8],
+    assignee: row[4] || 'ยังไม่ระบุผู้รับผิดชอบ',
+    status: row[6],
+    priority: row[5],
+    scheduledAt: row[12],
+    note: row[9],
+    updatedBy: user.name,
+    assignedBy: user.name || '',
+    notifyCategory: 'NEW_JOB',
+    includeAdmins: true,
+    folderUrl: mainTask.drive_folder_url || '',
+    photoFileId: initPhotoFileId,
+    notifyAssigneeDirect: true
+  });
+
+  return { success: true, task_id: taskId, job_code: jobCode };
 }
 
 function updateSubTask(token, payload) {
   const user = requireAuth_(token, true);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  const data = sheet.getDataRange().getValues();
+  let oldRow, oldAssignee, oldStatus, newAssignee, newStatus, newScheduled, newMainTaskId, scheduleChanged, teamChanged;
 
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(payload.task_id)) {
-      const oldAssignee = data[i][4];
-      const oldStatus = data[i][6];
-      const oldScheduled = data[i][12] || '';
-      const now = formatDateTime_(new Date());
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(sheet, payload.task_id);
+    if (!found) throw new Error('ไม่พบรายการงานที่ต้องการแก้ไข');
+    oldRow = found.row;
+    oldAssignee = oldRow[4];
+    oldStatus = oldRow[6];
+    const oldScheduled = oldRow[12] || '';
+    const now = formatDateTime_(new Date());
 
-      const newAssignee = payload.assignee !== undefined ? payload.assignee : data[i][4];
-      const newStatus = payload.status || data[i][6];
-      const newScheduled = payload.scheduled_at !== undefined ? payload.scheduled_at : oldScheduled;
-      const newLeadType = payload.notify_lead_type !== undefined ? payload.notify_lead_type : (data[i][13] || 'NONE');
+    newAssignee = payload.assignee !== undefined ? payload.assignee : oldRow[4];
+    newStatus = payload.status || oldRow[6];
+    newScheduled = payload.scheduled_at !== undefined ? payload.scheduled_at : oldScheduled;
+    const newLeadType = payload.notify_lead_type !== undefined ? payload.notify_lead_type : (oldRow[13] || 'NONE');
 
-      const oldMainTaskId = data[i][1];
-      const newMainTaskId = payload.main_task_id || oldMainTaskId;
-      const scheduleChanged = String(oldScheduled) !== String(newScheduled);
-      const oldList = parseAssignees_(oldAssignee);
-      const newList = parseAssignees_(newAssignee);
-      const teamChanged = (oldList.join(',') !== newList.join(','));
-      const needExtraCols = (payload.job_code !== undefined) || (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR');
-      if (needExtraCols) ensureSubTasksExtraColumns_();
+    const oldMainTaskId = oldRow[1];
+    newMainTaskId = payload.main_task_id || oldMainTaskId;
+    scheduleChanged = String(oldScheduled) !== String(newScheduled);
+    const oldList = parseAssignees_(oldAssignee);
+    const newList = parseAssignees_(newAssignee);
+    teamChanged = (oldList.join(',') !== newList.join(','));
+    const needExtraCols = (payload.job_code !== undefined) || (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR');
+    if (needExtraCols) ensureSubTasksExtraColumns_();
 
-      // Batch Write ทั้งแถวใน 1 คำสั่ง (แทนการเรียก setValue แยก 13-15 ครั้ง — เร็วขึ้น ~5 เท่า!)
-      const targetLen = Math.max(data[i].length, needExtraCols ? 25 : 20);
-      const rowCopy = data[i].slice();
-      while (rowCopy.length < targetLen) rowCopy.push('');
-      rowCopy[1] = newMainTaskId;
-      rowCopy[2] = Number(payload.sub_no) || data[i][2];
-      rowCopy[3] = String(payload.description || '').trim() || data[i][3];
-      rowCopy[4] = newAssignee;
-      rowCopy[5] = payload.priority || data[i][5];
-      rowCopy[6] = newStatus;
-      rowCopy[7] = payload.progress !== undefined ? Number(payload.progress) : data[i][7];
-      rowCopy[8] = payload.due_date !== undefined ? payload.due_date : data[i][8];
-      rowCopy[9] = payload.remarks !== undefined ? payload.remarks : data[i][9];
-      rowCopy[11] = now;
-      rowCopy[12] = newScheduled;
-      rowCopy[13] = newLeadType;
-      if (scheduleChanged) {
-        rowCopy[14] = false;
-        rowCopy[15] = false;
-      }
-      if (payload.location !== undefined) {
-        rowCopy[19] = formatLocations_(payload.location || '');
-      }
-      if (payload.job_code !== undefined) {
-        rowCopy[21] = normalizeJobCode_(payload.job_code);
-      }
-      if (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR') {
-        rowCopy[24] = user.name || '';
-      }
-      sheet.getRange(i + 1, 1, 1, rowCopy.length).setValues([rowCopy]);
+    // Batch Write ทั้งแถวใน 1 คำสั่ง (แทนการเรียก setValue แยก 13-15 ครั้ง — เร็วขึ้น ~5 เท่า!)
+    const targetLen = Math.max(oldRow.length, needExtraCols ? 25 : 20);
+    const rowCopy = oldRow.slice();
+    while (rowCopy.length < targetLen) rowCopy.push('');
+    rowCopy[1] = newMainTaskId;
+    rowCopy[2] = Number(payload.sub_no) || oldRow[2];
+    rowCopy[3] = String(payload.description || '').trim() || oldRow[3];
+    rowCopy[4] = newAssignee;
+    rowCopy[5] = payload.priority || oldRow[5];
+    rowCopy[6] = newStatus;
+    rowCopy[7] = payload.progress !== undefined ? Number(payload.progress) : oldRow[7];
+    rowCopy[8] = payload.due_date !== undefined ? payload.due_date : oldRow[8];
+    rowCopy[9] = payload.remarks !== undefined ? payload.remarks : oldRow[9];
+    rowCopy[11] = now;
+    rowCopy[12] = newScheduled;
+    rowCopy[13] = newLeadType;
+    if (scheduleChanged) {
+      rowCopy[14] = false;
+      rowCopy[15] = false;
+    }
+    if (payload.location !== undefined) {
+      rowCopy[19] = formatLocations_(payload.location || '');
+    }
+    if (payload.job_code !== undefined) {
+      rowCopy[21] = normalizeJobCode_(payload.job_code);
+    }
+    if (teamChanged && String(user.role || '').toUpperCase() === 'SUPERVISOR') {
+      rowCopy[24] = user.name || '';
+    }
+    sheet.getRange(found.rowIdx, 1, 1, rowCopy.length).setValues([rowCopy]);
 
-      // หากมีการย้ายงานหลัก ให้อัปเดต main_task_id ในชีต TaskLogs ของงานนี้ด้วย
-      if (String(oldMainTaskId) !== String(newMainTaskId)) {
-        const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-        if (logSheet && logSheet.getLastRow() > 1) {
-          const logData = logSheet.getDataRange().getValues();
-          for (let j = 1; j < logData.length; j++) {
-            if (String(logData[j][1]) === String(payload.task_id)) {
-              logSheet.getRange(j + 1, 3).setValue(newMainTaskId);
-            }
+    // หากมีการย้ายงานหลัก ให้อัปเดต main_task_id ในชีต TaskLogs ของงานนี้ด้วย
+    if (String(oldMainTaskId) !== String(newMainTaskId)) {
+      const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+      if (logSheet && logSheet.getLastRow() > 1) {
+        const logData = logSheet.getDataRange().getValues();
+        for (let j = 1; j < logData.length; j++) {
+          if (String(logData[j][1]) === String(payload.task_id)) {
+            logSheet.getRange(j + 1, 3).setValue(newMainTaskId);
           }
         }
       }
-
-      // ล้างแคชทุกครั้งที่มีการแก้ไขงานย่อยเพื่อให้ Dashboard & LINE เห็นข้อมูลล่าสุดทันที
-      invalidateStaffWorkloadCache_();
-      const mainTask = getCachedActiveMainTasks_().find(m => m.main_task_id === newMainTaskId);
-      const mtTitle = mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : newMainTaskId;
-
-      if (teamChanged) {
-        notifyTeamChange_({
-          taskId: payload.task_id,
-          mainTaskId: newMainTaskId,
-          mainTaskTitle: mtTitle,
-          taskDesc: payload.description || data[i][3],
-          location: payload.location !== undefined ? formatLocations_(payload.location || '') : (data[i][19] || ''),
-          dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
-          status: newStatus,
-          priority: payload.priority || data[i][5],
-          scheduledAt: newScheduled,
-          note: payload.remarks || '',
-          updatedBy: user.name,
-          folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
-          oldAssignee: oldAssignee,
-          newAssignee: newAssignee
-        });
-      }
-
-      if (oldStatus !== newStatus || scheduleChanged) {
-        let evTitle = 'แก้ไขข้อมูลงาน';
-        if (newStatus === 'ยกเลิก') evTitle = '❌ แจ้งยกเลิกงานด่วน';
-        else if (scheduleChanged) evTitle = '📅 แจ้งเลื่อนวัน-เวลานัดหมายงาน';
-
-        sendNotification_({
-          taskId: payload.task_id,
-          event: evTitle,
-          mainTaskTitle: mtTitle,
-          taskDesc: payload.description || data[i][3],
-          jobCode: String(data[i][21] || '').trim(),
-          location: payload.location !== undefined ? String(payload.location || '').trim() : (data[i][19] || ''),
-          dueDate: payload.due_date !== undefined ? payload.due_date : (data[i][8] || ''),
-          assignee: newAssignee || 'ยังไม่ระบุ',
-          status: newStatus,
-          statusTag: newStatus,
-          priority: payload.priority || data[i][5],
-          scheduledAt: newScheduled,
-          note: payload.remarks || '',
-          updatedBy: user.name,
-          assignedBy: resolveTaskAssignerName_(data[i], payload.task_id) || user.name,
-          notifyCategory: 'PROGRESS',
-          folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
-          notifyAssigneeDirect: true
-        });
-      }
-
-      return { success: true };
     }
+
+    // ล้างแคชทุกครั้งที่มีการแก้ไขงานย่อยเพื่อให้ Dashboard & LINE เห็นข้อมูลล่าสุดทันที
+    invalidateStaffWorkloadCache_();
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบรายการงานที่ต้องการแก้ไข');
+
+  const mainTask = getCachedActiveMainTasks_().find(m => m.main_task_id === newMainTaskId);
+  const mtTitle = mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : newMainTaskId;
+
+  if (teamChanged) {
+    notifyTeamChange_({
+      taskId: payload.task_id,
+      mainTaskId: newMainTaskId,
+      mainTaskTitle: mtTitle,
+      taskDesc: payload.description || oldRow[3],
+      location: payload.location !== undefined ? formatLocations_(payload.location || '') : (oldRow[19] || ''),
+      dueDate: payload.due_date !== undefined ? payload.due_date : (oldRow[8] || ''),
+      status: newStatus,
+      priority: payload.priority || oldRow[5],
+      scheduledAt: newScheduled,
+      note: payload.remarks || '',
+      updatedBy: user.name,
+      folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+      oldAssignee: oldAssignee,
+      newAssignee: newAssignee
+    });
+  }
+
+  if (oldStatus !== newStatus || scheduleChanged) {
+    let evTitle = 'แก้ไขข้อมูลงาน';
+    if (newStatus === 'ยกเลิก') evTitle = '❌ แจ้งยกเลิกงานด่วน';
+    else if (scheduleChanged) evTitle = '📅 แจ้งเลื่อนวัน-เวลานัดหมายงาน';
+
+    sendNotification_({
+      taskId: payload.task_id,
+      event: evTitle,
+      mainTaskTitle: mtTitle,
+      taskDesc: payload.description || oldRow[3],
+      jobCode: String(oldRow[21] || '').trim(),
+      location: payload.location !== undefined ? String(payload.location || '').trim() : (oldRow[19] || ''),
+      dueDate: payload.due_date !== undefined ? payload.due_date : (oldRow[8] || ''),
+      assignee: newAssignee || 'ยังไม่ระบุ',
+      status: newStatus,
+      statusTag: newStatus,
+      priority: payload.priority || oldRow[5],
+      scheduledAt: newScheduled,
+      note: payload.remarks || '',
+      updatedBy: user.name,
+      assignedBy: resolveTaskAssignerName_(oldRow, payload.task_id) || user.name,
+      notifyCategory: 'PROGRESS',
+      folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+      notifyAssigneeDirect: true
+    });
+  }
+
+  return { success: true };
 }
 
 /**
@@ -2341,84 +2488,89 @@ function reopenTaskForRework(token, payload) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-  const data = subSheet.getDataRange().getValues();
+  const newStatus = 'กำลังดำเนินการ';
+  let taskRow, newCount, newAssignee, newScheduled, reason;
 
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(payload.task_id)) {
-      const now = formatDateTime_(new Date());
-      const oldCount = Number(data[i][17]) || 0;
-      const newCount = oldCount + 1;
-      const newAssignee = payload.assignee !== undefined && payload.assignee !== '' ? payload.assignee : data[i][4];
-      const newScheduled = payload.scheduled_at || data[i][12] || '';
-      const reason = String(payload.reason || '').trim() || 'เรียกงานกลับมาแก้ไข (Rework)';
-      const newStatus = 'กำลังดำเนินการ';
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(subSheet, payload.task_id);
+    if (!found) throw new Error('ไม่พบรายการงานที่ต้องการเรียกกลับมาแก้');
+    taskRow = found.row;
+    const now = formatDateTime_(new Date());
+    const oldCount = Number(taskRow[17]) || 0;
+    newCount = oldCount + 1;
+    newAssignee = payload.assignee !== undefined && payload.assignee !== '' ? payload.assignee : taskRow[4];
+    newScheduled = payload.scheduled_at || taskRow[12] || '';
+    reason = String(payload.reason || '').trim() || 'เรียกงานกลับมาแก้ไข (Rework)';
 
-      subSheet.getRange(i + 1, 5).setValue(newAssignee);
-      subSheet.getRange(i + 1, 6).setValue(payload.priority || 'ด่วน');
-      subSheet.getRange(i + 1, 7).setValue(newStatus);
-      subSheet.getRange(i + 1, 8).setValue(20);
-      subSheet.getRange(i + 1, 10).setValue('[งานแก้ครั้งที่ ' + newCount + '] ' + reason);
-      subSheet.getRange(i + 1, 12).setValue(now);
-      subSheet.getRange(i + 1, 13).setValue(newScheduled);
-      subSheet.getRange(i + 1, 15).setValue(false);
-      subSheet.getRange(i + 1, 16).setValue(false);
-      subSheet.getRange(i + 1, 17).setValue(false);
-      subSheet.getRange(i + 1, 18).setValue(newCount);
+    const updated = taskRow.slice();
+    while (updated.length < 18) updated.push('');
+    updated[4] = newAssignee;
+    updated[5] = payload.priority || 'ด่วน';
+    updated[6] = newStatus;
+    updated[7] = 20;
+    updated[9] = '[งานแก้ครั้งที่ ' + newCount + '] ' + reason;
+    updated[11] = now;
+    updated[12] = newScheduled;
+    updated[14] = false;
+    updated[15] = false;
+    updated[16] = false;
+    updated[17] = newCount;
+    subSheet.getRange(found.rowIdx, 1, 1, updated.length).setValues([updated]);
 
-      const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-      logSheet.appendRow([
-        'LOG-RW-' + tsCode,
-        data[i][0],
-        data[i][1],
-        'แจ้งงานแก้ (Rework)',
-        newStatus,
-        'เรียกงานกลับมาแก้ครั้งที่ ' + newCount + ': ' + reason,
-        user.name,
-        '[]',
-        '[]',
-        now
-      ]);
-
-      const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === data[i][1]);
-      invalidateStaffWorkloadCache_();
-      sendNotification_({
-        taskId: data[i][0],
-        event: '🔁 แจ้งเตือนงานแก้ / งานเคลม (Rework ครั้งที่ ' + newCount + ')',
-        mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : data[i][1],
-        taskDesc: data[i][3],
-        jobCode: String(data[i][21] || '').trim(),
-        assignee: newAssignee || 'ยังไม่ระบุ',
-        status: newStatus,
-        priority: payload.priority || 'ด่วน',
-        scheduledAt: newScheduled,
-        note: reason,
-        updatedBy: user.name,
-        assignedBy: resolveTaskAssignerName_(data[i], data[i][0]) || user.name,
-        notifyCategory: 'NEW_JOB',
-        folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
-        notifyAssigneeDirect: true
-      });
-
-      return { success: true, rework_count: newCount };
-    }
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    logSheet.appendRow([
+      'LOG-RW-' + tsCode,
+      taskRow[0],
+      taskRow[1],
+      'แจ้งงานแก้ (Rework)',
+      newStatus,
+      'เรียกงานกลับมาแก้ครั้งที่ ' + newCount + ': ' + reason,
+      user.name,
+      '[]',
+      '[]',
+      now
+    ]);
+    invalidateStaffWorkloadCache_();
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบรายการงานที่ต้องการเรียกกลับมาแก้');
+
+  const mainTask = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === taskRow[1]);
+  sendNotification_({
+    taskId: taskRow[0],
+    event: '🔁 แจ้งเตือนงานแก้ / งานเคลม (Rework ครั้งที่ ' + newCount + ')',
+    mainTaskTitle: mainTask ? (mainTask.seq_no + '. ' + mainTask.title) : taskRow[1],
+    taskDesc: taskRow[3],
+    jobCode: String(taskRow[21] || '').trim(),
+    assignee: newAssignee || 'ยังไม่ระบุ',
+    status: newStatus,
+    priority: payload.priority || 'ด่วน',
+    scheduledAt: newScheduled,
+    note: reason,
+    updatedBy: user.name,
+    assignedBy: resolveTaskAssignerName_(taskRow, taskRow[0]) || user.name,
+    notifyCategory: 'NEW_JOB',
+    folderUrl: mainTask ? (mainTask.drive_folder_url || '') : '',
+    notifyAssigneeDirect: true
+  });
+
+  return { success: true, rework_count: newCount };
 }
 
 function deleteSubTask(token, taskId) {
   requireAuth_(token, true);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  const data = sheet.getDataRange().getValues();
-
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(taskId)) {
-      sheet.deleteRow(i + 1);
-      invalidateStaffWorkloadCache_();
-      return { success: true };
-    }
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.SUB_TASKS);
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(sheet, taskId);
+    if (!found) throw new Error('ไม่พบรายการงานที่ต้องการลบ');
+    sheet.deleteRow(found.rowIdx);
+    invalidateStaffWorkloadCache_();
+    return { success: true };
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบรายการงานที่ต้องการลบ');
 }
 
 /**
@@ -2429,26 +2581,27 @@ function setSubTaskHidden(token, taskId, isHidden) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEETS.SUB_TASKS);
 
-  // ตรวจสอบว่ามีคอลัมน์ is_hidden แล้วหรือยัง (ถ้ายังไม่มีให้สร้างให้อัตโนมัติ)
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  let hiddenCol = headers.indexOf('is_hidden') + 1;
-  if (hiddenCol === 0) {
-    hiddenCol = sheet.getLastColumn() + 1;
-    sheet.getRange(1, hiddenCol).setValue('is_hidden').setBackground('#0f766e').setFontColor('#ffffff').setFontWeight('bold');
-  }
-
-  const data = sheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(taskId)) {
-      if (isHidden && String(data[i][6]) !== 'เสร็จสิ้น') {
-        throw new Error('สามารถซ่อนได้เฉพาะงานที่มีสถานะ "เสร็จสิ้น" แล้วเท่านั้น');
-      }
-      sheet.getRange(i + 1, hiddenCol).setValue(Boolean(isHidden));
-      invalidateStaffWorkloadCache_();
-      return { success: true, is_hidden: Boolean(isHidden) };
+  acquireScriptLock_(20000);
+  try {
+    // ตรวจสอบว่ามีคอลัมน์ is_hidden แล้วหรือยัง (ถ้ายังไม่มีให้สร้างให้อัตโนมัติ)
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    let hiddenCol = headers.indexOf('is_hidden') + 1;
+    if (hiddenCol === 0) {
+      hiddenCol = sheet.getLastColumn() + 1;
+      sheet.getRange(1, hiddenCol).setValue('is_hidden').setBackground('#0f766e').setFontColor('#ffffff').setFontWeight('bold');
     }
+
+    const found = findRowById_(sheet, taskId);
+    if (!found) throw new Error('ไม่พบรายการงานที่ต้องการซ่อน/เลิกซ่อน');
+    if (isHidden && String(found.row[6]) !== 'เสร็จสิ้น') {
+      throw new Error('สามารถซ่อนได้เฉพาะงานที่มีสถานะ "เสร็จสิ้น" แล้วเท่านั้น');
+    }
+    sheet.getRange(found.rowIdx, hiddenCol).setValue(Boolean(isHidden));
+    invalidateStaffWorkloadCache_();
+    return { success: true, is_hidden: Boolean(isHidden) };
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบรายการงานที่ต้องการซ่อน/เลิกซ่อน');
 }
 
 // ============================================================================
@@ -2479,29 +2632,59 @@ function getTaskLogs(token, taskId) {
 
 function addTaskProgress(token, payload) {
   const user = requireAuth_(token, false);
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
+  const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  const before = findRowById_(subSheet, payload.task_id);
+  if (!before) throw new Error('ไม่พบรายการงานนี้ในระบบ');
 
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-    const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
+  // อัปโหลดรูปก่อนขอล็อก เพื่อไม่ให้คนอื่นต้องรอระหว่างอัปโหลด
+  // ตรวจสอบ/สร้างโฟลเดอร์ Google Drive ตามงานหลักอัตโนมัติ
+  const folderInfo = ensureMainTaskFolder_(before.row[1]);
+  const folder = DriveApp.getFolderById(folderInfo.id);
 
-    const subData = subSheet.getDataRange().getValues();
-    let rowIdx = -1;
-    let taskRow = null;
-    for (let i = 1; i < subData.length; i++) {
-      if (String(subData[i][0]) === String(payload.task_id)) {
-        rowIdx = i + 1;
-        taskRow = subData[i];
-        break;
+  // อัปโหลดรูปภาพทั้งหมดลงในโฟลเดอร์งานหลัก
+  const uploadedFiles = [];
+  const uploadedFileIds = [];
+  const uploadedUrls = [];
+  const images = Array.isArray(payload.images) ? payload.images : [];
+  const timestampCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+  const stepClean = String(payload.step_type || 'อัปเดต').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]/g, '');
+
+  images.forEach((img, idx) => {
+    if (!img || !img.base64) return;
+    const base64Data = img.base64.indexOf(',') > -1 ? img.base64.split(',')[1] : img.base64;
+    const mimeType = img.mimeType || 'image/jpeg';
+    const ext = mimeType.indexOf('png') > -1 ? '.png' : '.jpg';
+    const fileName = payload.task_id + '_' + stepClean + '_' + timestampCode + '_' + (idx + 1) + ext;
+
+    const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType, fileName);
+    const file = folder.createFile(blob);
+
+    // โฟลเดอร์แม่ที่แชร์ไว้แล้วส่งสิทธิ์ต่อให้ไฟล์เอง จึงไม่ต้องแชร์ซ้ำทีละรูป
+    if (!folderInfo.shared) {
+      try {
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (shareErr) {
+        // กรณีองค์กรจำกัดสิทธิ์แชร์สาธารณะ ให้ข้ามได้โดยไม่ทำให้การบันทึกพัง
       }
     }
-    if (rowIdx === -1) throw new Error('ไม่พบรายการงานนี้ในระบบ');
 
+    uploadedFiles.push(file);
+    uploadedFileIds.push(file.getId());
+    uploadedUrls.push(file.getUrl());
+  });
+
+  let taskRow, statusAfter, progress, logId, now;
+  acquireLockOrDiscardFiles_(30000, uploadedFiles);
+  try {
+    // หาแถวใหม่หลังได้ล็อก เพราะระหว่างอัปโหลดอาจมีคนลบหรือแก้งาน
+    const found = findRowById_(subSheet, payload.task_id);
+    if (!found) throw new Error('ไม่พบรายการงานนี้ในระบบ');
+    taskRow = found.row;
     const mainTaskId = taskRow[1];
-    let statusAfter = payload.status_after || taskRow[6];
-    let progress = payload.progress !== undefined ? Number(payload.progress) : Number(taskRow[7]);
+    statusAfter = payload.status_after || taskRow[6];
+    progress = payload.progress !== undefined ? Number(payload.progress) : Number(taskRow[7]);
 
     // ผู้ปฏิบัติงาน (STAFF) ไม่สามารถปิดงานเป็น "เสร็จสิ้น" เองได้ ต้องส่ง "รอตรวจรับ" ให้หัวหน้างาน/Admin ตรวจ
     if (user.role !== 'ADMIN' && user.role !== 'SUPERVISOR' && statusAfter === 'เสร็จสิ้น') {
@@ -2509,40 +2692,9 @@ function addTaskProgress(token, payload) {
     }
     if (statusAfter === 'เสร็จสิ้น') progress = 100;
 
-    // ตรวจสอบ/สร้างโฟลเดอร์ Google Drive ตามงานหลักอัตโนมัติ
-    const folderInfo = ensureMainTaskFolder_(mainTaskId);
-    const folder = DriveApp.getFolderById(folderInfo.id);
-
-    // อัปโหลดรูปภาพทั้งหมดลงในโฟลเดอร์งานหลัก
-    const uploadedFileIds = [];
-    const uploadedUrls = [];
-    const images = Array.isArray(payload.images) ? payload.images : [];
-    const timestampCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-    const stepClean = String(payload.step_type || 'อัปเดต').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]/g, '');
-
-    images.forEach((img, idx) => {
-      if (!img || !img.base64) return;
-      const base64Data = img.base64.indexOf(',') > -1 ? img.base64.split(',')[1] : img.base64;
-      const mimeType = img.mimeType || 'image/jpeg';
-      const ext = mimeType.indexOf('png') > -1 ? '.png' : '.jpg';
-      const fileName = payload.task_id + '_' + stepClean + '_' + timestampCode + '_' + (idx + 1) + ext;
-
-      const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType, fileName);
-      const file = folder.createFile(blob);
-
-      try {
-        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-      } catch (shareErr) {
-        // กรณีองค์กรจำกัดสิทธิ์แชร์สาธารณะ ให้ข้ามได้โดยไม่ทำให้การบันทึกพัง
-      }
-
-      uploadedFileIds.push(file.getId());
-      uploadedUrls.push(file.getUrl());
-    });
-
     // บันทึกประวัติลงชีต TaskLogs
-    const now = formatDateTime_(new Date());
-    const logId = 'LOG-' + timestampCode + '-' + String(Math.floor(Math.random() * 900 + 100));
+    now = formatDateTime_(new Date());
+    logId = 'LOG-' + timestampCode + '-' + String(Math.floor(Math.random() * 900 + 100));
 
     logSheet.appendRow([
       logId,
@@ -2558,48 +2710,52 @@ function addTaskProgress(token, payload) {
     ]);
 
     // อัปเดตสถานะและ progress ในชีต SubTasks
-    subSheet.getRange(rowIdx, 7).setValue(statusAfter);
-    subSheet.getRange(rowIdx, 8).setValue(progress);
-    subSheet.getRange(rowIdx, 12).setValue(now);
+    subSheet.getRange(found.rowIdx, 7, 1, 2).setValues([[statusAfter, progress]]);
+    subSheet.getRange(found.rowIdx, 12).setValue(now);
     invalidateStaffWorkloadCache_();
-    notifyProjectSubTaskHook_(payload.task_id, statusAfter, user.name);
-
-    // ส่งแจ้งเตือน Email / LINE OA ตามกฎการส่งแบบเจาะจงผู้รับ
-    const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
-    const isWorking = (statusAfter === 'กำลังดำเนินการ');
-    sendNotification_({
-      taskId: payload.task_id,
-      event: isClosed ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')'),
-      mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
-      taskDesc: taskRow[3],
-      jobCode: String(taskRow[21] || '').trim(),
-      location: taskRow[19] || '',
-      dueDate: taskRow[8] || '',
-      assignee: taskRow[4] || user.name,
-      status: statusAfter + ' (' + progress + '%)',
-      statusTag: statusAfter,
-      priority: taskRow[5],
-      note: payload.note || '-',
-      photoCount: uploadedFileIds.length,
-      updatedBy: user.name,
-      assignedBy: resolveTaskAssignerName_(taskRow, payload.task_id),
-      notifyCategory: 'PROGRESS',
-      folderUrl: folderInfo.url,
-      photoFileId: uploadedFileIds.length ? uploadedFileIds[0] : '',
-      notifyAssigneeDirect: isClosed || isWorking
-    });
-
-    return {
-      success: true,
-      log_id: logId,
-      status_after: statusAfter,
-      progress: progress,
-      uploadedCount: uploadedFileIds.length,
-      driveFolderUrl: folderInfo.url
-    };
+  } catch (err) {
+    // บันทึกไม่สำเร็จ: ย้ายรูปที่เพิ่งอัปโหลดลงถังขยะ เพื่อไม่ให้เหลือรูปซ้ำเมื่อกดส่งใหม่
+    discardDriveFiles_(uploadedFiles);
+    throw err;
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
+
+  notifyProjectSubTaskHook_(payload.task_id, statusAfter, user.name);
+
+  // ส่งแจ้งเตือน Email / LINE OA ตามกฎการส่งแบบเจาะจงผู้รับ
+  const isClosed = (statusAfter === 'เสร็จสิ้น' || payload.step_type === 'ตรวจรับงาน');
+  const isWorking = (statusAfter === 'กำลังดำเนินการ');
+  sendNotification_({
+    taskId: payload.task_id,
+    event: isClosed ? '✅ หัวหน้างานตรวจรับและปิดงานเรียบร้อย' : ('อัปเดตความคืบหน้า (' + (payload.step_type || 'อัปเดต') + ')'),
+    mainTaskTitle: folderInfo.seqNo + '. ' + folderInfo.title,
+    taskDesc: taskRow[3],
+    jobCode: String(taskRow[21] || '').trim(),
+    location: taskRow[19] || '',
+    dueDate: taskRow[8] || '',
+    assignee: taskRow[4] || user.name,
+    status: statusAfter + ' (' + progress + '%)',
+    statusTag: statusAfter,
+    priority: taskRow[5],
+    note: payload.note || '-',
+    photoCount: uploadedFileIds.length,
+    updatedBy: user.name,
+    assignedBy: resolveTaskAssignerName_(taskRow, payload.task_id),
+    notifyCategory: 'PROGRESS',
+    folderUrl: folderInfo.url,
+    photoFileId: uploadedFileIds.length ? uploadedFileIds[0] : '',
+    notifyAssigneeDirect: isClosed || isWorking
+  });
+
+  return {
+    success: true,
+    log_id: logId,
+    status_after: statusAfter,
+    progress: progress,
+    uploadedCount: uploadedFileIds.length,
+    driveFolderUrl: folderInfo.url
+  };
 }
 
 // ============================================================================
@@ -3086,70 +3242,76 @@ function renameStaffReferencesAcrossSheets_(oldName, newName) {
   const to = String(newName || '').trim();
   if (!from || !to || from === to) return { totalUpdated: 0, bySheet: {} };
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const fromLower = from.toLowerCase();
-  const stats = { totalUpdated: 0, bySheet: {} };
+  acquireScriptLock_(20000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const fromLower = from.toLowerCase();
+    const stats = { totalUpdated: 0, bySheet: {} };
 
-  const replaceExact = raw => {
-    const s = String(raw || '').trim();
-    return (s && s.toLowerCase() === fromLower) ? to : raw;
-  };
-  const replaceList = raw => {
-    const s = String(raw || '').trim();
-    if (!s) return raw;
-    const parts = parseAssignees_(s);
-    let hit = false;
-    const mapped = parts.map(p => {
-      if (String(p || '').trim().toLowerCase() === fromLower) { hit = true; return to; }
-      return p;
-    });
-    if (!hit) return raw;
-    return formatAssignees_(mapped);
-  };
+    const replaceExact = raw => {
+      const s = String(raw || '').trim();
+      return (s && s.toLowerCase() === fromLower) ? to : raw;
+    };
+    const replaceList = raw => {
+      const s = String(raw || '').trim();
+      if (!s) return raw;
+      const parts = parseAssignees_(s);
+      let hit = false;
+      const mapped = parts.map(p => {
+        if (String(p || '').trim().toLowerCase() === fromLower) { hit = true; return to; }
+        return p;
+      });
+      if (!hit) return raw;
+      return formatAssignees_(mapped);
+    };
 
-  const sheetSpecs = [
-    { name: SHEETS.SUB_TASKS, cols: [{ h: 'assignee', mode: 'list' }, { h: 'assigned_by', mode: 'exact' }, { h: 'plan_submitted_by', mode: 'exact' }] },
-    { name: SHEETS.TASK_LOGS, cols: [{ h: 'updated_by', mode: 'exact' }] },
-    { name: SHEETS.ATTENDANCE, cols: [{ h: 'staff_name', mode: 'exact' }, { h: 'ot_approved_by', mode: 'exact' }] },
-    { name: SHEETS.ROUTINE_TEMPLATES, cols: [{ h: 'assignee', mode: 'list' }] },
-    { name: SHEETS.ROUTINE_LOGS, cols: [{ h: 'staff_name', mode: 'exact' }] },
-    { name: SHEETS.TEAMS, cols: [{ h: 'members', mode: 'list' }] },
-    { name: 'Vehicles', cols: [{ h: 'default_driver', mode: 'exact' }] },
-    { name: 'FuelLogs', cols: [{ h: 'driver_name', mode: 'exact' }] },
-    { name: 'ProjectSteps', cols: [{ h: 'assignees', mode: 'list' }] }
-  ];
+    const sheetSpecs = [
+      { name: SHEETS.SUB_TASKS, cols: [{ h: 'assignee', mode: 'list' }, { h: 'assigned_by', mode: 'exact' }, { h: 'plan_submitted_by', mode: 'exact' }] },
+      { name: SHEETS.TASK_LOGS, cols: [{ h: 'updated_by', mode: 'exact' }] },
+      { name: SHEETS.ATTENDANCE, cols: [{ h: 'staff_name', mode: 'exact' }, { h: 'ot_approved_by', mode: 'exact' }] },
+      { name: SHEETS.ROUTINE_TEMPLATES, cols: [{ h: 'assignee', mode: 'list' }] },
+      { name: SHEETS.ROUTINE_LOGS, cols: [{ h: 'staff_name', mode: 'exact' }] },
+      { name: SHEETS.TEAMS, cols: [{ h: 'members', mode: 'list' }] },
+      { name: 'Vehicles', cols: [{ h: 'default_driver', mode: 'exact' }] },
+      { name: 'FuelLogs', cols: [{ h: 'driver_name', mode: 'exact' }] },
+      { name: 'ProjectSteps', cols: [{ h: 'assignees', mode: 'list' }] }
+    ];
 
-  sheetSpecs.forEach(spec => {
-    const sh = ss.getSheetByName(spec.name);
-    if (!sh || sh.getLastRow() <= 1) return;
-    const vals = sh.getDataRange().getValues();
-    const hdr = vals[0].map(x => String(x || '').trim());
-    const colPlans = spec.cols
-      .map(c => ({ idx: hdr.indexOf(c.h), mode: c.mode }))
-      .filter(c => c.idx > -1);
-    if (!colPlans.length) return;
+    sheetSpecs.forEach(spec => {
+      const sh = ss.getSheetByName(spec.name);
+      if (!sh || sh.getLastRow() <= 1) return;
+      const vals = sh.getDataRange().getValues();
+      const hdr = vals[0].map(x => String(x || '').trim());
+      const colPlans = spec.cols
+        .map(c => ({ idx: hdr.indexOf(c.h), mode: c.mode }))
+        .filter(c => c.idx > -1);
+      if (!colPlans.length) return;
 
-    let changedCells = 0;
-    for (let r = 1; r < vals.length; r++) {
-      for (let k = 0; k < colPlans.length; k++) {
-        const ci = colPlans[k].idx;
-        const before = vals[r][ci];
-        if (!before) continue;
-        const after = colPlans[k].mode === 'list' ? replaceList(before) : replaceExact(before);
-        if (after !== before) {
-          vals[r][ci] = after;
-          changedCells++;
+      let changedCells = 0;
+      for (let r = 1; r < vals.length; r++) {
+        for (let k = 0; k < colPlans.length; k++) {
+          const ci = colPlans[k].idx;
+          const before = vals[r][ci];
+          if (!before) continue;
+          const after = colPlans[k].mode === 'list' ? replaceList(before) : replaceExact(before);
+          if (after !== before) {
+            vals[r][ci] = after;
+            changedCells++;
+          }
         }
       }
-    }
-    if (changedCells > 0) {
-      sh.getRange(1, 1, vals.length, vals[0].length).setValues(vals);
-      stats.bySheet[spec.name] = changedCells;
-      stats.totalUpdated += changedCells;
-      delete _REQ_MEMO_['SH_' + spec.name];
-    }
-  });
-  return stats;
+      if (changedCells > 0) {
+        sh.getRange(1, 1, vals.length, vals[0].length).setValues(vals);
+        stats.bySheet[spec.name] = changedCells;
+        stats.totalUpdated += changedCells;
+        delete _REQ_MEMO_['SH_' + spec.name];
+        delete _REQ_MEMO_['RAW_' + spec.name];
+      }
+    });
+    return stats;
+  } finally {
+    releaseScriptLock_();
+  }
 }
 
 /** Web App RPC: ดึงรายชื่อเดิมที่ปรากฏในประวัติงาน/ลงเวลาแต่ไม่มีในรายชื่อทีมงานปัจจุบัน (เพื่อรวมชื่อเก่า -> ชื่อใหม่) */
@@ -3189,14 +3351,13 @@ function mergeStaffHistoricalName(token, oldName, newName) {
   const to = String(newName || '').trim();
   if (!from || !to) throw new Error('กรุณาระบุชื่อเดิมและชื่อใหม่ให้ครบถ้วน');
   if (from === to) throw new Error('ชื่อเดิมและชื่อใหม่เหมือนกันอยู่แล้ว');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  acquireScriptLock_(20000);
   try {
     const stats = renameStaffReferencesAcrossSheets_(from, to);
     invalidateStaffWorkloadCache_();
     return { success: true, oldName: from, newName: to, totalUpdated: stats.totalUpdated, bySheet: stats.bySheet };
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
 }
 
@@ -3786,13 +3947,11 @@ function ensureSheet_(ss, name, headers, headerBg) {
 function getSheetObjects_(sheetName) {
   const memoKey = 'SH_' + sheetName;
   if (_REQ_MEMO_[memoKey]) return _REQ_MEMO_[memoKey];
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(sheetName);
-  if (!sheet || sheet.getLastRow() <= 1) {
+  const data = getSheetValues_(sheetName);
+  if (data.length <= 1) {
     _REQ_MEMO_[memoKey] = [];
     return [];
   }
-  const data = sheet.getDataRange().getValues();
   const headers = data[0];
   const result = [];
   for (let i = 1; i < data.length; i++) {
@@ -3983,21 +4142,18 @@ function getCachedActiveMainTasks_() {
 }
 
 /**
- * แคชงานที่ยังไม่ปิดพร้อมนับจำนวนรูปภาพ (_photoCount) ไว้ในหน่วยความจำ 10 นาที
+ * แคชงานที่ยังไม่ปิดพร้อมนับจำนวนรูปภาพ (_photoCount) ไว้ในหน่วยความจำ 20 นาที (Trigger สร้างใหม่ทุก 15 นาที)
  * ช่วยให้การกดเมนูค้นหางานใน LINE (งานของฉัน / งานด่วน / เกินกำหนด / ชื่อช่าง) ตอบกลับใน < 15ms โดยไม่ต้องอ่านชีตสด!
  */
-function getFastOpenTasksForLine_() {
-  if (_REQ_MEMO_.lineOpenTasks) return _REQ_MEMO_.lineOpenTasks;
-  try {
-    if (typeof CacheService !== 'undefined') {
-      const hit = CacheService.getScriptCache().get('LINE_OPEN_TASKS_V1');
-      if (hit) {
-        const parsed = JSON.parse(hit);
-        _REQ_MEMO_.lineOpenTasks = parsed;
-        return parsed;
-      }
+function getFastOpenTasksForLine_(forceRebuild) {
+  if (!forceRebuild) {
+    if (_REQ_MEMO_.lineOpenTasks) return _REQ_MEMO_.lineOpenTasks;
+    const hit = getLargeCache_('LINE_OPEN_TASKS_V2');
+    if (hit) {
+      _REQ_MEMO_.lineOpenTasks = hit;
+      return hit;
     }
-  } catch (e) {}
+  }
 
   const activeMainMap = {};
   getCachedActiveMainTasks_().forEach(m => { activeMainMap[String(m.main_task_id)] = true; });
@@ -4020,9 +4176,8 @@ function getFastOpenTasksForLine_() {
   if (openList.length > 0) {
     try {
       if (typeof SpreadsheetApp !== 'undefined') {
-        const logSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEETS.TASK_LOGS);
-        if (logSheet && logSheet.getLastRow() > 1) {
-          const rows = logSheet.getDataRange().getValues();
+        const rows = getSheetValues_(SHEETS.TASK_LOGS);
+        if (rows.length > 1) {
           for (let i = 1; i < rows.length; i++) {
             const tid = String(rows[i][1] || '').trim();
             if (!openIdMap[tid]) continue;
@@ -4061,11 +4216,7 @@ function getFastOpenTasksForLine_() {
   }));
 
   _REQ_MEMO_.lineOpenTasks = compact;
-  try {
-    if (typeof CacheService !== 'undefined') {
-      CacheService.getScriptCache().put('LINE_OPEN_TASKS_V1', JSON.stringify(compact), 600);
-    }
-  } catch (e) {}
+  putLargeCache_('LINE_OPEN_TASKS_V2', compact, WARM_CACHE_TTL_SECONDS);
   return compact;
 }
 
@@ -4166,19 +4317,20 @@ function getStaffWorkloadMap_() {
 }
 
 function invalidateStaffWorkloadCache_() {
+  if (_LOCK_STATE_.depth > 0) _LOCK_STATE_.dirty = true;
   Object.keys(_REQ_MEMO_).forEach(k => { delete _REQ_MEMO_[k]; });
   try {
     const c = CacheService.getScriptCache();
     c.removeAll([
       'STAFF_WORKLOAD_CACHE',
-      'OPEN_TASKS_CACHE',
-      'PS_BOOT_BUNDLE_V1',
+      'OPEN_TASKS_CACHE_V2',
+      'PS_BOOT_BUNDLE_V2',
       'PS_SETTINGS_V1',
       'STAFF_LIST_CACHE_V1',
       'MAIN_TASKS_CACHE_V1',
-      'LINE_OPEN_TASKS_V1',
-      'DASHBOARD_CORE_V1',
-      'REDFLAG_INBOX_V1',
+      'LINE_OPEN_TASKS_V2',
+      'DASHBOARD_CORE_V2',
+      'REDFLAG_INBOX_V2',
       'TEAMS_ACTIVE_V1',
       'VEHICLES_CACHE_V1'
     ]);
@@ -4312,8 +4464,7 @@ function reviewAttendanceOtCore_(attId, decision, adjustedTimeHHmm, actorName, o
     if (!cleanAdjHm) throw new Error('กรุณาระบุเวลาออกที่ต้องการปรับในรูปแบบ HH:mm (เช่น 18:30)');
   }
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  acquireScriptLock_(15000);
   let notifyPayload = null;
   try {
     const attSheet = ensureAttendanceExtraColumns_();
@@ -4463,7 +4614,7 @@ function reviewAttendanceOtCore_(attId, decision, adjustedTimeHHmm, actorName, o
       approvedAt: nowStr
     };
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
     if (notifyPayload) {
       try {
         const s = getSettingsMap_();
@@ -4549,11 +4700,8 @@ function generateNextJobCode_(optSettings) {
  * แคชงานที่เปิดอยู่ทั้งหมดไว้ในหน่วยความจำ (CacheService) เพื่อให้ค้นหาด้วย job_code ได้ใน ~10ms
  */
 function getOpenTasksCache_() {
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get('OPEN_TASKS_CACHE');
-  if (cached) {
-    try { return JSON.parse(cached); } catch (e) {}
-  }
+  const cached = getLargeCache_('OPEN_TASKS_CACHE_V2');
+  if (cached) return cached;
   const openTasks = getActiveSubTasks_()
     .filter(t => t.status !== 'เสร็จสิ้น' && t.status !== 'ยกเลิก' && t.status !== 'รออนุมัติแผน')
     .map(t => ({
@@ -4567,7 +4715,7 @@ function getOpenTasksCache_() {
       location: t.location || '',
       priority: t.priority || 'ปกติ'
     }));
-  try { cache.put('OPEN_TASKS_CACHE', JSON.stringify(openTasks), 600); } catch (e) {}
+  putLargeCache_('OPEN_TASKS_CACHE_V2', openTasks, 600);
   return openTasks;
 }
 
@@ -5087,21 +5235,31 @@ function createAdvancePlanCore_(opts) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!mainTaskId && newMainTaskTitle) {
-    const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
-    const seqNo = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0) + 1;
-    mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
-    const cf = createDriveFolderForMainTask_(seqNo, newMainTaskTitle);
-    ss.getSheetByName(SHEETS.MAIN_TASKS).appendRow([
-      mainTaskId, seqNo, newMainTaskTitle, 'งานอาคารสถานที่', cf.id, cf.url, true, now
-    ]);
+    acquireScriptLock_(20000);
+    try {
+      const allMain = getSheetObjects_(SHEETS.MAIN_TASKS);
+      const seqNo = allMain.reduce((m, x) => Math.max(m, Number(x.seq_no) || 0), 0) + 1;
+      mainTaskId = 'MT-' + padZero_(allMain.length + 1, 3);
+      const cf = createDriveFolderForMainTask_(seqNo, newMainTaskTitle);
+      ss.getSheetByName(SHEETS.MAIN_TASKS).appendRow([
+        mainTaskId, seqNo, newMainTaskTitle, 'งานอาคารสถานที่', cf.id, cf.url, true, now
+      ]);
+      invalidateStaffWorkloadCache_();
+    } finally {
+      releaseScriptLock_();
+    }
+  }
+
+  // โหลดรูปจาก LINE ลง Drive ก่อนขอล็อก เพื่อไม่ให้คนอื่นต้องรอ
+  const folderInfo = ensureMainTaskFolder_(mainTaskId);
+  let driveFileId = '', driveFileUrl = '';
+  if (p.photoMsgId && channelToken) {
+    const saved = saveLinePhotoToDrive_(channelToken, p.photoMsgId, folderInfo.id, mainTaskId + '_แผนงาน');
+    if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
   }
 
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-  const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === mainTaskId);
-  const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
-  const taskId = 'T-' + mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
-  const jobCode = normalizeJobCode_(p.jobCode) || generateNextJobCode_();
   const assignees = parseAssignees_(p.assignees || []);
   const assigneeStr = formatAssignees_(assignees);
   const assigneeDisplay = formatAssigneesDisplay_(assignees);
@@ -5117,39 +5275,43 @@ function createAdvancePlanCore_(opts) {
   const remarks = planPrefixTags ? (planPrefixTags + ' ' + rawPlanRemarks).trim() : rawPlanRemarks;
   const actorName = String(p.actorName || (actorRole === 'ADMIN' ? 'Admin' : 'หัวหน้างาน')).trim();
 
-  const folderInfo = ensureMainTaskFolder_(mainTaskId);
-  let driveFileId = '', driveFileUrl = '';
-  if (p.photoMsgId && channelToken) {
-    const saved = saveLinePhotoToDrive_(channelToken, p.photoMsgId, folderInfo.id, taskId + '_แผนงาน');
-    if (saved) { driveFileId = saved.id; driveFileUrl = saved.url; }
-  }
-
   const isAdminDirect = (actorRole === 'ADMIN');
   const initialStatus = isAdminDirect ? 'รอดำเนินการ' : 'รออนุมัติแผน';
   const scheduledAt = scheduledDate ? (scheduledDate + ' 08:00') : '';
 
-  subSheet.appendRow([
-    taskId, mainTaskId, subNo, desc, assigneeStr,
-    p.priority || 'ปกติ', initialStatus, 0, scheduledDate,
-    remarks || (isAdminDirect ? 'แผนมอบหมายงานล่วงหน้า (สร้างโดย Admin)' : 'แผนมอบหมายงานล่วงหน้า (รออนุมัติ)'),
-    now, now, scheduledAt, 'NONE', false, false, false, 0, driveFileUrl, location, false,
-    jobCode, actorName, isAdminDirect ? '' : planCutoffAt, actorName
-  ]);
-  invalidateStaffWorkloadCache_();
+  let taskId, jobCode;
+  acquireScriptLock_(20000);
+  try {
+    const siblings = getSheetObjects_(SHEETS.SUB_TASKS).filter(t => t.main_task_id === mainTaskId);
+    const subNo = siblings.reduce((m, x) => Math.max(m, Number(x.sub_no) || 0), 0) + 1;
+    taskId = 'T-' + mainTaskId.replace('MT-', '') + '-' + padZero_(subNo, 2) + '-' + String(Date.now()).slice(-3);
+    jobCode = normalizeJobCode_(p.jobCode) || generateNextJobCode_();
 
-  const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  logSheet.appendRow([
-    'LOG-PL-' + tsCode, taskId, mainTaskId,
-    isAdminDirect ? 'สร้างแผนงานล่วงหน้า (Admin)' : 'เสนอแผนงานล่วงหน้า',
-    initialStatus,
-    isAdminDirect
-      ? ('สร้างและมอบหมายแผนล่วงหน้า [' + jobCode + '] ทีม: ' + (assigneeStr || 'ยังไม่ระบุ') + ' (สร้างทันทีโดย Admin)')
-      : ('เสนอแผนล่วงหน้า [' + jobCode + '] ทีม: ' + (assigneeStr || 'ยังไม่ระบุ') + ' (ตัดรอบ ' + planCutoffAt + ')'),
-    actorName,
-    JSON.stringify(driveFileId ? [driveFileId] : []),
-    JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
-    now
-  ]);
+    subSheet.appendRow([
+      taskId, mainTaskId, subNo, desc, assigneeStr,
+      p.priority || 'ปกติ', initialStatus, 0, scheduledDate,
+      remarks || (isAdminDirect ? 'แผนมอบหมายงานล่วงหน้า (สร้างโดย Admin)' : 'แผนมอบหมายงานล่วงหน้า (รออนุมัติ)'),
+      now, now, scheduledAt, 'NONE', false, false, false, 0, driveFileUrl, location, false,
+      jobCode, actorName, isAdminDirect ? '' : planCutoffAt, actorName
+    ]);
+    invalidateStaffWorkloadCache_();
+
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    logSheet.appendRow([
+      'LOG-PL-' + tsCode, taskId, mainTaskId,
+      isAdminDirect ? 'สร้างแผนงานล่วงหน้า (Admin)' : 'เสนอแผนงานล่วงหน้า',
+      initialStatus,
+      isAdminDirect
+        ? ('สร้างและมอบหมายแผนล่วงหน้า [' + jobCode + '] ทีม: ' + (assigneeStr || 'ยังไม่ระบุ') + ' (สร้างทันทีโดย Admin)')
+        : ('เสนอแผนล่วงหน้า [' + jobCode + '] ทีม: ' + (assigneeStr || 'ยังไม่ระบุ') + ' (ตัดรอบ ' + planCutoffAt + ')'),
+      actorName,
+      JSON.stringify(driveFileId ? [driveFileId] : []),
+      JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
+      now
+    ]);
+  } finally {
+    releaseScriptLock_();
+  }
 
   const mtTitle = folderInfo.seqNo + '. ' + folderInfo.title;
 
@@ -5263,28 +5425,31 @@ function submitLiffPlanEditApprove(payload) {
   ensureSubTasksExtraColumns_();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  const data = subSheet.getDataRange().getValues();
-  let rowIdx = -1;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(editMeta.taskId)) { rowIdx = i + 1; break; }
-  }
-  if (rowIdx === -1) throw new Error('ไม่พบแผนงานในระบบ');
-
   const assignees = parseAssignees_(p.assignees || []);
   const assigneeStr = formatAssignees_(assignees);
   const scheduledDate = normalizeDateInput_(p.scheduledDate || '');
-  const jobCode = normalizeJobCode_(p.jobCode) || String(data[rowIdx - 1][21] || '') || generateNextJobCode_();
   const now = formatDateTime_(new Date());
 
-  if (p.mainTaskId) subSheet.getRange(rowIdx, 2).setValue(String(p.mainTaskId).trim());
-  if (p.description) subSheet.getRange(rowIdx, 4).setValue(String(p.description).trim());
-  subSheet.getRange(rowIdx, 5).setValue(assigneeStr);
-  subSheet.getRange(rowIdx, 9).setValue(scheduledDate);
-  if (p.remarks !== undefined) subSheet.getRange(rowIdx, 10).setValue(String(p.remarks || '').trim());
-  subSheet.getRange(rowIdx, 12).setValue(now);
-  if (scheduledDate) subSheet.getRange(rowIdx, 13).setValue(scheduledDate + ' 08:00');
-  if (p.location !== undefined) subSheet.getRange(rowIdx, 20).setValue(String(p.location || '').trim());
-  subSheet.getRange(rowIdx, 22).setValue(jobCode);
+  let jobCode;
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(subSheet, editMeta.taskId);
+    if (!found) throw new Error('ไม่พบแผนงานในระบบ');
+    const rowIdx = found.rowIdx;
+    jobCode = normalizeJobCode_(p.jobCode) || String(found.row[21] || '') || generateNextJobCode_();
+    if (p.mainTaskId) subSheet.getRange(rowIdx, 2).setValue(String(p.mainTaskId).trim());
+    if (p.description) subSheet.getRange(rowIdx, 4).setValue(String(p.description).trim());
+    subSheet.getRange(rowIdx, 5).setValue(assigneeStr);
+    subSheet.getRange(rowIdx, 9).setValue(scheduledDate);
+    if (p.remarks !== undefined) subSheet.getRange(rowIdx, 10).setValue(String(p.remarks || '').trim());
+    subSheet.getRange(rowIdx, 12).setValue(now);
+    if (scheduledDate) subSheet.getRange(rowIdx, 13).setValue(scheduledDate + ' 08:00');
+    if (p.location !== undefined) subSheet.getRange(rowIdx, 20).setValue(String(p.location || '').trim());
+    subSheet.getRange(rowIdx, 22).setValue(jobCode);
+    invalidateStaffWorkloadCache_();
+  } finally {
+    releaseScriptLock_();
+  }
 
   // อนุมัติและยิงการ์ดงานเข้า LINE ช่างทุกคนทันที!
   const res = approveAdvancePlan_(editMeta.taskId, editMeta.actorName || 'Admin', false, 'Admin แก้ไขแผนและอนุมัติส่งงาน');
@@ -5322,33 +5487,37 @@ function approveAdvancePlan_(taskId, approverName, isAutoDispatch, customNote) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-  const data = subSheet.getDataRange().getValues();
-  let rowIdx = -1, row = null;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(taskId)) { rowIdx = i + 1; row = data[i]; break; }
-  }
-  if (rowIdx === -1) return { ok: false, reason: 'NOT_FOUND' };
-  if (String(row[6] || '').trim() !== 'รออนุมัติแผน') {
-    return { ok: false, reason: 'ALREADY_PROCESSED', currentStatus: row[6] };
-  }
+  let row, noteText;
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(subSheet, taskId);
+    if (!found) return { ok: false, reason: 'NOT_FOUND' };
+    const rowIdx = found.rowIdx;
+    row = found.row;
+    if (String(row[6] || '').trim() !== 'รออนุมัติแผน') {
+      return { ok: false, reason: 'ALREADY_PROCESSED', currentStatus: row[6] };
+    }
 
-  const now = formatDateTime_(new Date());
-  subSheet.getRange(rowIdx, 7).setValue('รอดำเนินการ');
-  subSheet.getRange(rowIdx, 12).setValue(now);
-  invalidateStaffWorkloadCache_();
+    const now = formatDateTime_(new Date());
+    subSheet.getRange(rowIdx, 7).setValue('รอดำเนินการ');
+    subSheet.getRange(rowIdx, 12).setValue(now);
+    invalidateStaffWorkloadCache_();
+
+    noteText = customNote || (isAutoDispatch ? 'อนุมัติและส่งมอบหมายงานอัตโนมัติเมื่อครบกำหนดเวลา' : ('อนุมัติแผนงานล่วงหน้าโดย ' + approverName));
+
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    logSheet.appendRow([
+      'LOG-AP-' + tsCode, taskId, row[1],
+      isAutoDispatch ? 'ส่งงานอัตโนมัติ (ครบเวลาตัดรอบ)' : 'อนุมัติแผนงานล่วงหน้า',
+      'รอดำเนินการ', noteText, approverName || 'Admin', '[]', '[]', now
+    ]);
+  } finally {
+    releaseScriptLock_();
+  }
 
   const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === row[1]);
   const mtTitle = mt ? (mt.seq_no + '. ' + mt.title) : row[1];
   const jobCode = String(row[21] || '').trim();
-  const noteText = customNote || (isAutoDispatch ? 'อนุมัติและส่งมอบหมายงานอัตโนมัติเมื่อครบกำหนดเวลา' : ('อนุมัติแผนงานล่วงหน้าโดย ' + approverName));
-
-  const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  logSheet.appendRow([
-    'LOG-AP-' + tsCode, taskId, row[1],
-    isAutoDispatch ? 'ส่งงานอัตโนมัติ (ครบเวลาตัดรอบ)' : 'อนุมัติแผนงานล่วงหน้า',
-    'รอดำเนินการ', noteText, approverName || 'Admin', '[]', '[]', now
-  ]);
-
   // ส่งการ์ดมอบหมายงานเข้า LINE ของช่างทุกคนที่เกี่ยวข้อง + หัวหน้างานที่เสนอแผน + Admin (รหัสงานใหญ่พิเศษ!)
   sendNotification_({
     taskId: taskId,
@@ -5384,26 +5553,30 @@ function rejectAdvancePlan_(taskId, approverName) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
   const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
-  const data = subSheet.getDataRange().getValues();
-  let rowIdx = -1, row = null;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(taskId)) { rowIdx = i + 1; row = data[i]; break; }
-  }
-  if (rowIdx === -1) return { ok: false, reason: 'NOT_FOUND' };
-  if (String(row[6] || '').trim() !== 'รออนุมัติแผน') {
-    return { ok: false, reason: 'ALREADY_PROCESSED', currentStatus: row[6] };
-  }
+  let row;
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(subSheet, taskId);
+    if (!found) return { ok: false, reason: 'NOT_FOUND' };
+    const rowIdx = found.rowIdx;
+    row = found.row;
+    if (String(row[6] || '').trim() !== 'รออนุมัติแผน') {
+      return { ok: false, reason: 'ALREADY_PROCESSED', currentStatus: row[6] };
+    }
 
-  const now = formatDateTime_(new Date());
-  subSheet.getRange(rowIdx, 7).setValue('ยกเลิก');
-  subSheet.getRange(rowIdx, 12).setValue(now);
-  invalidateStaffWorkloadCache_();
+    const now = formatDateTime_(new Date());
+    subSheet.getRange(rowIdx, 7).setValue('ยกเลิก');
+    subSheet.getRange(rowIdx, 12).setValue(now);
+    invalidateStaffWorkloadCache_();
 
-  const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  logSheet.appendRow([
-    'LOG-RJ-' + tsCode, taskId, row[1], 'ไม่อนุมัติแผนงานล่วงหน้า', 'ยกเลิก',
-    'Admin ตีกลับ/ไม่อนุมัติแผนงานล่วงหน้าโดย ' + approverName, approverName || 'Admin', '[]', '[]', now
-  ]);
+    const tsCode = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
+    logSheet.appendRow([
+      'LOG-RJ-' + tsCode, taskId, row[1], 'ไม่อนุมัติแผนงานล่วงหน้า', 'ยกเลิก',
+      'Admin ตีกลับ/ไม่อนุมัติแผนงานล่วงหน้าโดย ' + approverName, approverName || 'Admin', '[]', '[]', now
+    ]);
+  } finally {
+    releaseScriptLock_();
+  }
 
   // แจ้งหัวหน้างานที่เสนอแผน
   const settings = getSettingsMap_();
@@ -5455,18 +5628,19 @@ function submitLiffTeamSwap(payload) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
-  const data = subSheet.getDataRange().getValues();
-  let rowIdx = -1, taskRow = null;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(swapMeta.taskId)) { rowIdx = i + 1; taskRow = data[i]; break; }
+  let taskRow, oldAssigneeStr;
+  acquireScriptLock_(20000);
+  try {
+    const found = findRowById_(subSheet, swapMeta.taskId);
+    if (!found) throw new Error('ไม่พบรายการงานในระบบ');
+    taskRow = found.row;
+    oldAssigneeStr = String(taskRow[4] || '');
+    subSheet.getRange(found.rowIdx, 5).setValue(newAssigneeStr);
+    subSheet.getRange(found.rowIdx, 12).setValue(formatDateTime_(new Date()));
+    invalidateStaffWorkloadCache_();
+  } finally {
+    releaseScriptLock_();
   }
-  if (rowIdx === -1) throw new Error('ไม่พบรายการงานในระบบ');
-
-  const oldAssigneeStr = String(taskRow[4] || '');
-  const now = formatDateTime_(new Date());
-  subSheet.getRange(rowIdx, 5).setValue(newAssigneeStr);
-  subSheet.getRange(rowIdx, 12).setValue(now);
-  invalidateStaffWorkloadCache_();
 
   const mt = getSheetObjects_(SHEETS.MAIN_TASKS).find(m => m.main_task_id === taskRow[1]);
   const mtTitle = mt ? (mt.seq_no + '. ' + mt.title) : taskRow[1];
@@ -7235,13 +7409,19 @@ function maybeSendWeeklyExecutiveReport_(settings) {
     const failCount = (failParts[0] === weekKey) ? (Number(failParts[1]) || 0) : 0;
     if (failCount >= 2) return;
 
+    // นับครั้งนี้ไว้ก่อนแล้วปล่อยล็อก เพื่อไม่ให้คนอื่นรอระหว่างสร้างรายงานและส่ง LINE (ส่งสำเร็จจะล้างตัวนับด้านล่าง)
+    props.setProperty('WEEKLY_REPORT_FAIL_STATE', weekKey + ':' + (failCount + 1));
+    if (lock) {
+      lock.releaseLock();
+      lock = null;
+    }
+
     const res = dispatchWeeklyExecutiveReport_(refIso, { useAi: true });
     if (res && res.sentCount > 0) {
       props.setProperty('WEEKLY_REPORT_SENT_WEEK', weekKey);
       props.deleteProperty('WEEKLY_REPORT_FAIL_STATE');
       Logger.log('✅ Weekly Executive Report sent (' + weekKey + ') to ' + res.sentCount + ' recipient(s)');
     } else {
-      props.setProperty('WEEKLY_REPORT_FAIL_STATE', weekKey + ':' + (failCount + 1));
       Logger.log('⚠️ Weekly Executive Report send failed (' + weekKey + ', attempt ' + (failCount + 1) + '): ' + JSON.stringify(res && res.errors));
     }
   } catch (e) {
@@ -7612,8 +7792,7 @@ function updateSubTaskFromMobileViewer(mtToken, payload) {
   if (!taskId) throw new Error('ไม่พบรหัสใบงาน');
   if (!desc) throw new Error('กรุณากรอกรายละเอียดงาน');
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  acquireScriptLock_(20000);
   try {
     ensureSubTasksExtraColumns_();
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -7674,7 +7853,7 @@ function updateSubTaskFromMobileViewer(mtToken, payload) {
       }
     };
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
 }
 

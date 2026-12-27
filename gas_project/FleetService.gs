@@ -398,6 +398,7 @@ function FleetService_recordFuelOrMaintenance_(opts) {
     String(o.note || '').trim(), String(o.approvedBy || '').trim(), nowStr
   ]);
   delete _REQ_MEMO_['SH_' + FLEET_SHEETS.FUEL_LOGS];
+  delete _REQ_MEMO_['RAW_' + FLEET_SHEETS.FUEL_LOGS];
 
   return {
     ok: true,

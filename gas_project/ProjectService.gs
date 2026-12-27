@@ -220,163 +220,166 @@ function ProjectService_computeSchedule_(startDateIso, validatedSteps) {
  * ปล่อยขั้นตอนที่เงื่อนไขครบแล้ว (ทุก depends_on ผ่านแล้วหรือข้าม) ให้กลายเป็น SubTask จริง
  */
 function ProjectService_releaseReadySteps_(projectId, actorName, optSkipNotify) {
-  const ss = ProjectService_ensureSheets_();
-  const projSheet = ss.getSheetByName(PROJECT_SHEETS.PROJECTS);
-  const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
-  const projList = getSheetObjects_(PROJECT_SHEETS.PROJECTS);
-  const proj = projList.find(p => String(p.project_id) === String(projectId));
-  if (!proj) return { released: [], waitingTeam: [] };
-  if (String(proj.status || '') === 'หยุดชั่วคราว' || String(proj.status || '') === 'ยกเลิก' || String(proj.status || '') === 'เสร็จสิ้น') {
-    return { released: [], waitingTeam: [] };
-  }
-
-  const stepData = stepSheet.getDataRange().getValues();
-  const stepRows = [];
-  for (let i = 1; i < stepData.length; i++) {
-    if (String(stepData[i][1]) === String(projectId)) {
-      stepRows.push({ rowIdx: i + 1, vals: stepData[i] });
+  acquireScriptLock_(20000);
+  try {
+    const ss = ProjectService_ensureSheets_();
+    const projSheet = ss.getSheetByName(PROJECT_SHEETS.PROJECTS);
+    const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
+    const projList = getSheetObjects_(PROJECT_SHEETS.PROJECTS);
+    const proj = projList.find(p => String(p.project_id) === String(projectId));
+    if (!proj) return { released: [], waitingTeam: [] };
+    if (String(proj.status || '') === 'หยุดชั่วคราว' || String(proj.status || '') === 'ยกเลิก' || String(proj.status || '') === 'เสร็จสิ้น') {
+      return { released: [], waitingTeam: [] };
     }
-  }
-  const totalSteps = stepRows.length;
-  const doneSet = {};
-  stepRows.forEach(sr => {
-    const st = String(sr.vals[8] || '').trim();
-    if (st === 'ผ่านแล้ว' || st === 'ข้าม') doneSet[Number(sr.vals[2])] = true;
-  });
 
-  const subInfo = ProjectService_ensureSubTaskColumns_();
-  const subSheet = subInfo.sheet;
-  const subHeaders = subInfo.headers;
-  const colProjId = subHeaders.indexOf('project_id');
-  const colProjStepNo = subHeaders.indexOf('project_step_no');
-  const colProjLabel = subHeaders.indexOf('project_label');
-  const subData = subSheet.getDataRange().getValues();
-
-  // นับ max sub_no ของ main_task_id นี้
-  let maxSubNo = 0;
-  for (let i = 1; i < subData.length; i++) {
-    if (String(subData[i][1]) === String(proj.main_task_id)) {
-      maxSubNo = Math.max(maxSubNo, Number(subData[i][2]) || 0);
-    }
-  }
-
-  const nowStr = formatDateTime_(new Date());
-  const todayIso = ProjectService_todayIso_();
-  const released = [];
-  const waitingTeam = [];
-
-  stepRows.forEach(sr => {
-    const curStatus = String(sr.vals[8] || '').trim();
-    if (curStatus !== 'รอคิว' && curStatus !== 'รอเลือกทีมช่าง') return;
-    const stepNo = Number(sr.vals[2]);
-    const deps = ProjectService_parseDeps_(sr.vals[6], totalSteps);
-    const depsReady = deps.every(dNo => Boolean(doneSet[dNo]));
-    if (!depsReady) return;
-
-    const assignees = String(sr.vals[7] || '').trim();
-    const title = String(sr.vals[3] || '').trim();
-    const weightPct = Number(sr.vals[4] || 0);
-    const plannedDays = Math.max(1, Number(sr.vals[5] || 1));
-
-    if (!assignees) {
-      if (curStatus !== 'รอเลือกทีมช่าง') {
-        stepSheet.getRange(sr.rowIdx, 9).setValue('รอเลือกทีมช่าง');
+    const stepData = stepSheet.getDataRange().getValues();
+    const stepRows = [];
+    for (let i = 1; i < stepData.length; i++) {
+      if (String(stepData[i][1]) === String(projectId)) {
+        stepRows.push({ rowIdx: i + 1, vals: stepData[i] });
       }
-      waitingTeam.push({ step_no: stepNo, title: title });
-      return;
     }
-
-    // สร้างใบงาน SubTask จริง
-    maxSubNo++;
-    const taskId = 'T-' + String(proj.project_code || proj.project_id).replace(/[^A-Za-z0-9]/g, '') + '-S' + padZero_(stepNo, 2) + '-' + String(Date.now()).slice(-4);
-    const jobCode = String(proj.project_code || proj.project_id) + '-S' + stepNo;
-    const dueIso = ProjectService_addDaysIso_(todayIso, plannedDays);
-    const projLabel = '🏗️ ' + (proj.project_code || proj.project_id) + ' · ขั้น ' + stepNo + '/' + totalSteps + ' (' + weightPct + '%)';
-    const descWithTag = '[' + proj.project_code + ' ขั้น ' + stepNo + '/' + totalSteps + '] ' + title;
-
-    const newRow = new Array(subHeaders.length).fill('');
-    newRow[0] = taskId;
-    newRow[1] = proj.main_task_id;
-    newRow[2] = maxSubNo;
-    newRow[3] = descWithTag;
-    newRow[4] = assignees;
-    newRow[5] = 'ปกติ';
-    newRow[6] = 'รอเริ่มงาน';
-    newRow[7] = 0;
-    newRow[8] = dueIso;
-    newRow[9] = String(sr.vals[15] || ('ขั้นตอนโครงการ: ' + proj.name));
-    newRow[10] = nowStr;
-    newRow[11] = nowStr;
-    newRow[12] = '';
-    newRow[13] = '';
-    newRow[14] = false;
-    newRow[15] = false;
-    newRow[16] = false;
-    newRow[17] = 0;
-    newRow[18] = '';
-    newRow[19] = String(proj.location || '');
-    newRow[20] = false;
-    newRow[21] = jobCode;
-    newRow[22] = '';
-    newRow[23] = '';
-    newRow[24] = actorName || proj.owner_name || 'Admin';
-    if (colProjId > -1) newRow[colProjId] = String(projectId);
-    if (colProjStepNo > -1) newRow[colProjStepNo] = stepNo;
-    if (colProjLabel > -1) newRow[colProjLabel] = projLabel;
-
-    subSheet.appendRow(newRow);
-
-    // อัปเดต ProjectSteps เป็น "กำลังทำ" + ผูก task_id
-    stepSheet.getRange(sr.rowIdx, 9, 1, 2).setValues([['กำลังทำ', taskId]]);
-    stepSheet.getRange(sr.rowIdx, 13).setValue(nowStr);
-
-    released.push({
-      step_no: stepNo,
-      title: title,
-      assignees: assignees,
-      task_id: taskId,
-      job_code: jobCode,
-      due_date: dueIso,
-      weight_pct: weightPct,
-      project_label: projLabel
+    const totalSteps = stepRows.length;
+    const doneSet = {};
+    stepRows.forEach(sr => {
+      const st = String(sr.vals[8] || '').trim();
+      if (st === 'ผ่านแล้ว' || st === 'ข้าม') doneSet[Number(sr.vals[2])] = true;
     });
 
-    if (!optSkipNotify) {
-      try {
-        sendNotification_({
-          taskId: taskId,
-          event: '🏗️ มอบหมายงานโครงการ (' + projLabel + ')',
-          mainTaskTitle: '🏗️ โครงการ ' + proj.project_code + ': ' + proj.name,
-          taskDesc: title,
-          jobCode: jobCode,
-          location: proj.location || '',
-          dueDate: dueIso,
-          assignee: assignees,
-          status: 'รอเริ่มงาน (0%)',
-          statusTag: 'เปิดงานใหม่',
-          priority: 'ปกติ',
-          note: 'โครงการ ' + proj.name + ' • ขั้นที่ ' + stepNo + '/' + totalSteps + ' (น้ำหนัก ' + weightPct + '%)',
-          photoCount: 0,
-          updatedBy: actorName || proj.owner_name || 'Admin',
-          assignedBy: actorName || proj.owner_name || 'Admin',
-          notifyCategory: 'ASSIGN',
-          notifyAssigneeDirect: true
-        });
-      } catch (e) {
-        Logger.log('ProjectService release notify warn: ' + e.message);
+    const subInfo = ProjectService_ensureSubTaskColumns_();
+    const subSheet = subInfo.sheet;
+    const subHeaders = subInfo.headers;
+    const colProjId = subHeaders.indexOf('project_id');
+    const colProjStepNo = subHeaders.indexOf('project_step_no');
+    const colProjLabel = subHeaders.indexOf('project_label');
+    const subData = subSheet.getDataRange().getValues();
+
+    // นับ max sub_no ของ main_task_id นี้
+    let maxSubNo = 0;
+    for (let i = 1; i < subData.length; i++) {
+      if (String(subData[i][1]) === String(proj.main_task_id)) {
+        maxSubNo = Math.max(maxSubNo, Number(subData[i][2]) || 0);
       }
     }
-  });
 
-  if (released.length > 0) invalidateStaffWorkloadCache_();
+    const nowStr = formatDateTime_(new Date());
+    const todayIso = ProjectService_todayIso_();
+    const released = [];
+    const waitingTeam = [];
 
-  if (waitingTeam.length > 0 && !optSkipNotify) {
-    ProjectService_notifyOwnerLine_(proj, '⚠️ โครงการ ' + proj.project_code + ' (' + proj.name + ')\nขั้นตอนที่พร้อมเริ่มแต่ยังไม่ได้เลือกทีมช่าง:\n' +
-      waitingTeam.map(w => '• ขั้น ' + w.step_no + ': ' + w.title).join('\n') +
-      '\nกรุณาเข้าไปเลือกทีมช่างในหน้าเว็บเมนู 🏗️ โครงการครับ');
+    stepRows.forEach(sr => {
+      const curStatus = String(sr.vals[8] || '').trim();
+      if (curStatus !== 'รอคิว' && curStatus !== 'รอเลือกทีมช่าง') return;
+      const stepNo = Number(sr.vals[2]);
+      const deps = ProjectService_parseDeps_(sr.vals[6], totalSteps);
+      const depsReady = deps.every(dNo => Boolean(doneSet[dNo]));
+      if (!depsReady) return;
+
+      const assignees = String(sr.vals[7] || '').trim();
+      const title = String(sr.vals[3] || '').trim();
+      const weightPct = Number(sr.vals[4] || 0);
+      const plannedDays = Math.max(1, Number(sr.vals[5] || 1));
+
+      if (!assignees) {
+        if (curStatus !== 'รอเลือกทีมช่าง') {
+          stepSheet.getRange(sr.rowIdx, 9).setValue('รอเลือกทีมช่าง');
+        }
+        waitingTeam.push({ step_no: stepNo, title: title });
+        return;
+      }
+
+      // สร้างใบงาน SubTask จริง
+      maxSubNo++;
+      const taskId = 'T-' + String(proj.project_code || proj.project_id).replace(/[^A-Za-z0-9]/g, '') + '-S' + padZero_(stepNo, 2) + '-' + String(Date.now()).slice(-4);
+      const jobCode = String(proj.project_code || proj.project_id) + '-S' + stepNo;
+      const dueIso = ProjectService_addDaysIso_(todayIso, plannedDays);
+      const projLabel = '🏗️ ' + (proj.project_code || proj.project_id) + ' · ขั้น ' + stepNo + '/' + totalSteps + ' (' + weightPct + '%)';
+      const descWithTag = '[' + proj.project_code + ' ขั้น ' + stepNo + '/' + totalSteps + '] ' + title;
+
+      const newRow = new Array(subHeaders.length).fill('');
+      newRow[0] = taskId;
+      newRow[1] = proj.main_task_id;
+      newRow[2] = maxSubNo;
+      newRow[3] = descWithTag;
+      newRow[4] = assignees;
+      newRow[5] = 'ปกติ';
+      newRow[6] = 'รอเริ่มงาน';
+      newRow[7] = 0;
+      newRow[8] = dueIso;
+      newRow[9] = String(sr.vals[15] || ('ขั้นตอนโครงการ: ' + proj.name));
+      newRow[10] = nowStr;
+      newRow[11] = nowStr;
+      newRow[12] = '';
+      newRow[13] = '';
+      newRow[14] = false;
+      newRow[15] = false;
+      newRow[16] = false;
+      newRow[17] = 0;
+      newRow[18] = '';
+      newRow[19] = String(proj.location || '');
+      newRow[20] = false;
+      newRow[21] = jobCode;
+      newRow[22] = '';
+      newRow[23] = '';
+      newRow[24] = actorName || proj.owner_name || 'Admin';
+      if (colProjId > -1) newRow[colProjId] = String(projectId);
+      if (colProjStepNo > -1) newRow[colProjStepNo] = stepNo;
+      if (colProjLabel > -1) newRow[colProjLabel] = projLabel;
+
+      subSheet.appendRow(newRow);
+
+      // อัปเดต ProjectSteps เป็น "กำลังทำ" + ผูก task_id
+      stepSheet.getRange(sr.rowIdx, 9, 1, 2).setValues([['กำลังทำ', taskId]]);
+      stepSheet.getRange(sr.rowIdx, 13).setValue(nowStr);
+
+      released.push({
+        step_no: stepNo,
+        title: title,
+        assignees: assignees,
+        task_id: taskId,
+        job_code: jobCode,
+        due_date: dueIso,
+        weight_pct: weightPct,
+        project_label: projLabel
+      });
+
+      if (!optSkipNotify) {
+        runAfterUnlock_(() => {
+          sendNotification_({
+            taskId: taskId,
+            event: '🏗️ มอบหมายงานโครงการ (' + projLabel + ')',
+            mainTaskTitle: '🏗️ โครงการ ' + proj.project_code + ': ' + proj.name,
+            taskDesc: title,
+            jobCode: jobCode,
+            location: proj.location || '',
+            dueDate: dueIso,
+            assignee: assignees,
+            status: 'รอเริ่มงาน (0%)',
+            statusTag: 'เปิดงานใหม่',
+            priority: 'ปกติ',
+            note: 'โครงการ ' + proj.name + ' • ขั้นที่ ' + stepNo + '/' + totalSteps + ' (น้ำหนัก ' + weightPct + '%)',
+            photoCount: 0,
+            updatedBy: actorName || proj.owner_name || 'Admin',
+            assignedBy: actorName || proj.owner_name || 'Admin',
+            notifyCategory: 'ASSIGN',
+            notifyAssigneeDirect: true
+          });
+        });
+      }
+    });
+
+    if (released.length > 0) invalidateStaffWorkloadCache_();
+
+    if (waitingTeam.length > 0 && !optSkipNotify) {
+      runAfterUnlock_(() => ProjectService_notifyOwnerLine_(proj, '⚠️ โครงการ ' + proj.project_code + ' (' + proj.name + ')\nขั้นตอนที่พร้อมเริ่มแต่ยังไม่ได้เลือกทีมช่าง:\n' +
+        waitingTeam.map(w => '• ขั้น ' + w.step_no + ': ' + w.title).join('\n') +
+        '\nกรุณาเข้าไปเลือกทีมช่างในหน้าเว็บเมนู 🏗️ โครงการครับ'));
+    }
+
+    return { released: released, waitingTeam: waitingTeam };
+  } finally {
+    releaseScriptLock_();
   }
-
-  return { released: released, waitingTeam: waitingTeam };
 }
 
 /** คำนวณ % ความก้าวหน้า, วันคาดว่าจะจบ และสรุปขั้นปัจจุบัน แล้วเก็บไว้ในชีต Projects (Denormalized Cache) */
@@ -488,60 +491,65 @@ function ProjectService_onSubTaskStatusHook_(taskId, newStatus, actorName) {
   const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
   if (!stepSheet) return { handled: false };
 
-  const data = stepSheet.getDataRange().getValues();
-  let matchIdx = -1;
-  let matchRow = null;
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][9] || '').trim() === String(taskId || '').trim()) {
-      matchIdx = i + 1;
-      matchRow = data[i];
-      break;
-    }
-  }
-  if (matchIdx === -1) return { handled: false };
-
-  const projectId = String(matchRow[1] || '').trim();
-  const stepNo = Number(matchRow[2] || 0);
-  const stepTitle = String(matchRow[3] || '').trim();
-  const curStepStatus = String(matchRow[8] || '').trim();
-
-  if (newStatus === 'เสร็จสิ้น') {
-    if (curStepStatus === 'ผ่านแล้ว') return { handled: true, alreadyApproved: true };
-    const nowStr = formatDateTime_(new Date());
-    stepSheet.getRange(matchIdx, 9).setValue('ผ่านแล้ว');
-    stepSheet.getRange(matchIdx, 14, 1, 2).setValues([[nowStr, actorName || 'หัวหน้างาน']]);
-
-    const rel = ProjectService_releaseReadySteps_(projectId, actorName || 'หัวหน้างาน', false);
-    const updated = ProjectService_recalcProject_(projectId);
-
-    if (updated) {
-      let msg = '✅ โครงการ ' + updated.project_code + ' (' + updated.name + ')\n' +
-        'ผ่านตรวจรับขั้นที่ ' + stepNo + ': ' + stepTitle + '\n' +
-        '📊 ความก้าวหน้าล่าสุด: ' + updated.progress_pct + '%';
-      if (updated.status === 'เสร็จสิ้น') {
-        msg += '\n🎉 โครงการเสร็จสมบูรณ์ครบ 100% เรียบร้อยแล้วครับ!';
-      } else if (rel.released.length > 0) {
-        msg += '\n🚀 ปล่อยขั้นตอนถัดไปอัตโนมัติ (' + rel.released.length + ' ขั้น):\n' +
-          rel.released.map(x => '• ขั้น ' + x.step_no + ': ' + x.title + ' → ' + x.assignees).join('\n');
+  acquireScriptLock_(20000);
+  try {
+    const data = stepSheet.getDataRange().getValues();
+    let matchIdx = -1;
+    let matchRow = null;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][9] || '').trim() === String(taskId || '').trim()) {
+        matchIdx = i + 1;
+        matchRow = data[i];
+        break;
       }
-      ProjectService_notifyOwnerLine_(updated, msg);
     }
-    return { handled: true, projectId: projectId, releasedCount: rel.released.length, progressPct: updated ? updated.progress_pct : 0 };
-  }
+    if (matchIdx === -1) return { handled: false };
 
-  // ซิงค์สถานะระหว่างทำ / รอตรวจรับ ให้หน้าโครงการเห็นเรียลไทม์
-  if (curStepStatus !== 'ผ่านแล้ว' && curStepStatus !== 'ข้าม') {
-    if (newStatus === 'รอตรวจรับ' && curStepStatus !== 'รอตรวจรับ') {
-      stepSheet.getRange(matchIdx, 9).setValue('รอตรวจรับ');
-      ProjectService_recalcProject_(projectId);
-      return { handled: true, syncedStatus: 'รอตรวจรับ' };
-    } else if ((newStatus === 'กำลังดำเนินการ' || newStatus === 'รอเริ่มงาน' || newStatus === 'รออะไหล่') && curStepStatus === 'รอตรวจรับ') {
-      stepSheet.getRange(matchIdx, 9).setValue('กำลังทำ');
-      ProjectService_recalcProject_(projectId);
-      return { handled: true, syncedStatus: 'กำลังทำ' };
+    const projectId = String(matchRow[1] || '').trim();
+    const stepNo = Number(matchRow[2] || 0);
+    const stepTitle = String(matchRow[3] || '').trim();
+    const curStepStatus = String(matchRow[8] || '').trim();
+
+    if (newStatus === 'เสร็จสิ้น') {
+      if (curStepStatus === 'ผ่านแล้ว') return { handled: true, alreadyApproved: true };
+      const nowStr = formatDateTime_(new Date());
+      stepSheet.getRange(matchIdx, 9).setValue('ผ่านแล้ว');
+      stepSheet.getRange(matchIdx, 14, 1, 2).setValues([[nowStr, actorName || 'หัวหน้างาน']]);
+
+      const rel = ProjectService_releaseReadySteps_(projectId, actorName || 'หัวหน้างาน', false);
+      const updated = ProjectService_recalcProject_(projectId);
+
+      if (updated) {
+        let msg = '✅ โครงการ ' + updated.project_code + ' (' + updated.name + ')\n' +
+          'ผ่านตรวจรับขั้นที่ ' + stepNo + ': ' + stepTitle + '\n' +
+          '📊 ความก้าวหน้าล่าสุด: ' + updated.progress_pct + '%';
+        if (updated.status === 'เสร็จสิ้น') {
+          msg += '\n🎉 โครงการเสร็จสมบูรณ์ครบ 100% เรียบร้อยแล้วครับ!';
+        } else if (rel.released.length > 0) {
+          msg += '\n🚀 ปล่อยขั้นตอนถัดไปอัตโนมัติ (' + rel.released.length + ' ขั้น):\n' +
+            rel.released.map(x => '• ขั้น ' + x.step_no + ': ' + x.title + ' → ' + x.assignees).join('\n');
+        }
+        runAfterUnlock_(() => ProjectService_notifyOwnerLine_(updated, msg));
+      }
+      return { handled: true, projectId: projectId, releasedCount: rel.released.length, progressPct: updated ? updated.progress_pct : 0 };
     }
+
+    // ซิงค์สถานะระหว่างทำ / รอตรวจรับ ให้หน้าโครงการเห็นเรียลไทม์
+    if (curStepStatus !== 'ผ่านแล้ว' && curStepStatus !== 'ข้าม') {
+      if (newStatus === 'รอตรวจรับ' && curStepStatus !== 'รอตรวจรับ') {
+        stepSheet.getRange(matchIdx, 9).setValue('รอตรวจรับ');
+        ProjectService_recalcProject_(projectId);
+        return { handled: true, syncedStatus: 'รอตรวจรับ' };
+      } else if ((newStatus === 'กำลังดำเนินการ' || newStatus === 'รอเริ่มงาน' || newStatus === 'รออะไหล่') && curStepStatus === 'รอตรวจรับ') {
+        stepSheet.getRange(matchIdx, 9).setValue('กำลังทำ');
+        ProjectService_recalcProject_(projectId);
+        return { handled: true, syncedStatus: 'กำลังทำ' };
+      }
+    }
+    return { handled: true };
+  } finally {
+    releaseScriptLock_();
   }
-  return { handled: true };
 }
 
 // ============================================================================
@@ -708,8 +716,7 @@ function createAndStartProject(token, payload) {
   const validatedSteps = ProjectService_validateSteps_(p.steps);
   const baselineEnd = ProjectService_computeSchedule_(startDate, validatedSteps);
 
-  const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  acquireScriptLock_(25000);
   try {
     const ss = ProjectService_ensureSheets_();
     const projSheet = ss.getSheetByName(PROJECT_SHEETS.PROJECTS);
@@ -772,7 +779,7 @@ function createAndStartProject(token, payload) {
       project: updated
     };
   } finally {
-    lock.releaseLock();
+    releaseScriptLock_();
   }
 }
 
@@ -780,67 +787,82 @@ function updateProjectStatus(token, projectId, newStatus) {
   const user = requireAuth_(token, 'SUPERVISOR');
   const allowed = ['กำลังดำเนินการ', 'หยุดชั่วคราว', 'ยกเลิก'];
   if (allowed.indexOf(newStatus) === -1) throw new Error('สถานะโครงการไม่ถูกต้อง');
-  const ss = ProjectService_ensureSheets_();
-  const projSheet = ss.getSheetByName(PROJECT_SHEETS.PROJECTS);
-  const data = projSheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(projectId)) {
-      projSheet.getRange(i + 1, 11).setValue(newStatus);
-      projSheet.getRange(i + 1, 16).setValue(formatDateTime_(new Date()));
-      if (newStatus === 'กำลังดำเนินการ') {
-        ProjectService_releaseReadySteps_(projectId, user.name, false);
+  acquireScriptLock_(20000);
+  try {
+    const ss = ProjectService_ensureSheets_();
+    const projSheet = ss.getSheetByName(PROJECT_SHEETS.PROJECTS);
+    const data = projSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(projectId)) {
+        projSheet.getRange(i + 1, 11).setValue(newStatus);
+        projSheet.getRange(i + 1, 16).setValue(formatDateTime_(new Date()));
+        if (newStatus === 'กำลังดำเนินการ') {
+          ProjectService_releaseReadySteps_(projectId, user.name, false);
+        }
+        ProjectService_recalcProject_(projectId);
+        return { success: true };
       }
-      ProjectService_recalcProject_(projectId);
-      return { success: true };
     }
+    throw new Error('ไม่พบโครงการที่ต้องการปรับสถานะ');
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบโครงการที่ต้องการปรับสถานะ');
 }
 
 function updatePendingProjectStep(token, payload) {
   const user = requireAuth_(token, 'SUPERVISOR');
   const p = payload || {};
-  const ss = ProjectService_ensureSheets_();
-  const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
-  const data = stepSheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(p.step_id)) {
-      const curSt = String(data[i][8] || '').trim();
-      if (curSt !== 'รอคิว' && curSt !== 'รอเลือกทีมช่าง') {
-        throw new Error('แก้ไขได้เฉพาะขั้นตอนที่ยังไม่ถูกปล่อยให้ช่างทำเท่านั้น (ขั้นที่ปล่อยแล้วให้สลับทีมจากใบงานหลัก)');
+  acquireScriptLock_(20000);
+  try {
+    const ss = ProjectService_ensureSheets_();
+    const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
+    const data = stepSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(p.step_id)) {
+        const curSt = String(data[i][8] || '').trim();
+        if (curSt !== 'รอคิว' && curSt !== 'รอเลือกทีมช่าง') {
+          throw new Error('แก้ไขได้เฉพาะขั้นตอนที่ยังไม่ถูกปล่อยให้ช่างทำเท่านั้น (ขั้นที่ปล่อยแล้วให้สลับทีมจากใบงานหลัก)');
+        }
+        const projectId = String(data[i][1]);
+        if (p.title !== undefined && String(p.title).trim()) stepSheet.getRange(i + 1, 4).setValue(String(p.title).trim());
+        if (p.planned_days !== undefined) stepSheet.getRange(i + 1, 6).setValue(Math.max(1, parseInt(p.planned_days, 10) || 1));
+        if (p.assignees !== undefined) {
+          const asg = Array.isArray(p.assignees) ? p.assignees.join(', ') : String(p.assignees || '').trim();
+          stepSheet.getRange(i + 1, 8).setValue(asg);
+        }
+        const rel = ProjectService_releaseReadySteps_(projectId, user.name, false);
+        ProjectService_recalcProject_(projectId);
+        return { success: true, released: rel.released };
       }
-      const projectId = String(data[i][1]);
-      if (p.title !== undefined && String(p.title).trim()) stepSheet.getRange(i + 1, 4).setValue(String(p.title).trim());
-      if (p.planned_days !== undefined) stepSheet.getRange(i + 1, 6).setValue(Math.max(1, parseInt(p.planned_days, 10) || 1));
-      if (p.assignees !== undefined) {
-        const asg = Array.isArray(p.assignees) ? p.assignees.join(', ') : String(p.assignees || '').trim();
-        stepSheet.getRange(i + 1, 8).setValue(asg);
-      }
-      const rel = ProjectService_releaseReadySteps_(projectId, user.name, false);
-      ProjectService_recalcProject_(projectId);
-      return { success: true, released: rel.released };
     }
+    throw new Error('ไม่พบขั้นตอนที่ต้องการแก้ไข');
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบขั้นตอนที่ต้องการแก้ไข');
 }
 
 function skipProjectStep(token, projectId, stepId) {
   const user = requireAuth_(token, 'SUPERVISOR');
-  const ss = ProjectService_ensureSheets_();
-  const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
-  const data = stepSheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === String(stepId) && String(data[i][1]) === String(projectId)) {
-      const curSt = String(data[i][8] || '').trim();
-      if (curSt === 'ผ่านแล้ว' || curSt === 'ข้าม') return { success: true };
-      stepSheet.getRange(i + 1, 9).setValue('ข้าม');
-      stepSheet.getRange(i + 1, 14, 1, 2).setValues([[formatDateTime_(new Date()), user.name + ' (ข้ามขั้น)']]);
-      const rel = ProjectService_releaseReadySteps_(projectId, user.name, false);
-      const updated = ProjectService_recalcProject_(projectId);
-      return { success: true, released: rel.released, project: updated };
+  acquireScriptLock_(20000);
+  try {
+    const ss = ProjectService_ensureSheets_();
+    const stepSheet = ss.getSheetByName(PROJECT_SHEETS.STEPS);
+    const data = stepSheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][0]) === String(stepId) && String(data[i][1]) === String(projectId)) {
+        const curSt = String(data[i][8] || '').trim();
+        if (curSt === 'ผ่านแล้ว' || curSt === 'ข้าม') return { success: true };
+        stepSheet.getRange(i + 1, 9).setValue('ข้าม');
+        stepSheet.getRange(i + 1, 14, 1, 2).setValues([[formatDateTime_(new Date()), user.name + ' (ข้ามขั้น)']]);
+        const rel = ProjectService_releaseReadySteps_(projectId, user.name, false);
+        const updated = ProjectService_recalcProject_(projectId);
+        return { success: true, released: rel.released, project: updated };
+      }
     }
+    throw new Error('ไม่พบขั้นตอนที่ต้องการข้าม');
+  } finally {
+    releaseScriptLock_();
   }
-  throw new Error('ไม่พบขั้นตอนที่ต้องการข้าม');
 }
 
 /** สำหรับคำสั่งพิมพ์ "โครงการ" ใน LINE OA (เฉพาะ Admin / หัวหน้างาน) */
