@@ -851,7 +851,9 @@
         <code>CONFIG.LIFF_ID</code> และ <code>API_URL</code> จริงจะเชื่อมฐานข้อมูลระบบอัตโนมัติ)
       </div>
       <div id="gpsHintBanner" class="banner warn hidden">
-        📍 ไม่พบตำแหน่ง GPS (จะประทับว่า <b>"ไม่พบตำแหน่ง"</b>) — กรุณาเปิดสิทธิ์ตำแหน่งสำหรับ LINE ในการตั้งค่าเครื่อง
+        📍 <span id="gpsHintText"></span> (ตอนนี้รูปจะประทับว่า <b>"ไม่พบตำแหน่ง"</b>)
+        <button id="gpsRetryBtn" type="button" onclick="retryGpsLocation()"
+          style="display:block;width:100%;margin-top:8px;padding:10px;border:0;border-radius:10px;background:#b45309;color:#fff;font:inherit;font-weight:700;">🔄 ลองหาตำแหน่งใหม่</button>
       </div>
       <div id="formAlertBanner" class="banner err hidden"></div>
 
@@ -2077,15 +2079,42 @@
     // ========================================================================
     // 3. GPS + OPTIONAL ADDRESS
     // ========================================================================
+    const GPS_FAIL_TEXT = {
+      unsupported: "เครื่องนี้ไม่รองรับ GPS",
+      denied: "ยังไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ตำแหน่งให้ LINE ในการตั้งค่าเครื่อง แล้วกดลองใหม่ (ถ้ายังไม่ได้ ให้ปิดแล้วเปิดหน้านี้ใหม่)",
+      notFound: "หาตำแหน่งไม่ได้ — ตรวจว่าเปิด GPS แล้ว ลองไปที่โล่งหรือใกล้หน้าต่าง แล้วกดลองใหม่"
+    };
+
+    function showGpsFailure(reason) {
+      STATE.gps = { lat: null, lng: null, accuracy: null, status: "denied", address: "" };
+      const pill = document.getElementById("gpsPill");
+      pill.className = "gps-pill err";
+      pill.textContent = reason === "unsupported" ? "📍 ไม่รองรับ GPS" : "📍 ไม่พบตำแหน่ง";
+      document.getElementById("gpsHintText").textContent = GPS_FAIL_TEXT[reason];
+      document.getElementById("gpsRetryBtn").classList.toggle("hidden", reason === "unsupported");
+      document.getElementById("gpsHintBanner").classList.remove("hidden");
+    }
+
+    async function retryGpsLocation() {
+      const btn = document.getElementById("gpsRetryBtn");
+      if (btn.disabled) return;
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳ กำลังหาตำแหน่ง...";
+      const pill = document.getElementById("gpsPill");
+      pill.className = "gps-pill";
+      pill.textContent = "📍 กำลังหาพิกัด...";
+      await refreshGpsLocation(true);
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+
     function refreshGpsLocation(fetchAddr) {
       return new Promise(resolve => {
         const pill = document.getElementById("gpsPill");
         const hint = document.getElementById("gpsHintBanner");
         if (!navigator.geolocation) {
-          STATE.gps = { lat: null, lng: null, accuracy: null, status: "denied", address: "" };
-          pill.className = "gps-pill err";
-          pill.textContent = "📍 ไม่รองรับ GPS";
-          hint.classList.remove("hidden");
+          showGpsFailure("unsupported");
           resolve(STATE.gps);
           return;
         }
@@ -2108,11 +2137,8 @@
             if (STATE.photos.length > 0) schedulePreviewRefresh();
             resolve(STATE.gps);
           },
-          () => {
-            STATE.gps = { lat: null, lng: null, accuracy: null, status: "denied", address: "" };
-            pill.className = "gps-pill err";
-            pill.textContent = "📍 ไม่พบตำแหน่ง";
-            hint.classList.remove("hidden");
+          err => {
+            showGpsFailure(err && err.code === 1 ? "denied" : "notFound");
             resolve(STATE.gps);
           },
           { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
