@@ -1372,6 +1372,7 @@ function buildRedFlagActionInbox_(optSettings, optData) {
     'ขอซื้ออะไหล่/เติมน้ำมัน': 'APPROVAL',
     'โอนเงินมาหน่อย': 'TRANSFER',
     'อนุมัติให้ซื้อของ/เติมน้ำมัน': 'RESOLVED_APPROVAL',
+    'อนุมัติซื้ออะไหล่': 'RESOLVED_APPROVAL', // กดปุ่มอนุมัติในการ์ด LINE
     'โอนเงินเรียบร้อย': 'RESOLVED_TRANSFER',
     'รับของเรียบร้อย': 'RESOLVED_ALL',
     'ไม่อนุมัติซื้ออะไหล่': 'RESOLVED_ALL',

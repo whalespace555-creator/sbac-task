@@ -6956,18 +6956,23 @@
       document.getElementById('rptDocPrintedAt').textContent = 'วันที่ออกรายงาน: ' + new Date().toLocaleString('th-TH');
       document.getElementById('rptDocPrintedBy').textContent = 'ผู้ออกรายงาน: ' + (STATE.user ? STATE.user.name : '-');
 
-      // KPI Strip พื้นฐาน
-      const total = tasks.length;
-      const done = tasks.filter(t => t.status === 'เสร็จสิ้น').length;
-      const inProg = tasks.filter(t => t.status === 'กำลังดำเนินการ').length;
-      const waiting = tasks.filter(t => t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ').length;
-      const review = tasks.filter(t => t.status === 'รอตรวจรับ').length;
-      const issue = tasks.filter(t => t.status === 'ติดปัญหา').length;
-      const cancelled = tasks.filter(t => t.status === 'ยกเลิก').length;
-      const totalPhotos = tasks.reduce((sum, t) => sum + (taskPhotosMap[t.task_id] ? taskPhotosMap[t.task_id].length : 0), 0);
-      const totalJobMin = tasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].jobMinutes : 0), 0);
-      const totalManMin = tasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].totalManMinutes : 0), 0);
-      const timedTaskCount = tasks.filter(t => whMap[t.task_id] && whMap[t.task_id].hasHours).length;
+      // KPI Strip พื้นฐาน (ถ้าเลือกเฉพาะบางงานในหน้าประวัติงาน ให้นับเฉพาะงานที่เลือก)
+      const pickedIds = (REPORT.activeTab === 'detail' && REPORT.detailSubMode === 'lifecycle')
+        ? new Set((REPORT.lifecycleTaskIds || []).map(String))
+        : new Set();
+      const pickedTasks = tasks.filter(t => pickedIds.has(String(t.task_id)));
+      const kpiTasks = pickedTasks.length ? pickedTasks : tasks;
+      const total = kpiTasks.length;
+      const done = kpiTasks.filter(t => t.status === 'เสร็จสิ้น').length;
+      const inProg = kpiTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
+      const waiting = kpiTasks.filter(t => t.status === 'รออะไหล่' || t.status === 'รอตัดสินใจ').length;
+      const review = kpiTasks.filter(t => t.status === 'รอตรวจรับ').length;
+      const issue = kpiTasks.filter(t => t.status === 'ติดปัญหา').length;
+      const cancelled = kpiTasks.filter(t => t.status === 'ยกเลิก').length;
+      const totalPhotos = kpiTasks.reduce((sum, t) => sum + (taskPhotosMap[t.task_id] ? taskPhotosMap[t.task_id].length : 0), 0);
+      const totalJobMin = kpiTasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].jobMinutes : 0), 0);
+      const totalManMin = kpiTasks.reduce((sum, t) => sum + (whMap[t.task_id] && whMap[t.task_id].hasHours ? whMap[t.task_id].totalManMinutes : 0), 0);
+      const timedTaskCount = kpiTasks.filter(t => whMap[t.task_id] && whMap[t.task_id].hasHours).length;
 
       document.getElementById('rptKpiStrip').className = 'grid grid-cols-4 sm:grid-cols-8 gap-1.5 text-center';
       document.getElementById('rptKpiStrip').innerHTML = `
