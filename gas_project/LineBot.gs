@@ -1029,6 +1029,7 @@ function handleLinePostback_(channelToken, ev) {
     const subSheet = ss.getSheetByName(SHEETS.SUB_TASKS);
     const logSheet = ss.getSheetByName(SHEETS.TASK_LOGS);
     let taskDesc = taskId, mainTaskId = '', taskRowFound = null;
+    let nextStatus = approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ';
     const now = formatDateTime_(new Date());
 
     acquireScriptLock_(20000);
@@ -1038,9 +1039,10 @@ function handleLinePostback_(channelToken, ev) {
         taskRowFound = found.row;
         taskDesc = found.row[3];
         mainTaskId = found.row[1];
-        if (approved) subSheet.getRange(found.rowIdx, 7).setValue('กำลังดำเนินการ');
-        // ไม่อนุมัติ: เปลี่ยนสถานะแบบเดียวกับปุ่มไม่อนุมัติบนหน้าเว็บ
-        else if (String(found.row[6] || '') === 'รออะไหล่') subSheet.getRange(found.rowIdx, 7).setValue('รอตัดสินใจ');
+        // การกดครั้งล่าสุดมีผล แต่งานที่เลยขั้นนี้ไปแล้ว (เช่น รอตรวจรับ เสร็จสิ้น ยกเลิก) ให้คงสถานะเดิม
+        const curStatus = String(found.row[6] || '');
+        if (['รออะไหล่', 'รอตัดสินใจ', 'กำลังดำเนินการ'].indexOf(curStatus) === -1) nextStatus = curStatus;
+        if (nextStatus !== curStatus) subSheet.getRange(found.rowIdx, 7).setValue(nextStatus);
         subSheet.getRange(found.rowIdx, 12).setValue(now);
       }
 
@@ -1048,7 +1050,7 @@ function handleLinePostback_(channelToken, ev) {
       logSheet.appendRow([
         'LOG-PA-' + tsCode, taskId, mainTaskId,
         approved ? 'อนุมัติซื้ออะไหล่' : 'ไม่อนุมัติซื้ออะไหล่',
-        approved ? 'กำลังดำเนินการ' : 'รอตัดสินใจ',
+        nextStatus,
         (approved ? 'อนุมัติซื้ออะไหล่โดย ' : 'ไม่อนุมัติซื้ออะไหล่โดย ') + approverName,
         approverName, '[]', '[]', now
       ]);
