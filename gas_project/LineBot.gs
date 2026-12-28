@@ -1856,11 +1856,19 @@ function formatLineStatus_(status) {
   return s || 'รอเริ่มงาน';
 }
 
+/** วันที่กำหนดเสร็จสำหรับแสดงในการ์ด เช่น 28/12/2569 (รับได้ทั้ง Date จากชีตและข้อความ yyyy-MM-dd) */
+function formatDueDateThai_(dueDate) {
+  const iso = wrExtractDateIso_(dueDate);
+  if (!iso) return String(dueDate || '');
+  const p = iso.split('-');
+  return p[2] + '/' + p[1] + '/' + (Number(p[0]) + 543);
+}
+
 function getLineStatusTheme_(status, dueDate) {
   const raw = String(status || '').trim();
   const display = formatLineStatus_(raw);
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const dueIso = dueDate ? String(dueDate).slice(0, 10) : '';
+  const dueIso = wrExtractDateIso_(dueDate);
   const isOverdue = Boolean(dueIso && dueIso < todayIso && !raw.includes('เสร็จสิ้น') && !raw.includes('ปิดงาน') && !raw.includes('ยกเลิก'));
 
   // สีน้ำเงินอมม่วง = รออนุมัติแผนล่วงหน้า
@@ -1973,7 +1981,7 @@ function buildStatusResponseFlex_(info) {
   if (info.location) bodyRows.push({ type: 'text', text: '📍 สถานที่: ' + info.location, size: 'xs', wrap: true, margin: 'xs', color: cLoc });
   bodyRows.push({ type: 'text', text: '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee), size: 'xs', wrap: true, margin: 'xs', color: cMuted });
   bodyRows.push({ type: 'text', text: '📊 สถานะ: ' + theme.label + (info.progress !== undefined ? ' (' + info.progress + '%)' : ''), weight: 'bold', size: 'sm', margin: 'xs', color: theme.textColor });
-  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + info.dueDate, size: 'xs', margin: 'xs', color: cMuted });
+  if (info.dueDate) bodyRows.push({ type: 'text', text: '📅 กำหนดเสร็จ: ' + formatDueDateThai_(info.dueDate), size: 'xs', margin: 'xs', color: cMuted });
   if (info.scheduledAt) bodyRows.push({ type: 'text', text: '⏰ เวลานัดหมาย: ' + info.scheduledAt, size: 'xs', margin: 'xs', color: cMuted });
   if (info.note && info.note !== '-') bodyRows.push({ type: 'text', text: '💬 บันทึก: ' + info.note, size: 'xs', wrap: true, margin: 'xs', color: cNote });
   if (info.photoUploaded || info.photoCount) bodyRows.push({ type: 'text', text: '📷 แนบภาพหลักฐานลง Drive เรียบร้อย' + (info.photoCount ? ' (' + info.photoCount + ' รูป)' : ''), size: 'xs', weight: isFinance ? 'bold' : 'regular', margin: 'xs', color: cPhoto });

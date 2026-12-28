@@ -1302,7 +1302,7 @@ function psHandleComplete_(body, settings, actor) {
           taskDesc: taskRow[3],
           jobCode: jobCode,
           location: taskRow[19] || '',
-          dueDate: taskRow[8] ? String(taskRow[8]).slice(0, 10) : '',
+          dueDate: wrExtractDateIso_(taskRow[8]),
           assignee: effectiveAssigneeStr,
           status: isFinAction ? statusTag : (newStatus + ' (' + newProgress + '%)'),
           statusTag: statusTag || newStatus,
