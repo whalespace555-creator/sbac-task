@@ -84,7 +84,9 @@ function releaseScriptLock_() {
   _LOCK_STATE_.afterUnlock = [];
   try {
     // เขียนลงชีตให้เสร็จจริงก่อนปล่อยล็อก แล้วล้างแคชซ้ำ เผื่อมีคนอ่านข้อมูลเก่าไปเก็บระหว่างนั้น
-    SpreadsheetApp.flush();
+    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') {
+      SpreadsheetApp.flush();
+    }
     if (_LOCK_STATE_.dirty) invalidateStaffWorkloadCache_();
   } finally {
     _LOCK_STATE_.dirty = false;
@@ -1192,15 +1194,17 @@ function requireAuth_(token, minRole) {
 // ============================================================================
 // 4. DASHBOARD & TASK DATA FETCHING
 // ============================================================================
-function buildDashboardCoreData_(settings) {
-  if (_REQ_MEMO_.dashCore) return _REQ_MEMO_.dashCore;
-  try {
-    const hit = getLargeCache_('DASHBOARD_CORE_V2');
-    if (hit) {
-      _REQ_MEMO_.dashCore = hit;
-      return hit;
-    }
-  } catch (e) {}
+function buildDashboardCoreData_(settings, forceRebuild) {
+  if (!forceRebuild && _REQ_MEMO_.dashCore) return _REQ_MEMO_.dashCore;
+  if (!forceRebuild) {
+    try {
+      const hit = getLargeCache_('DASHBOARD_CORE_V2');
+      if (hit) {
+        _REQ_MEMO_.dashCore = hit;
+        return hit;
+      }
+    } catch (e) {}
+  }
 
   const mainTasks = getCachedActiveMainTasks_()
     .slice()
@@ -1278,8 +1282,8 @@ function buildDashboardCoreData_(settings) {
     redFlags: redFlags
   };
   _REQ_MEMO_.dashCore = core;
-  putLargeCache_('DASHBOARD_CORE_V2', core, 90);
-  putLargeCache_('REDFLAG_INBOX_V2', redFlags, 90);
+  putLargeCache_('DASHBOARD_CORE_V2', core, WARM_CACHE_TTL_SECONDS);
+  putLargeCache_('REDFLAG_INBOX_V2', redFlags, WARM_CACHE_TTL_SECONDS);
   return core;
 }
 
@@ -1294,7 +1298,7 @@ function getCachedRedFlagActionInbox_(optSettings) {
   } catch (e) {}
   const inbox = buildRedFlagActionInbox_(optSettings);
   _REQ_MEMO_.redFlagInbox = inbox;
-  putLargeCache_('REDFLAG_INBOX_V2', inbox, 90);
+  putLargeCache_('REDFLAG_INBOX_V2', inbox, WARM_CACHE_TTL_SECONDS);
   return inbox;
 }
 
@@ -3417,11 +3421,13 @@ function saveSystemSettings(token, payload) {
     'REDFLAG_REMINDER_ENABLED', 'REDFLAG_REMINDER_TIMES',
     'TECHSTOCK_BRIDGE_ENABLED', 'TECHSTOCK_BRIDGE_URL', 'TECHSTOCK_BRIDGE_SECRET'
   ];
+  const updates = {};
   allowedKeys.forEach(key => {
     if (payload[key] !== undefined) {
-      setSettingValue_(key, String(payload[key]));
+      updates[key] = String(payload[key]);
     }
   });
+  setSettingValuesBatch_(updates);
   invalidateStaffWorkloadCache_();
   return { success: true };
 }
@@ -4010,6 +4016,52 @@ function getSheetObjects_(sheetName) {
   return result;
 }
 
+/**
+ * อ่านเฉพาะแถวท้ายสุดของชีต (เช่น Attendance วันนี้ หรือ TaskLogs ย้อนหลัง 7 วัน)
+ * เพื่อไม่ต้องดึงประวัติหลายหมื่นแถวในคำสั่ง LINE ที่ต้องการความเร็วสูง
+ */
+function getSheetTailObjects_(sheetName, maxDataRows) {
+  const n = Math.max(1, Number(maxDataRows) || 300);
+  const fullMemo = _REQ_MEMO_['SH_' + sheetName];
+  if (fullMemo) return fullMemo.length > n ? fullMemo.slice(-n) : fullMemo;
+
+  const tailKey = 'TAIL_' + sheetName + '_' + n;
+  if (_REQ_MEMO_[tailKey]) return _REQ_MEMO_[tailKey];
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss ? ss.getSheetByName(sheetName) : null;
+  if (!sheet) return [];
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol <= 0) {
+    _REQ_MEMO_[tailKey] = [];
+    return [];
+  }
+
+  const totalDataRows = lastRow - 1;
+  if (totalDataRows <= n) {
+    return getSheetObjects_(sheetName);
+  }
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const startRow = lastRow - n + 1;
+  const rows = sheet.getRange(startRow, 1, n, lastCol).getValues();
+  const result = [];
+  for (let i = 0; i < rows.length; i++) {
+    const obj = {};
+    let hasValue = false;
+    for (let idx = 0; idx < headers.length; idx++) {
+      let val = rows[i][idx];
+      if (val instanceof Date) val = formatDateTime_(val);
+      if (val !== '' && val !== null && val !== undefined) hasValue = true;
+      obj[headers[idx]] = val;
+    }
+    if (hasValue) result.push(obj);
+  }
+  _REQ_MEMO_[tailKey] = result;
+  return result;
+}
+
 const TIME_SETTING_KEYS_ = {
   PLAN_AUTO_APPROVE_TIME: true,
   ROUTINE_SUMMARY_TIME: true,
@@ -4276,6 +4328,50 @@ function seedSettingsIfMissing_(pairs) {
     delete _REQ_MEMO_.settings;
     try { if (typeof CacheService !== 'undefined') CacheService.getScriptCache().remove('PS_SETTINGS_V1'); } catch (e) {}
   }
+}
+
+function setSettingValuesBatch_(updatesMap) {
+  if (!updatesMap || typeof updatesMap !== 'object') return;
+  const keys = Object.keys(updatesMap);
+  if (!keys.length) return;
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEETS.SETTINGS);
+  const data = sheet.getDataRange().getValues();
+  const remaining = {};
+  keys.forEach(k => {
+    const v = updatesMap[k];
+    remaining[k] = (v === null || v === undefined) ? '' : String(v);
+  });
+
+  if (data.length > 1) {
+    const colB = [];
+    let changedExisting = false;
+    for (let i = 1; i < data.length; i++) {
+      const k = String(data[i][0]);
+      if (Object.prototype.hasOwnProperty.call(remaining, k)) {
+        colB.push([remaining[k]]);
+        delete remaining[k];
+        changedExisting = true;
+      } else {
+        const cur = data[i][1];
+        colB.push([cur instanceof Date ? formatDateTime_(cur) : (cur === null || cur === undefined ? '' : String(cur))]);
+      }
+    }
+    if (changedExisting) {
+      const rng = sheet.getRange(2, 2, colB.length, 1);
+      rng.setNumberFormat('@');
+      rng.setValues(colB);
+    }
+  }
+
+  const toAppend = Object.keys(remaining).map(k => [String(k), remaining[k], '']);
+  if (toAppend.length > 0) {
+    const newRow = sheet.getLastRow() + 1;
+    sheet.getRange(newRow, 1, toAppend.length, 3).setNumberFormat('@').setValues(toAppend);
+  }
+  delete _REQ_MEMO_.settings;
+  try { if (typeof CacheService !== 'undefined') CacheService.getScriptCache().remove('PS_SETTINGS_V1'); } catch (e) {}
 }
 
 function setSettingValue_(key, value) {

@@ -737,7 +737,7 @@ function createAndStartProject(token, payload) {
       title: '🏗️ โครงการ ' + projectCode + ': ' + name,
       department: 'โครงการ (Project)'
     });
-    const mainTaskId = mtRes.main_task_id;
+    const mainTaskId = (mtRes && mtRes.mainTask && mtRes.mainTask.main_task_id) || (mtRes && mtRes.main_task_id) || '';
     const nowStr = formatDateTime_(new Date());
 
     projSheet.appendRow([

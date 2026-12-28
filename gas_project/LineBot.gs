@@ -1472,7 +1472,10 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
 // ============================================================================
 function sendDailyScheduleSummary() {
   const settings = getSettingsMap_();
-  if (!isLinePushActive_(settings)) return;
+  if (!isLinePushActive_(settings)) {
+    warmPeriodicCaches_(settings);
+    return;
+  }
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
@@ -1527,7 +1530,10 @@ function runPeriodicTaskAlerts() {
     if (typeof maybeAutoClockOutMissingStaff_ === 'function') maybeAutoClockOutMissingStaff_(settings);
   } catch (e) {}
 
-  if (!isLinePushActive_(settings)) return;
+  if (!isLinePushActive_(settings)) {
+    warmPeriodicCaches_(settings);
+    return;
+  }
   const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
   const groupId = String(settings['LINE_GROUP_ID'] || '').trim();
 
@@ -1675,11 +1681,16 @@ function runPeriodicTaskAlerts() {
     if (typeof maybeSendWeeklyExecutiveReport_ === 'function') maybeSendWeeklyExecutiveReport_(settings);
   } catch (e) {}
 
-  // อุ่นแคชข้อมูลหน้า LIFF Photo Stamp และแคชเมนูค้นหางาน LINE ล่วงหน้า (Keep-Warm ทุก 15 นาที เพื่อให้ช่างกดปุ่มได้ไวโดยไม่สะดุดอ่านชีต)
+  // อุ่นแคชข้อมูลหน้าเว็บ Dashboard, หน้า LIFF Photo Stamp และเมนูค้นหางาน LINE ล่วงหน้า (Keep-Warm ทุก 15 นาที แคชอายุ 20 นาที)
+  warmPeriodicCaches_(settings);
+}
+
+function warmPeriodicCaches_(settings) {
   try {
     // สร้างใหม่ทุกรอบ (ไม่ใช้ของเดิมที่ยังไม่หมดอายุ) เพื่อให้แคชอายุ 20 นาทีไม่ขาดช่วงก่อนรอบถัดไป
     if (typeof psGetSharedBootstrapBundle_ === 'function') psGetSharedBootstrapBundle_(true);
     if (typeof getFastOpenTasksForLine_ === 'function') getFastOpenTasksForLine_(true);
+    if (typeof buildDashboardCoreData_ === 'function') buildDashboardCoreData_(settings || getSettingsMap_(), true);
   } catch (e) {}
 }
 
@@ -3644,8 +3655,8 @@ function replyMenuQuery_(channelToken, replyToken, queryType, senderStaff, isGro
     const issueCount = openTasks.filter(t => t.status === 'ติดปัญหา' || t.status === 'รอตัดสินใจ').length;
     const inProgCount = openTasks.filter(t => t.status === 'กำลังดำเนินการ').length;
 
-    // เช็กรายชื่อช่างที่ลงเวลาเข้างาน / ลางาน วันนี้
-    const todayAllAtt = getSheetObjects_(SHEETS.ATTENDANCE)
+    // เช็กรายชื่อช่างที่ลงเวลาเข้างาน / ลางาน วันนี้ (อ่านเฉพาะท้ายตารางเพื่อความเร็ว)
+    const todayAllAtt = getSheetTailObjects_(SHEETS.ATTENDANCE, 300)
       .filter(a => String(a.timestamp || '').startsWith(todayIso));
     const todayIn = todayAllAtt.filter(a => {
       const act = String(a.action || '').trim().toLowerCase();
@@ -5549,9 +5560,9 @@ function getWorkerActionInbox_(staffName) {
     }
   });
 
-  // ตรวจบิลที่หัวหน้าอนุมัติซื้อ/โอนเงินให้เราแล้ว แต่เรายังไม่กด "รับของเรียบร้อย / ส่งใบเสร็จ" (ดูย้อนหลัง 7 วัน)
+  // ตรวจบิลที่หัวหน้าอนุมัติซื้อ/โอนเงินให้เราแล้ว แต่เรายังไม่กด "รับของเรียบร้อย / ส่งใบเสร็จ" (ดูย้อนหลัง 7 วัน จากท้ายตาราง)
   try {
-    const logs = getSheetObjects_(SHEETS.TASK_LOGS);
+    const logs = getSheetTailObjects_(SHEETS.TASK_LOGS, 600);
     const cutoffMs = Date.now() - 7 * 24 * 3600 * 1000;
     const receiptDoneKeys = {};
     for (let i = logs.length - 1; i >= 0; i--) {
@@ -5800,7 +5811,7 @@ function buildTodayAttendanceFlex_(todayIso, attRows, staffList, orgName) {
 
 function replyTodayAttendanceSummary_(channelToken, replyToken) {
   const todayIso = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const attRows = getSheetObjects_(SHEETS.ATTENDANCE);
+  const attRows = getSheetTailObjects_(SHEETS.ATTENDANCE, 300);
   const staffList = getCachedStaffList_();
   const orgName = String(getSettingsMap_()['ORG_NAME'] || 'ระบบติดตามงาน').trim();
   const flex = buildTodayAttendanceFlex_(todayIso, attRows, staffList, orgName);
