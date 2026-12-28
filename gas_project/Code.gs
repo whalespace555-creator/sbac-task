@@ -3778,7 +3778,7 @@ function sendNotification_(info) {
       (info.location ? '📍 สถานที่: ' + info.location + '\n' : '') +
       '👷 ผู้รับผิดชอบ: ' + formatAssigneesDisplay_(info.assignee) + '\n' +
       '📊 สถานะ: ' + (info.status || 'รอดำเนินการ') +
-      (info.dueDate ? '\n📅 กำหนดเสร็จ: ' + info.dueDate : '') +
+      (info.dueDate ? '\n📅 กำหนดเสร็จ: ' + formatDueDateThai_(info.dueDate) : '') +
       (info.updatedBy ? '\n👤 ผู้บันทึก: ' + info.updatedBy : '') +
       (info.folderUrl ? '\n📁 โฟลเดอร์รูป: ' + info.folderUrl : '');
 
@@ -5661,7 +5661,7 @@ function approveAdvancePlan_(taskId, approverName, isAutoDispatch, customNote) {
     taskDesc: row[3],
     jobCode: jobCode,
     location: row[19] || '',
-    dueDate: row[8] ? String(row[8]).slice(0, 10) : '',
+    dueDate: wrExtractDateIso_(row[8]),
     scheduledAt: row[12] || '',
     assignee: row[4] || 'ยังไม่ระบุ',
     status: 'รอเริ่มงาน',
