@@ -1398,6 +1398,7 @@ function finalizeGeneralFinanceTag_(channelToken, replyToken, chatId, draft) {
     JSON.stringify(driveFileUrl ? [driveFileUrl] : []),
     now
   ]);
+  invalidateStaffWorkloadCache_();
 
   // กฎข้อ 2: กลุ่มการเบิกเงินใช้พื้นหลังเหลืองตัวอักษรดำ (ขอโอนเงิน = แดงเข้ม, โอนเงินเรียบร้อย = เขียวเข้ม)
   const isTransfer = (draft.tag === 'โอนเงินมาหน่อย');
