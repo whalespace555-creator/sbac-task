@@ -1039,6 +1039,8 @@ function handleLinePostback_(channelToken, ev) {
         taskDesc = found.row[3];
         mainTaskId = found.row[1];
         if (approved) subSheet.getRange(found.rowIdx, 7).setValue('กำลังดำเนินการ');
+        // ไม่อนุมัติ: เปลี่ยนสถานะแบบเดียวกับปุ่มไม่อนุมัติบนหน้าเว็บ
+        else if (String(found.row[6] || '') === 'รออะไหล่') subSheet.getRange(found.rowIdx, 7).setValue('รอตัดสินใจ');
         subSheet.getRange(found.rowIdx, 12).setValue(now);
       }
 
@@ -5584,7 +5586,7 @@ function getWorkerActionInbox_(staffName) {
       const key = String(l.task_id || 'FINANCE') + '|' + updBy;
       if (step === 'รับของเรียบร้อย') {
         receiptDoneKeys[key] = true;
-      } else if (step === 'โอนเงินเรียบร้อย' || step === 'อนุมัติให้ซื้อของ/เติมน้ำมัน') {
+      } else if (step === 'โอนเงินเรียบร้อย' || step === 'อนุมัติให้ซื้อของ/เติมน้ำมัน' || step === 'อนุมัติซื้ออะไหล่') {
         const noteStr = String(l.note || '');
         const matchTarget = noteStr.toLowerCase().indexOf('[แจ้งถึง:') > -1
           ? noteStr.toLowerCase().indexOf(me) > -1
