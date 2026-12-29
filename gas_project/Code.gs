@@ -6050,6 +6050,11 @@ function deleteRoutineTemplate(token, routineId) {
   throw new Error('ไม่พบแม่แบบงานประจำ');
 }
 
+/**
+ * ส่งสรุปงานประจำเข้า LINE หัวหน้างาน วันละ 1 ครั้งตามเวลา ROUTINE_SUMMARY_TIME
+ * - ตั้งเวลาก่อนเที่ยง (เช่น 08:00) = สรุปของเมื่อวาน เพราะแม่บ้านส่งงานตอนเย็นก่อนเลิกงาน
+ * - ตั้งเวลาตั้งแต่เที่ยงเป็นต้นไป (เช่น 17:30) = สรุปของวันนี้
+ */
 function maybeSendDailyRoutineSummary_(settings) {
   try {
     const targetHHmm = String((settings && settings['ROUTINE_SUMMARY_TIME']) || '').trim();
@@ -6067,7 +6072,12 @@ function maybeSendDailyRoutineSummary_(settings) {
     const nowMins = Number(Utilities.formatDate(now, tz, 'HH')) * 60 + Number(Utilities.formatDate(now, tz, 'mm'));
     if (nowMins < targetMins) return;
 
-    const board = buildRoutineChecklistForDate_(todayIso);
+    const isYesterday = targetMins < 12 * 60;
+    const summaryIso = isYesterday ? wrAddDaysIso_(todayIso, -1) : todayIso;
+    const dp = summaryIso.split('-');
+    const dateLabel = (isYesterday ? 'เมื่อวาน ' : 'วันนี้ ') + dp[2] + '/' + dp[1] + '/' + (Number(dp[0]) + 543);
+
+    const board = buildRoutineChecklistForDate_(summaryIso);
     if (!board.checklist || board.checklist.length === 0) {
       props.setProperty('ROUTINE_SUMMARY_SENT_DATE', todayIso);
       return;
@@ -6078,7 +6088,7 @@ function maybeSendDailyRoutineSummary_(settings) {
     const issueItems = board.checklist.filter(x => x.log_status === 'แจ้งผิดปกติ');
 
     let msg =
-      '🔁 สรุปงานประจำวัน (' + todayIso + ')\n' +
+      '🔁 สรุปงานประจำวัน (' + dateLabel + ')\n' +
       '━━━━━━━━━━━━━━━\n' +
       '✅ ส่งแล้ว: ' + doneItems.length + ' / ' + board.checklist.length + ' รายการ\n';
     if (issueItems.length) {
@@ -6091,7 +6101,7 @@ function maybeSendDailyRoutineSummary_(settings) {
         ).join('\n') +
         (pendingItems.length > 12 ? '\n...และอีก ' + (pendingItems.length - 12) + ' รายการ' : '');
     } else {
-      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ววันนี้!';
+      msg += '🎉 ส่งงานประจำครบทุกจุดแล้ว!';
     }
 
     const channelToken = String(settings['LINE_CHANNEL_TOKEN'] || '').trim();
